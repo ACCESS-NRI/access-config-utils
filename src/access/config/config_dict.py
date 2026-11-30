@@ -335,19 +335,21 @@ class Config(dict):
         line, after the last line of that block. A block created this way has no entry of
         its own to match, so its contents follow the nearest sibling block instead.
 
+        A key written without a value takes a scalar where it stands: its line is kept,
+        and the value is written into it.
+
         Args:
             key (str): The key to assign to. For a new key, the name is written into the
                 file as given, while the dict entry uses the normalised form.
             value (Any): The new value.
 
-        A key written without a value takes a scalar where it stands: its line is kept,
-        and the value is written into it.
-
         Raises:
             TypeError: If the new value's type does not match the existing one, or -- as
-                ``UnsupportedEntryError`` -- if the format cannot express the new value.
+                ``UnsupportedEntryError`` -- if the format cannot express the new value, or
+                cannot write it into the line of a key that has none.
             ValueError: If a list would have fewer than two elements, or could not change
-                length, or a new key name is unusable.
+                length, or a new key name is unusable, or a key without a value is assigned
+                more than once in the file.
             SyntaxError: If a ``dict`` is assigned to a key that already exists.
         """
         raw_key = key

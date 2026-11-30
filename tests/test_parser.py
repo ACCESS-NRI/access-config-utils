@@ -1157,11 +1157,22 @@ def test_config_rename_key(parser) -> None:
         ("fortran_nml", "&g\n a = 1\n b = ! why\n c =\n/\n", ("g", "b"), 3, "&g\n a = 1\n b = 3 ! why\n c =\n/\n"),
         ("fortran_nml", "&g\n c =\n/\n", ("g", "c"), "s", '&g\n c = "s"\n/\n'),
         ("nuopc_config", "a:\nb: 2\n", ("a",), 7, "a: 7\nb: 2\n"),
+        ("nuopc_config", "a: 1\nb:\nc:2\n", ("b",), 5, "a: 1\nb: 5\nc:2\n"),
+        ("nuopc_config", "a:1\nb:\nc: 2\nd: 3\n", ("b",), 5, "a:1\nb:5\nc: 2\nd: 3\n"),
         ("nuopc_config", "T::\n  x =\n  y = 1\n::\n", ("T", "x"), 2.5, "T::\n  x = 2.5\n  y = 1\n::\n"),
         ("rose_conf", "[s]\nA=1\nB=\n", ("s", "B"), "2", "[s]\nA=1\nB=2\n"),
         ("rose_conf", "B =\r\nC=1\r\n", ("B",), "x", "B =x\r\nC=1\r\n"),
     ],
-    ids=["fortran-comment", "fortran-string", "nuopc", "nuopc-table", "rose", "rose-crlf"],
+    ids=[
+        "fortran-comment",
+        "fortran-string",
+        "nuopc",
+        "nuopc-above",
+        "nuopc-above-tight",
+        "nuopc-table",
+        "rose",
+        "rose-crlf",
+    ],
 )
 def test_a_valueless_key_takes_a_value_where_it_stands(name, text, path, value, written) -> None:
     """Test that a shipped format writes a value into a valueless entry, on its line.

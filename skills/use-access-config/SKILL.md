@@ -63,7 +63,7 @@ Two shapes to expect:
 | Change a value, same type | `cfg[key] = value` | `TypeError` for another type |
 | Change a list, any length | assign, `append`, slices, `del` | `ValueError` under two elements, or for a namelist list written with repeat counts, qualifiers or several assignments |
 | Add a key, a list, a block | `cfg[new] = value`, `cfg[new] = {...}` | `ValueError` for an unusable name, `UnsupportedEntryError` for a value the format cannot write |
-| Give a valueless key a value | `cfg[key] = value` | `TypeError` for a list or a dict |
+| Give a valueless key a value | `cfg[key] = value` | `TypeError` for a list or a dict; `ValueError` if the file assigns the key more than once; `UnsupportedEntryError` if the value cannot be written into its line |
 | Rename a key or a block in place | `cfg.rename(old, new)` | `KeyError` if missing, `ValueError` if taken or unusable |
 | Delete | `del cfg[key]`, `pop` | `KeyError` |
 | Replace an existing block | not possible: edit its entries, or delete and assign | `SyntaxError` |

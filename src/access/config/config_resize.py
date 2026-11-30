@@ -255,14 +255,8 @@ def fill_entry(ref: EntryRef, ctx: ParseContext, key: str, value: Any, style: En
 def _filled_texts(head: str, rest: str, between: str, value_text: str) -> list[str]:
     """Return the ways to write a value into the line of a valueless entry, best first.
 
-    *head* is the line up to the end of the key and *rest* what follows it. *between* is
-    what a new entry puts between a key and its value: its punctuation is looked for at the
-    start of *rest*, and the value goes after it, parted from it as *between* parts them.
-    There is no way if the punctuation is not there.
-
-    Blanks that ran from the punctuation to the end of the line are dropped where the
-    grammar lets them go, and kept after the value where it does not. Anything else on the
-    line, a comment or another entry, stays exactly as it was.
+    *head* is the line up to the end of its key, *rest* what follows, and *between* what a
+    new entry puts between a key and its value. ``[]`` if *rest* lacks that punctuation.
     """
     mark = between.strip()
     cut = rest.find(mark) + len(mark)
@@ -270,6 +264,8 @@ def _filled_texts(head: str, rest: str, between: str, value_text: str) -> list[s
         return []
     filled = head + rest[:cut] + between[len(between.rstrip()) :] + value_text
     tail = rest[cut:]
+    # Blanks that ran to the end of the line are dropped where the grammar lets them go, and
+    # kept after the value where it does not; a comment or another entry stays as it was.
     trimmed = tail.lstrip(" \t")
     if trimmed == tail or trimmed[:1] not in ("", "\r", "\n"):
         return [filled + tail]

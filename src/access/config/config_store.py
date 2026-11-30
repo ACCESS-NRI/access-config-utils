@@ -120,7 +120,9 @@ class ConfigStore:
         """
         ref = self.refs[key]
         if ref.category == KEY_NULL and not isinstance(value, list):
-            style = probe_entry_style(self.tree, self.ctx.reconstructor)
+            # The value is spaced as the entries above it are, as a new entry would be.
+            upto = line_index(self.tree, ref.entry_nodes[0])
+            style = probe_entry_style(self.tree, self.ctx.reconstructor, upto=upto)
             self.refs[key] = fill_entry(ref, self.ctx, key, value, style)
             return
         if ref.category != (KEY_LIST if isinstance(value, list) else KEY_VALUE):

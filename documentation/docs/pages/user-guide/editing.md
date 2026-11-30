@@ -287,6 +287,11 @@ This prints:
 The reverse is a change of type: assigning `None` to a key that has a value raises `TypeError`, and
 so does assigning a list to a key that has none. Delete the key and assign it again instead.
 
+Two more cases are refused. A key without a value that the file assigns more than once raises
+`ValueError`, because the line to write into is not one line. A line that the value cannot be
+written into, such as one whose punctuation differs from what the format writes for a new key,
+raises `UnsupportedEntryError`. That is a `TypeError`, but the `ValueError` is not, so catch both.
+
 ## Renaming keys
 
 `rename` writes a new name over a key where it stands. The entry keeps its value, its comments and
@@ -339,6 +344,8 @@ The first of the two elements could have been changed, but the second could not,
 |---|---|
 | Giving a value another type, a list in place of a scalar, or a scalar in place of a list; adding an element of another type to a list whose elements all have one type | `TypeError` |
 | Assigning `None` to a key that has a value, or a list to a key that has none | `TypeError` |
+| Giving a value to a key without a value that the file assigns more than once | `ValueError` |
+| Giving a value to a key without a value whose line it cannot be written into | `UnsupportedEntryError` |
 | Renaming a key to a name that is taken, or that the format does not allow there; renaming an array written with qualifiers, a derived type written one component per line, or field table records | `ValueError` |
 | Leaving a list with fewer than two elements | `ValueError` |
 | Changing the length of a namelist list written with a repeat count, qualifiers, skipped positions or several assignments | `ValueError` |

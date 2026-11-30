@@ -633,19 +633,28 @@ def parsed(ctx: ParseContext, text: str) -> ConfigStore:
 class TestFillingAValuelessEntry:
     """Handing a scalar for an entry with no value to the rewrite, with a style to copy."""
 
-    def test_delegates_with_the_style_of_the_container(self, store) -> None:
-        """Test that the entry becomes the one the rewrite reports."""
-        valueless = replace(store.refs["a"], category="key_null", value_nodes=())
-        store.refs["a"] = valueless
-        filled = store.refs["b"]
+    def test_delegates_with_the_style_of_the_entries_above(self, store) -> None:
+        """Test that the entry becomes the one the rewrite reports, styled as ``a`` is."""
+        valueless = replace(store.refs["b"], category="key_null", value_nodes=())
+        store.refs["b"] = valueless
+        filled = store.refs["a"]
 
         with patch.object(config_store, "fill_entry", return_value=filled) as fill:
-            store.replace("a", 5)
+            store.replace("b", 5)
 
         ref, ctx, key, value, style = fill.call_args.args
-        assert (ref, ctx, key, value) == (valueless, store.ctx, "a", 5)
+        assert (ref, ctx, key, value) == (valueless, store.ctx, "b", 5)
         assert style.donor(1, "key_value") is not None
-        assert store.refs["a"] is filled
+        assert store.refs["b"] is filled
+
+    def test_the_first_entry_has_no_style_to_copy(self, store) -> None:
+        """Test that an entry below is not read: the format's template is the fallback."""
+        store.refs["a"] = replace(store.refs["a"], category="key_null", value_nodes=())
+
+        with patch.object(config_store, "fill_entry", return_value=store.refs["b"]) as fill:
+            store.replace("a", 5)
+
+        assert fill.call_args.args[4] == EntryStyle()
 
     def test_a_list_is_still_another_kind_of_entry(self, store) -> None:
         store.refs["a"] = replace(store.refs["a"], category="key_null", value_nodes=())
