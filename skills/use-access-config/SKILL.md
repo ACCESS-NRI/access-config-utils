@@ -42,9 +42,9 @@ config["fms_nml"]["domains_stack_size"] = 8000000  # edit like a dict
 config.save("input.nml")                           # the path is always given
 ```
 
-`parse(text)` and `str(config)` do the same for a text already in memory. A file that was not
-edited is written back byte for byte; an edit changes only what it touches, and comments, spacing
-and line endings stay.
+`parse(text)` and `str(config)` do the same for a text already in memory. Files are read and
+written as UTF-8. A file that was not edited is written back byte for byte; an edit changes only
+what it touches, and comments, spacing and line endings stay.
 
 The result is a `dict`: a `Config` for the grammar parsers (a block is a nested `Config`, a list
 a `ConfigList`), a `YAMLConfig` or a `JSONConfig` for the other two. Read with `[]`, `.get`, `in`.

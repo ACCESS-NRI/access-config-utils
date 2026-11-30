@@ -7,6 +7,7 @@ from io import StringIO
 from pathlib import Path
 
 import pytest
+from conftest import run_in_ascii_locale
 from ruamel.yaml import YAML, CommentedMap
 
 from access.config.yaml_config import DEFAULT_INDENT, YAMLConfig, YAMLParser, guess_indent
@@ -454,3 +455,21 @@ def test_load_a_missing_file(parser, tmp_path: Path) -> None:
     """Test that a file that is not there raises as opening it does."""
     with pytest.raises(FileNotFoundError):
         parser.load(tmp_path / "missing.yaml")
+
+
+def test_load_and_save_use_utf_8_whatever_the_locale(tmp_path: Path) -> None:
+    """Test that a non-ASCII value survives a locale whose default encoding is ASCII."""
+    source = tmp_path / "in"
+    source.write_bytes("name: \u00c1\nn: 1\n".encode())
+    code = (
+        "import sys\n"
+        "from access.config import YAMLParser\n"
+        "config = YAMLParser().load(sys.argv[1])\n"
+        "config['n'] = 2\n"
+        "config.save(sys.argv[2])\n"
+    )
+
+    result = run_in_ascii_locale(code, str(source), str(tmp_path / "out"))
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "out").read_bytes() == "name: \u00c1\nn: 2\n".encode()

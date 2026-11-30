@@ -98,17 +98,23 @@ class RoseConfig(Config):
             value (str | None): The value to give the setting. ``None`` keeps the one it
                 has. With a value, a setting the configuration does not have is added.
 
+        Nothing changes unless all of it can: the value is written first, into the setting
+        as the file writes it now, and the marks are removed only once it has been.
+
         Raises:
             KeyError: If the configuration has no such setting or section, and no *value*
                 was given to add one with.
+            TypeError: If a value is given for a section, or -- as
+                ``UnsupportedEntryError`` -- if the format cannot write it.
             ValueError: If the name is a section written in more than one state.
         """
         name, written = self._written(key)
         if not written and value is None:
             raise KeyError(key)
-        self._keep_last(written, name)
+        self._check_one_state(written, name)
         if value is not None:
-            self[name] = value
+            self[written[-1] if written else name] = value
+        self._keep_last(written, name)
 
     def ignore(self, key: str, mark: str = "!") -> None:
         """Make a setting or a section one that Rose ignores, where it stands.
@@ -131,16 +137,19 @@ class RoseConfig(Config):
         name, written = self._written(key)
         if not written:
             raise KeyError(key)
+        self._check_one_state(written, name)
         self._keep_last(written, mark + name)
+
+    def _check_one_state(self, written: list[str], name: str) -> None:
+        """Refuse a section written in more than one state: settling it would delete one."""
+        if len(written) > 1 and any(isinstance(self[held], Config) for held in written):
+            raise ValueError(f"The section '{name}' is written in more than one state: {written}")
 
     def _keep_last(self, written: list[str], key: str) -> None:
         """Leave the last of the keys *written* for a name, renamed to *key*.
 
-        The earlier ones are settings Rose reads over, and are deleted. A section written
-        in more than one state is refused: its settings would go with it.
+        The earlier ones are settings Rose reads over, and are deleted.
         """
-        if len(written) > 1 and any(isinstance(self[held], Config) for held in written):
-            raise ValueError(f"The section '{key.lstrip('!')}' is written in more than one state: {written}")
         for earlier in written[:-1]:
             del self[earlier]
         if written and written[-1] != key:

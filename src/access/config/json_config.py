@@ -358,7 +358,7 @@ class JSONConfig(dict):
         """Write the configuration to the file at *path*, as ``str`` gives it.
 
         The path is always given: a configuration does not remember the file it was read
-        from. Line endings are written as the configuration holds them.
+        from. The text is written as UTF-8, with the line endings the configuration holds.
 
         Args:
             path (str | os.PathLike[str]): The file to write, replaced if it exists.
@@ -368,7 +368,7 @@ class JSONConfig(dict):
         """
         # Written out first, so that a configuration that cannot be leaves the file alone.
         text = str(self)
-        with Path(path).open("w", newline="") as stream:
+        with Path(path).open("w", encoding="utf-8", newline="") as stream:
             stream.write(text)
 
 
@@ -396,8 +396,8 @@ class JSONParser:
     def load(self, path: str | os.PathLike[str]) -> JSONConfig:
         """Read the file at *path* and parse its text.
 
-        The line endings of the file are kept as they are, so that a file with Windows line
-        endings is written back with them.
+        The file is read as UTF-8, and its line endings are kept as they are, so that a file
+        with Windows line endings is written back with them.
 
         Args:
             path (str | os.PathLike[str]): The file to read.
@@ -408,5 +408,5 @@ class JSONParser:
         Raises:
             OSError: If the file cannot be read.
         """
-        with Path(path).open(newline="") as stream:
+        with Path(path).open(encoding="utf-8", newline="") as stream:
             return self.parse(stream.read())

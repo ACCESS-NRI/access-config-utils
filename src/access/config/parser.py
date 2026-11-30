@@ -170,8 +170,8 @@ class ConfigParser(ABC):
     def load(self, path: str | os.PathLike[str]) -> Config:
         """Read the file at *path* and parse its text.
 
-        The line endings of the file are kept as they are, so that a file with Windows line
-        endings is written back with them.
+        The file is read as UTF-8, and its line endings are kept as they are, so that a file
+        with Windows line endings is written back with them.
 
         Args:
             path (str | os.PathLike[str]): The file to read.
@@ -182,5 +182,5 @@ class ConfigParser(ABC):
         Raises:
             OSError: If the file cannot be read.
         """
-        with Path(path).open(newline="") as stream:
+        with Path(path).open(encoding="utf-8", newline="") as stream:
             return self.parse(stream.read())

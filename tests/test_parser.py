@@ -21,7 +21,7 @@ import pickle
 from pathlib import Path
 
 import pytest
-from conftest import CANONICAL, CHAIN_CANONICAL, PARSERS, TOY_GRAMMAR
+from conftest import CANONICAL, CHAIN_CANONICAL, PARSERS, TOY_GRAMMAR, run_in_ascii_locale
 
 from access.config.config_dict import Config
 from access.config.grammar_values import UnsupportedEntryError
@@ -1212,3 +1212,34 @@ def test_a_key_is_renamed_where_it_stands(name, text, path, new, written) -> Non
     target.rename(key, new)
 
     assert str(config) == written
+
+
+def test_a_namelist_group_written_twice_is_renamed_in_both_places() -> None:
+    """Test that both occurrences are renamed, and each knows the key it now lives under."""
+    config = PARSERS["fortran_nml"]().parse("&g\n x = 1\n/\n&g\n y = 2\n/\n")
+
+    config.rename("g", "h")
+
+    assert str(config) == "&h\n x = 1\n/\n&h\n y = 2\n/\n"
+    assert [block._parent[1] for block in config["H"]] == ["H", "H"]
+
+
+def test_load_and_save_use_utf_8_whatever_the_locale(tmp_path: Path) -> None:
+    """Test that a non-ASCII value survives a locale whose default encoding is ASCII.
+
+    Without an encoding of its own, ``open`` decodes with the locale's, and fails here.
+    """
+    source = tmp_path / "rose-app.conf"
+    source.write_bytes("[env]\nNAME=\u00c1\n".encode())
+    code = (
+        "import sys\n"
+        "from access.config import RoseConfParser\n"
+        "config = RoseConfParser().load(sys.argv[1])\n"
+        "config['env']['NAME'] = '\\u00c9'\n"
+        "config.save(sys.argv[2])\n"
+    )
+
+    result = run_in_ascii_locale(code, str(source), str(tmp_path / "out.conf"))
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "out.conf").read_bytes() == "[env]\nNAME=\u00c9\n".encode()

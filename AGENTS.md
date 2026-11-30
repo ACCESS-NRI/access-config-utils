@@ -390,9 +390,11 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   table entry could be written back in the top-level syntax, as a file that no longer parses.
   Keep the distinguishing punctuation in a rule of its own: `assign: "="` in `nuopc_config.py`,
   `separator: ","` in `fortran_nml.py`.
-- `load` and `save` are `parse` and `str` on a file opened with `newline=""`, so line endings
-  are not translated; they are written three times (`ConfigParser`/`Config`, and the YAML and
-  JSON pairs) because those two modules import nothing from the package.
+- `load` and `save` are `parse` and `str` on a file opened with `encoding="utf-8"` and
+  `newline=""`, so neither the locale's encoding nor its line endings come into it; they are
+  written three times (`ConfigParser`/`Config`, and the YAML and JSON pairs) because those two
+  modules import nothing from the package. `run_in_ascii_locale` in `conftest.py` runs a check
+  in a Python whose default encoding is ASCII: in-process, UTF-8 mode can hide the difference.
 - `ConfigParser.parse` appends a `"\n"` to the input before parsing (so grammars need not
   handle a missing final newline), and `Config.__str__` strips one trailing newline back off.
 - **`ConfigStore` owns the tree; `Config` owns the dict.** The store keeps `refs`, one

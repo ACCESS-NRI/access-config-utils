@@ -797,6 +797,28 @@ class TestActive:
 class TestEnable:
     """Making a setting or a section one that Rose uses."""
 
+    @pytest.mark.parametrize(
+        ("text", "key", "value", "error"),
+        [
+            ("!a=1\nb=2\n", "a", "", UnsupportedEntryError),
+            ("a=0\n!a=1\nb=2\n", "a", "two\nlines", UnsupportedEntryError),
+            ("[!s]\nx=1\n", "s", "5", TypeError),
+        ],
+        ids=["empty-value", "several-states", "section"],
+    )
+    def test_a_value_that_cannot_be_written_changes_nothing(self, parser, text, key, value, error) -> None:
+        """Test that the marks stay when the value is refused.
+
+        The value used to be written after the marks were removed, so the setting was left
+        enabled with the value it was meant to lose.
+        """
+        config = parser.parse(text)
+
+        with pytest.raises(error):
+            config.enable(key, value)
+
+        assert str(config) == text
+
     def test_an_ignored_setting_loses_its_marks_where_it_stands(self, parser) -> None:
         config = parser.parse(SUITE)
 

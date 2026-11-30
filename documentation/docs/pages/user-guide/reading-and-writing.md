@@ -134,8 +134,9 @@ MATCH_TECHNIQUE = "MatchGradient" ! default = "SimpleShapes"
 ### Writing to a file
 
 `save` writes the text of the configuration to a file. It always takes the path, because a
-configuration does not remember the file it was read from. `load` and `save` leave the line endings
-of the file as they are, so a file with Windows line endings is written back with them.
+configuration does not remember the file it was read from. `load` and `save` read and write UTF-8,
+whatever the locale, and leave the line endings of the file as they are, so a file with Windows line
+endings is written back with them.
 
 `save` replaces the file. To be safe if anything goes wrong while writing, save to a temporary file
 next to the original, and then move the temporary file over it, so that the original is left whole.

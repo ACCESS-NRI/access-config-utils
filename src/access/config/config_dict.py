@@ -506,6 +506,9 @@ class Config(dict):
             moved._parent = (self, new)
         elif isinstance(moved, ConfigList):
             moved._key = new
+        elif isinstance(moved, ConfigBlockList):
+            for block in moved:
+                block._parent = (self, new)
 
     def _is_anchor(self) -> bool:
         """Report whether a deletion below this configuration leaves its container alone.
@@ -621,7 +624,7 @@ class Config(dict):
         """Write the configuration to the file at *path*, as ``str`` gives it.
 
         The path is always given: a configuration does not remember the file it was read
-        from. Line endings are written as the configuration holds them.
+        from. The text is written as UTF-8, with the line endings the configuration holds.
 
         Args:
             path (str | os.PathLike[str]): The file to write, replaced if it exists.
@@ -631,7 +634,7 @@ class Config(dict):
         """
         # Written out first, so that a configuration that cannot be leaves the file alone.
         text = str(self)
-        with Path(path).open("w", newline="") as stream:
+        with Path(path).open("w", encoding="utf-8", newline="") as stream:
             stream.write(text)
 
     def __reduce_ex__(self, protocol: SupportsIndex) -> tuple[Any, ...]:

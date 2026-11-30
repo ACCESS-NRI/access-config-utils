@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 
 import pytest
+from conftest import run_in_ascii_locale
 
 from access.config.json_config import JSONConfig, JSONParser, JSONStyle, _LayoutScanner, detect_style
 
@@ -415,3 +416,21 @@ def test_save_leaves_the_file_alone_when_the_data_cannot_be_written(tmp_path: Pa
         JSONConfig({"a": {1, 2}}).save(target)
 
     assert target.read_text() == "kept"
+
+
+def test_load_and_save_use_utf_8_whatever_the_locale(tmp_path: Path) -> None:
+    """Test that a non-ASCII value survives a locale whose default encoding is ASCII."""
+    source = tmp_path / "in"
+    source.write_bytes('{"name": "\u00c1", "n": 1}\n'.encode())
+    code = (
+        "import sys\n"
+        "from access.config import JSONParser\n"
+        "config = JSONParser().load(sys.argv[1])\n"
+        "config['n'] = 2\n"
+        "config.save(sys.argv[2])\n"
+    )
+
+    result = run_in_ascii_locale(code, str(source), str(tmp_path / "out"))
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "out").read_bytes() == '{"name": "\u00c1", "n": 2}\n'.encode()

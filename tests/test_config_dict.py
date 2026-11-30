@@ -883,6 +883,19 @@ class TestRename:
         assert config["z"] is block
         assert block._parent == (config, "z")
 
+    def test_each_block_of_a_repeated_block_is_told_the_new_key(self) -> None:
+        """Test that the occurrences of a block written twice live under the new key."""
+        twice = ref("key_block", "g")
+        body = Tree("block", [])
+        twice = EntryRef("key_block", twice.entry_nodes, block_nodes=(twice.block_nodes[0], body))
+        config = Config(FakeStore({"g": twice}))
+        blocks = config["g"]
+
+        config.rename("g", "h")
+
+        assert config["h"] is blocks
+        assert [block._parent for block in blocks] == [(config, "h"), (config, "h")]
+
     def test_the_keys_are_normalised_and_the_file_takes_the_spelling(self) -> None:
         """Test that a key renamed to itself in another case only changes its spelling."""
         store = FakeStore({"A": ref("key_value", "A")}, ctx=FakeContext(key_case="upper"))
