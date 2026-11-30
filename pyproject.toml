@@ -40,8 +40,10 @@ omit = ["src/access/config/__init__.py"]
 
 [tool.ruff]
 line-length = 120
-# Copied verbatim from the ACCESS-NRI documentation template, and kept that way so it can be updated from there
-extend-exclude = ["documentation/hooks"]
+# documentation/hooks: copied verbatim from the ACCESS-NRI documentation template, and kept that way so it can be
+# updated from there. *.md: ruff >= 0.16 formats fenced code blocks in Markdown, which here are hand-laid-out examples
+# and printed output; the ruff pinned in pre-commit never formats them either.
+extend-exclude = ["documentation/hooks", "*.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "B", "C4", "SIM", "PTH", "UP", "I", "N", "C901", "W505"]
