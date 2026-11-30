@@ -37,9 +37,10 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from enum import Enum, auto
+from typing import Any
 
 from access.config import parallel_domain, parallel_mpi_grid
 
@@ -495,6 +496,116 @@ class ComponentLayout:
         ``MaxWastedCoreFractionConstraint`` is what bounds them.
         """
         return self.n_cores - self.used_cores
+
+    def find(self, name: str) -> ComponentLayout:
+        """Return the layout of the component called *name*, wherever it sits in this one.
+
+        The component is looked for at any depth, this layout included, since a tree groups
+        its components as the application runs them: one that takes its turn on a range of
+        cores shared with others sits under that range, not beside the components running
+        next to it. Names are unique among siblings only, so where two components at
+        different depths share one, the first in depth-first order is returned.
+
+        Args:
+            name (str): Name of the component to look for.
+
+        Returns:
+            ComponentLayout: The layout of that component.
+
+        Raises:
+            KeyError: If no component of this layout has that name.
+
+        Examples:
+            >>> ocn = ComponentLayout("ocn", 4, 4, 1, None)
+            >>> ice = ComponentLayout("ice", 2, 2, 1, None)
+            >>> model = ComponentLayout("model", 6, 6, None, None, sub_layouts=(ocn, ice))
+            >>> model.find("ice").n_cores
+            2
+        """
+        found = self._find(name)
+        if found is None:
+            raise KeyError(f"ComponentLayout {self.name!r} holds no component {name!r}.")
+        return found
+
+    def _find(self, name: str) -> ComponentLayout | None:
+        """Return the first layout called *name*, depth first, or ``None`` without one."""
+        if self.name == name:
+            return self
+        return next((found for sub in self.sub_layouts if (found := sub._find(name)) is not None), None)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return this layout as plain data that ``json`` can write, sub-layouts included.
+
+        Every field is there under its own name. A decomposition is the shapes of its
+        domain and of its grid, as lists, and ``core_sharing`` is the name of its member.
+
+        Returns:
+            dict[str, Any]: What ``from_dict`` builds the same layout from.
+
+        Examples:
+            >>> grid = parallel_mpi_grid.MPICartesianGrid((2, 2))
+            >>> domain = parallel_domain.Domain((8, 8))
+            >>> spec = parallel_domain.DomainDecompositionSpec(domain, grid)
+            >>> data = ComponentLayout("ocn", 4, 4, 1, spec).to_dict()
+            >>> data["decomposition"]
+            {'domain': [8, 8], 'grid': [2, 2]}
+            >>> data["core_sharing"]
+            'PARTITIONED'
+        """
+        decomposition = self.decomposition
+        return {
+            "name": self.name,
+            "n_cores": self.n_cores,
+            "n_ranks": self.n_ranks,
+            "threads_per_rank": self.threads_per_rank,
+            "decomposition": None
+            if decomposition is None
+            else {"domain": list(decomposition.domain.shape), "grid": list(decomposition.grid.shape)},
+            "sub_layouts": [sub.to_dict() for sub in self.sub_layouts],
+            "core_sharing": self.core_sharing.name,
+            "core_offset": self.core_offset,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> ComponentLayout:
+        """Return the layout that *data* describes, the inverse of ``to_dict``.
+
+        The layout is built again rather than trusted, so data that states one wrongly is
+        refused as any other layout is.
+
+        Args:
+            data (Mapping[str, Any]): A layout, as ``to_dict`` writes it.
+
+        Returns:
+            ComponentLayout: The layout.
+
+        Raises:
+            KeyError: If a field is missing, or ``core_sharing`` names no member of
+                ``CoreSharing``.
+            TypeError: If a field is of the wrong type.
+            ValueError: If what the data states is not a valid layout.
+
+        Examples:
+            >>> layout = ComponentLayout("ocn", 4, 2, 2, None)
+            >>> ComponentLayout.from_dict(layout.to_dict()) == layout
+            True
+        """
+        decomposition = data["decomposition"]
+        return cls(
+            name=data["name"],
+            n_cores=data["n_cores"],
+            n_ranks=data["n_ranks"],
+            threads_per_rank=data["threads_per_rank"],
+            decomposition=None
+            if decomposition is None
+            else parallel_domain.DomainDecompositionSpec(
+                parallel_domain.Domain(tuple(decomposition["domain"])),
+                parallel_mpi_grid.MPICartesianGrid(tuple(decomposition["grid"])),
+            ),
+            sub_layouts=tuple(cls.from_dict(sub) for sub in data["sub_layouts"]),
+            core_sharing=CoreSharing[data["core_sharing"]],
+            core_offset=data["core_offset"],
+        )
 
 
 class LocalConstraint(ABC):

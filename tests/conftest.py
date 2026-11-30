@@ -19,6 +19,9 @@ grammar will do. It is deliberately unlike any real format: it exercises every v
 once, every entry category, and three rules aliased to the wrong category.
 """
 
+import os
+import subprocess
+import sys
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
@@ -405,6 +408,12 @@ class FakeStore:
         self.calls.append(("remove", key))
         del self.refs[key]
 
+    def rename(self, key: str, raw_key: str) -> None:
+        """Record the renaming, and hold the reference under the new key, in its place."""
+        self.calls.append(("rename", (key, raw_key)))
+        new = self.ctx.normalise_key(raw_key)
+        self.refs = {new if name == key else name: held for name, held in self.refs.items()}
+
     def reread(self, ref: EntryRef | None = None) -> dict[str, EntryRef]:
         """Record the request, and the reference the store was pointed at, if any."""
         self.calls.append(("reread", ref))
@@ -420,3 +429,15 @@ class FakeStore:
     def asked(self, name: str) -> list[Any]:
         """Return the arguments of every call to *name*, in order."""
         return [args for called, args in self.calls if called == name]
+
+
+def run_in_ascii_locale(code: str, *args: str) -> subprocess.CompletedProcess:
+    """Run *code* in a Python whose default text encoding is ASCII, and return the result.
+
+    The C locale, with locale coercion and UTF-8 mode turned off, is the one locale that
+    every machine has whose default encoding is not UTF-8.
+    """
+    env = {**os.environ, "LC_ALL": "C", "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0"}
+    return subprocess.run(
+        [sys.executable, "-X", "utf8=0", "-c", code, *args], env=env, capture_output=True, text=True, check=False
+    )

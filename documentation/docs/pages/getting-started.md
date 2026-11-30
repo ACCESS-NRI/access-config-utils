@@ -70,11 +70,9 @@ where your file is. We first read the file with the parser for Fortran namelists
 `Config`, which is a `dict` of the namelist groups, and each group is a `dict` of its variables:
 
 ```python
-from pathlib import Path
-
 from access.config import FortranNMLParser
 
-config = FortranNMLParser().parse(Path("input.nml").read_text())
+config = FortranNMLParser().load("input.nml")
 print(config["fms_nml"]["domains_stack_size"])
 print(config["mom_input_nml"]["parameter_filename"])
 ```
@@ -90,14 +88,15 @@ Fortran does not tell upper case from lower case in names, so neither does the c
 `config["FMS_NML"]` is the same group.
 
 You edit the configuration as you would edit a dict. Here we change two values and add a new
-variable. We then write the configuration back to the file with `str`, and print the file:
+variable. We then write the configuration back to the file with `save`, and print it. `str` gives
+the text of the configuration, which is what `save` writes:
 
 ```python
 config["fms_nml"]["domains_stack_size"] = 8000000
 config["fms_nml"]["clock_grain"] = "LOOP"
 config["diag_manager_nml"]["max_files"] = 100
-Path("input.nml").write_text(str(config))
-print(Path("input.nml").read_text())
+config.save("input.nml")
+print(str(config))
 ```
 
 The file comes back with our edits, and everything else as it was:
@@ -140,9 +139,7 @@ model is described as a tree of components. Ours is a coupled model with two com
 atmosphere and an ocean, each with a grid of its own. We count its layouts on 8 cores:
 
 ```python
-from access.config.parallel_component import ParallelComponent
-from access.config.parallel_domain import Domain
-from access.config.parallel_layouts import iter_layouts
+from access.config import Domain, ParallelComponent, iter_layouts
 
 model = ParallelComponent(
     "model",
@@ -166,7 +163,7 @@ component can arrange its share in. That is a lot, so we narrow the search down 
 allocation strategy. Here it gives the atmosphere 4 cores, and the ocean at least 4:
 
 ```python
-from access.config.parallel_allocation_strategies import FixedAllocation, FreeAllocation, RootAllocation
+from access.config import FixedAllocation, FreeAllocation, RootAllocation
 
 allocations = RootAllocation(
     subcomponents={"atm": FixedAllocation(4), "ocn": FreeAllocation(min_cores=4)}

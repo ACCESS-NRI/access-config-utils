@@ -15,6 +15,8 @@ see that a call arrived, rather than inferring it from text that happened to com
 
 import copy
 import pickle
+from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from conftest import FakeContext, FakeStore, entry_node, value_node
@@ -111,12 +113,30 @@ class TestUpdatingAnExistingKey:
         assert config["d"] is None
         assert store.asked("replace") == []
 
-    def test_a_valueless_entry_cannot_gain_a_value(self, store) -> None:
-        """Test that the category is fixed by the parse: ``a =`` cannot become ``a = 1``."""
+    def test_a_valueless_entry_gains_a_value(self, store) -> None:
+        """Test that ``d =`` becomes ``d = 1`` through the store, where it stands."""
+        config = Config(store)
+
+        config["d"] = 1
+
+        assert config["d"] == 1
+        assert store.asked("replace") == [("d", 1)]
+
+    def test_a_valueless_entry_the_store_cannot_fill_stays_valueless(self, store) -> None:
+        """Test that the dict changes only once the file has taken the value."""
+        config = Config(store)
+
+        with patch.object(store, "replace", side_effect=UnsupportedEntryError("no")), pytest.raises(TypeError):
+            config["d"] = 1
+
+        assert config["d"] is None
+
+    def test_a_valueless_entry_cannot_become_a_block(self, store) -> None:
         config = Config(store)
 
         with pytest.raises(TypeError, match="change the type"):
-            config["d"] = 1
+            config["d"] = {"x": 1}
+        assert store.asked("replace") == []
 
     def test_a_block_cannot_be_replaced(self, store) -> None:
         """Test that a block may be created but not assigned over once it exists."""
@@ -493,6 +513,28 @@ def test_str_asks_the_store_to_render(store) -> None:
     assert store.asked("render") == [None]
 
 
+@pytest.mark.parametrize("as_path", [str, Path], ids=["str", "path"])
+def test_save_writes_what_the_store_renders(store, tmp_path: Path, as_path: type) -> None:
+    """Test that a saved file holds the rendered text, its line endings untranslated."""
+    store._text = "a = 1\r\nb = 2"
+    target = tmp_path / "out.cfg"
+
+    Config(store).save(as_path(target))
+
+    assert target.read_bytes() == b"a = 1\r\nb = 2"
+
+
+def test_save_leaves_the_file_alone_when_rendering_fails(store, tmp_path: Path) -> None:
+    """Test that a configuration that cannot be written out does not truncate the file."""
+    target = tmp_path / "out.cfg"
+    target.write_text("kept")
+
+    with patch.object(store, "render", side_effect=RuntimeError("no")), pytest.raises(RuntimeError):
+        Config(store).save(target)
+
+    assert target.read_text() == "kept"
+
+
 class TestCopying:
     """A copy of a configuration: its data, rather than a second view of the file."""
 
@@ -807,3 +849,87 @@ class TestConfigBlockList:
         for duplicate in (copy.deepcopy(blocks), pickle.loads(pickle.dumps(blocks))):
             assert duplicate == [{}, {}]
             assert [type(block) for block in duplicate] == [dict, dict]
+
+
+class TestRename:
+    """Renaming a key where it stands: the store writes it, the dict follows."""
+
+    def test_the_store_is_asked_and_the_dict_keeps_its_order(self, store) -> None:
+        config = Config(store)
+
+        config.rename("a", "z")
+
+        assert store.asked("rename") == [("a", "z")]
+        assert list(config) == ["z", "b", "c", "d"]
+        assert config["z"] == 1
+
+    def test_a_list_goes_on_writing_under_the_new_key(self, store) -> None:
+        """Test that a list read before the renaming is still the list of the entry."""
+        config = Config(store)
+        held = config["b"]
+
+        config.rename("b", "z")
+        held[0] = 9
+
+        assert config["z"] is held
+        assert store.asked("replace") == [("z", [9, 2])]
+
+    def test_a_block_is_told_the_key_it_now_lives_under(self, store) -> None:
+        config = Config(store)
+        block = config["c"]
+
+        config.rename("c", "z")
+
+        assert config["z"] is block
+        assert block._parent == (config, "z")
+
+    def test_each_block_of_a_repeated_block_is_told_the_new_key(self) -> None:
+        """Test that the occurrences of a block written twice live under the new key."""
+        twice = ref("key_block", "g")
+        body = Tree("block", [])
+        twice = EntryRef("key_block", twice.entry_nodes, block_nodes=(twice.block_nodes[0], body))
+        config = Config(FakeStore({"g": twice}))
+        blocks = config["g"]
+
+        config.rename("g", "h")
+
+        assert config["h"] is blocks
+        assert [block._parent for block in blocks] == [(config, "h"), (config, "h")]
+
+    def test_the_keys_are_normalised_and_the_file_takes_the_spelling(self) -> None:
+        """Test that a key renamed to itself in another case only changes its spelling."""
+        store = FakeStore({"A": ref("key_value", "A")}, ctx=FakeContext(key_case="upper"))
+        config = Config(store)
+
+        config.rename("a", "a")
+
+        assert store.asked("rename") == [("A", "a")]
+        assert list(config) == ["A"]
+
+    def test_a_key_the_configuration_does_not_have(self, store) -> None:
+        with pytest.raises(KeyError, match="nope"):
+            Config(store).rename("nope", "z")
+
+    def test_a_name_already_taken(self, store) -> None:
+        config = Config(store)
+
+        with pytest.raises(ValueError, match="already such a key"):
+            config.rename("a", "b")
+        assert store.asked("rename") == []
+
+    def test_a_refusal_of_the_store_leaves_the_dict_alone(self, store) -> None:
+        config = Config(store)
+
+        with patch.object(store, "rename", side_effect=ValueError("no")), pytest.raises(ValueError, match="no"):
+            config.rename("a", "z")
+
+        assert list(config) == ["a", "b", "c", "d"]
+
+
+def test_a_block_of_a_subclass_is_of_that_subclass(store) -> None:
+    """Test that a format's own configuration class is the class of its blocks too."""
+
+    class Special(Config):
+        pass
+
+    assert type(Special(store)["c"]) is Special

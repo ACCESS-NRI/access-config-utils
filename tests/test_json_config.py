@@ -5,8 +5,10 @@ import copy
 import json
 import math
 import re
+from pathlib import Path
 
 import pytest
+from conftest import run_in_ascii_locale
 
 from access.config.json_config import JSONConfig, JSONParser, JSONStyle, _LayoutScanner, detect_style
 
@@ -378,3 +380,57 @@ class TestWritingErrors:
 def test_made_in_code_uses_the_default_style() -> None:
     """A configuration with no source text is written as json.dumps(indent=2) writes it."""
     assert str(JSONConfig({"a": [1, 2]})) == '{\n  "a": [\n    1,\n    2\n  ]\n}\n'
+
+
+@pytest.mark.parametrize("end", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_load_and_save_keep_a_file_byte_for_byte(parser: JSONParser, tmp_path: Path, end: str) -> None:
+    """Test that a file loaded, edited and saved differs only where it was edited.
+
+    Line endings are not translated on the way in or out.
+    """
+    text = f'{{{end}  "a": 1,{end}  "b": [1, 2]{end}}}{end}'
+    source, target = tmp_path / "in.json", tmp_path / "out.json"
+    source.write_bytes(text.encode())
+
+    config = parser.load(str(source))
+    config.save(target)
+    assert target.read_bytes() == text.encode()
+
+    config["a"] = 2
+    config.save(str(target))
+    assert target.read_bytes() == text.replace('"a": 1', '"a": 2').encode()
+
+
+def test_load_a_missing_file(parser: JSONParser, tmp_path: Path) -> None:
+    """Test that a file that is not there raises as opening it does."""
+    with pytest.raises(FileNotFoundError):
+        parser.load(tmp_path / "missing.json")
+
+
+def test_save_leaves_the_file_alone_when_the_data_cannot_be_written(tmp_path: Path) -> None:
+    """Test that a configuration JSON cannot hold does not truncate the file."""
+    target = tmp_path / "out.json"
+    target.write_text("kept")
+
+    with pytest.raises(TypeError):
+        JSONConfig({"a": {1, 2}}).save(target)
+
+    assert target.read_text() == "kept"
+
+
+def test_load_and_save_use_utf_8_whatever_the_locale(tmp_path: Path) -> None:
+    """Test that a non-ASCII value survives a locale whose default encoding is ASCII."""
+    source = tmp_path / "in"
+    source.write_bytes('{"name": "\u00c1", "n": 1}\n'.encode())
+    code = (
+        "import sys\n"
+        "from access.config import JSONParser\n"
+        "config = JSONParser().load(sys.argv[1])\n"
+        "config['n'] = 2\n"
+        "config.save(sys.argv[2])\n"
+    )
+
+    result = run_in_ascii_locale(code, str(source), str(tmp_path / "out"))
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "out").read_bytes() == '{"name": "\u00c1", "n": 2}\n'.encode()

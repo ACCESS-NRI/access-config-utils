@@ -10,9 +10,7 @@ In the examples we count the layouts of a model with two components on 24 cores.
 any constraint:
 
 ```python
-from access.config.parallel_component import ParallelComponent
-from access.config.parallel_domain import Domain
-from access.config.parallel_layouts import iter_layouts
+from access.config import Domain, ParallelComponent, iter_layouts
 
 
 def count(component, allocations=None):
@@ -42,7 +40,7 @@ Here we add three constraints. The model may leave no core idle, the grid of the
 be even in its first dimension, and the atmosphere has to run at least as many ranks as the ocean:
 
 ```python
-from access.config.parallel_constraints import (
+from access.config import (
     MaxWastedCoreFractionConstraint,
     ProcessGridDimEvenConstraint,
     RankRatioGroupConstraint,
@@ -73,8 +71,7 @@ preferences of a study. They are checked together with those of the component. H
 subdomains that are close to square:
 
 ```python
-from access.config.parallel_allocation_strategies import FreeAllocation, RootAllocation
-from access.config.parallel_constraints import SubdomainAspectRatioConstraint
+from access.config import FreeAllocation, RootAllocation, SubdomainAspectRatioConstraint
 
 near_square = (SubdomainAspectRatioConstraint(max_ratio=1.5),)
 allocations = RootAllocation(
@@ -139,7 +136,7 @@ number of ranks, and add it to the ocean of the previous example:
 ```python
 from dataclasses import dataclass
 
-from access.config.parallel_component import ComponentLayout, LocalConstraint
+from access.config import ComponentLayout, LocalConstraint
 
 
 @dataclass(frozen=True)

@@ -23,10 +23,10 @@ a ``str``.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from lark import Tree
+from lark import Token, Tree
 from lark.exceptions import UnexpectedInput
 
 from access.config.entry_render import iter_entry_snippets
@@ -92,6 +92,41 @@ def entry_matches(
     return identical_values(stored, value)
 
 
+def iter_valid_entries(
+    container_rule: str,
+    ctx: ParseContext,
+    raw_keys: Sequence[str],
+    value: Any,
+    style: EntryStyle,
+    category: str,
+) -> Iterator[tuple[str, list[Tree | Token], dict[str, EntryRef]]]:
+    """Yield the candidate texts of an entry that read back as what was asked for.
+
+    Each comes with the nodes it parses into, in *container_rule*, and the entries read back
+    from them, most idiomatic first. *raw_keys* and *value* are as ``insert_entry`` takes
+    them; *category* is the kind of entry to write.
+    """
+    keys = [ctx.normalise_key(key) for key in raw_keys]
+    for snippet in iter_entry_snippets(
+        category,
+        raw_keys,
+        value,
+        style,
+        ctx.entry_templates.get((container_rule, category)),
+        ctx.info.value_rules,
+    ):
+        # Read the candidate in a throwaway container, so one that parses but does not mean
+        # the right thing leaves no trace. A candidate can fail to parse, or parse into a
+        # shape the reader rejects; either way the next one is tried.
+        try:
+            nodes = parse_entry_nodes(ctx.lark, container_rule, snippet)
+            refs = read_entries(Tree(container_rule, list(nodes)), ctx)
+        except (UnexpectedInput, ValueError, TypeError):
+            continue
+        if entry_matches(refs, keys, value, ctx, category):
+            yield snippet, nodes, refs
+
+
 def insert_entry(
     container: Tree,
     ctx: ParseContext,
@@ -125,33 +160,13 @@ def insert_entry(
         # Every supported format needs at least two values to be a list rather than a
         # scalar, and writing a scalar would put the wrong type in the dict.
         raise ValueError(f"A new list needs at least two elements: '{raw_keys[-1]}'")
-    keys = [ctx.normalise_key(key) for key in raw_keys]
 
     container_rule = str(container.data)
-    if index is None:
-        index = entry_insertion_index(container)
-
-    for snippet in iter_entry_snippets(
-        category,
-        raw_keys,
-        value,
-        style,
-        ctx.entry_templates.get((container_rule, category)),
-        ctx.info.value_rules,
-    ):
-        # Read the candidate in a throwaway container, so one that parses but does not mean
-        # the right thing leaves no trace. A candidate can fail to parse, or parse into a
-        # shape the reader rejects; either way the next one is tried.
-        try:
-            nodes = parse_entry_nodes(ctx.lark, container_rule, snippet)
-            refs = read_entries(Tree(container.data, list(nodes)), ctx)
-        except (UnexpectedInput, ValueError, TypeError):
-            continue
-        if not entry_matches(refs, keys, value, ctx, category):
-            continue
-
-        splice_entry_nodes(container, nodes, index)
-        return refs[keys[0]]
+    found = next(iter_valid_entries(container_rule, ctx, raw_keys, value, style, category), None)
+    if found is not None:
+        _, nodes, refs = found
+        splice_entry_nodes(container, nodes, entry_insertion_index(container) if index is None else index)
+        return refs[ctx.normalise_key(raw_keys[0])]
 
     raise UnsupportedEntryError(
         f"This format cannot store {value!r} as {_spelled(raw_keys)} here: there is no way to "

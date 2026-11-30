@@ -1,7 +1,7 @@
 # Copyright 2025 ACCESS-NRI and contributors. See the top-level COPYRIGHT file for details.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Writing a list of a different length into the entry that holds it.
+"""Rewriting an entry where it stands: a list of another length, a value where none was.
 
 Writing an element of a list changes one token, but a list that grows or shrinks needs
 values, and the text between them, that the file does not have. As with adding a key, the
@@ -17,6 +17,10 @@ not carry it.
 
 The entry keeps its node, so the references to it, and to any other entry sharing its
 line, stay good.
+
+A valueless entry given a value (``fill_entry``) is rewritten the same way. Its line is kept
+as it is, comments included, and the value goes after the punctuation that follows the key,
+parted from it as a new entry of the format parts them.
 """
 
 from __future__ import annotations
@@ -29,19 +33,26 @@ from typing import TYPE_CHECKING, Any
 from lark import Token, Tree
 from lark.exceptions import UnexpectedInput
 
-from access.config.config_insert import entry_matches
-from access.config.grammar_contract import REPEAT_RULE
+from access.config.config_insert import entry_matches, iter_valid_entries
+from access.config.grammar_contract import KEY_VALUE, REPEAT_RULE
 from access.config.grammar_values import (
     VALUE_TYPE_HANDLER_REGISTRY,
     UnsupportedEntryError,
     select_value_rule,
 )
 from access.config.list_layout import VALUE_MARKER, ListText, layout_candidates
-from access.config.tree_edits import blank_comments, parse_entry_nodes, replace_entry_contents, rewritten_text
-from access.config.tree_navigation import is_value_node, locate_entry, node_at
+from access.config.tree_edits import (
+    blank_comments,
+    parse_entry_nodes,
+    replace_entry_contents,
+    rewrite_key,
+    rewritten_text,
+)
+from access.config.tree_navigation import is_value_node, key_token, locate_entry, node_at
 from access.config.tree_reader import entry_value, read_entries
 
 if TYPE_CHECKING:
+    from access.config.entry_style import EntryStyle
     from access.config.grammar_compiled import ParseContext
     from access.config.tree_reader import EntryRef
 
@@ -75,7 +86,7 @@ def resize_entry(
     )
     value_texts = _value_texts(ref, ctx, key, values, origins)
     for candidate in layout_candidates(text, value_texts, origins):
-        fresh = _read_candidate(ctx, container, line, path, candidate, key, values)
+        fresh = _read_candidate(ctx, container, line, path, candidate, key, list(values))
         if fresh is not None:
             replace_entry_contents(entry, fresh)
             return replace(ref, value_nodes=tuple(child for child in entry.children if is_value_node(child)))
@@ -171,7 +182,7 @@ def _read_candidate(
     path: Sequence[int],
     candidate: str,
     key: str,
-    values: Sequence[Any],
+    value: Any,
 ) -> Tree | None:
     """Return the entry a candidate text parses into, if it is the one asked for.
 
@@ -186,7 +197,7 @@ def _read_candidate(
         refs = read_entries(Tree(container.data, [fresh]), ctx)
     except (UnexpectedInput, IndexError, ValueError, TypeError):
         return None
-    if not entry_matches(refs, (key,), list(values), ctx):
+    if not entry_matches(refs, (key,), value, ctx):
         return None
     probe = copy.deepcopy(line)
     target = node_at(probe, path)
@@ -195,3 +206,67 @@ def _read_candidate(
     if ctx.reconstructor.reconstruct(Tree(container.data, [probe])) != candidate:
         return None
     return fresh
+
+
+# Stands for the key of an entry in the text of its line, to find where the key is written.
+_KEY_MARKER = "\x00K\x00"
+
+
+def fill_entry(ref: EntryRef, ctx: ParseContext, key: str, value: Any, style: EntryStyle) -> EntryRef:
+    """Write the scalar *value* into the valueless entry *ref* names, where it stands.
+
+    *ref* is a ``key_null`` entry, and the reference returned is to the ``key_value`` entry
+    it has become. *key* is the normalised key a candidate has to read back as, and *style*
+    how the entries around it are written, which a new entry would copy.
+
+    Raises:
+        ValueError: If the file assigns the key more than once.
+        UnsupportedEntryError: If the format has no way to write the value there.
+    """
+    if len(ref.entry_nodes) != 1:
+        raise ValueError(
+            f"Cannot give '{key}' a value: the file assigns it more than once; delete it and assign it again"
+        )
+    entry = ref.entry_nodes[0]
+    container, line, path = locate_entry(entry, ctx.lark.options.start)
+    raw_key = str(key_token(entry))
+    marked = copy.deepcopy(line)
+    rewrite_key(node_at(marked, path), _KEY_MARKER)
+    head, _, rest = ctx.reconstructor.reconstruct(Tree(container.data, [marked])).partition(_KEY_MARKER)
+
+    # A new entry for the key shows how the format writes the value, and what it puts
+    # between a key and its value. Only that is taken from it: the line stays the entry's.
+    for snippet, _, refs in iter_valid_entries(str(container.data), ctx, [raw_key], value, style, KEY_VALUE):
+        node = refs[key].value_nodes[0]
+        assert node is not None
+        value_text = str(node.children[0])
+        between = snippet[snippet.find(raw_key) + len(raw_key) : snippet.rfind(value_text)]
+        for candidate in _filled_texts(head + raw_key, rest, between, value_text):
+            fresh = _read_candidate(ctx, container, line, path, candidate, key, value)
+            if fresh is not None:
+                replace_entry_contents(entry, fresh)
+                values = tuple(child for child in entry.children if is_value_node(child))
+                return replace(ref, category=KEY_VALUE, value_nodes=values)
+    raise UnsupportedEntryError(
+        f"This format cannot write {value!r} into the valueless '{key}' where it stands; delete it and assign it again"
+    )
+
+
+def _filled_texts(head: str, rest: str, between: str, value_text: str) -> list[str]:
+    """Return the ways to write a value into the line of a valueless entry, best first.
+
+    *head* is the line up to the end of its key, *rest* what follows, and *between* what a
+    new entry puts between a key and its value. ``[]`` if *rest* lacks that punctuation.
+    """
+    mark = between.strip()
+    cut = rest.find(mark) + len(mark)
+    if not mark or rest[:cut].strip() != mark:
+        return []
+    filled = head + rest[:cut] + between[len(between.rstrip()) :] + value_text
+    tail = rest[cut:]
+    # Blanks that ran to the end of the line are dropped where the grammar lets them go, and
+    # kept after the value where it does not; a comment or another entry stays as it was.
+    trimmed = tail.lstrip(" \t")
+    if trimmed == tail or trimmed[:1] not in ("", "\r", "\n"):
+        return [filled + tail]
+    return [filled + trimmed, filled + tail]
