@@ -266,19 +266,18 @@ class TestNullEntries:
         assert str(config) == "T::\n y =\n::\n"
         assert dict(parser.parse(str(config))) == dict(config)
 
-    def test_a_value_and_a_null_do_not_replace_each_other(self, parser) -> None:
-        """Test that a null is not written over a value in place, nor a value over a null.
+    def test_a_null_takes_a_value_and_a_value_does_not_become_a_null(self, parser) -> None:
+        """Test that a value is written into a null where it stands, and not the reverse.
 
-        They are entries of different categories, so it is a change of type.
+        A value assigned ``None`` is a change of type: delete the key and assign it again.
         """
         config = parser.parse("A:\nB: 1\n")
 
         with pytest.raises(TypeError):
-            config["A"] = 1
-        with pytest.raises(TypeError):
             config["B"] = None
+        config["A"] = 1
 
-        assert str(config) == "A:\nB: 1\n"
+        assert str(config) == "A: 1\nB: 1\n"
 
 
 class TestValueTypes:

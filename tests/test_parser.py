@@ -21,8 +21,9 @@ import pickle
 from pathlib import Path
 
 import pytest
-from conftest import CANONICAL, CHAIN_CANONICAL, PARSERS, TOY_GRAMMAR
+from conftest import CANONICAL, CHAIN_CANONICAL, PARSERS, TOY_GRAMMAR, run_in_ascii_locale
 
+from access.config.config_dict import Config
 from access.config.grammar_values import UnsupportedEntryError
 from access.config.parser import ConfigParser
 
@@ -59,11 +60,31 @@ def test_parser_declares_defaults() -> None:
 
     assert parser.entry_templates == {}
     assert parser.key_case == "keep"
+    assert parser.config_class is Config
+    assert type(parser.parse("a=1")) is Config
 
     # Whatever the subclass declares is what reaches the parsed configuration.
     ctx = parser.parse("a=1")._store.ctx
     assert ctx.entry_templates == {}
     assert ctx.key_case == "keep"
+
+
+def test_parser_returns_the_class_it_declares() -> None:
+    """Test that a format's own configuration class is what ``parse`` returns."""
+
+    class Special(Config):
+        pass
+
+    class SpecialParser(ConfigParser):
+        @property
+        def grammar(self) -> str:
+            return TOY_GRAMMAR
+
+        @property
+        def config_class(self) -> type[Config]:
+            return Special
+
+    assert type(SpecialParser().parse("a=1")) is Special
 
 
 @pytest.mark.parametrize("name", PARSERS)
@@ -88,6 +109,33 @@ def test_parser_appends_a_trailing_newline(parser) -> None:
 
     assert dict(without) == dict(with_newline) == {"a": 1}
     assert str(without) == str(with_newline) == "a=1"
+
+
+@pytest.mark.parametrize("end", ["\n", "\r\n"], ids=["lf", "crlf"])
+@pytest.mark.parametrize("as_path", [str, Path], ids=["str", "path"])
+def test_load_and_save_keep_a_file_byte_for_byte(tmp_path: Path, end: str, as_path: type) -> None:
+    """Test that a file loaded, edited and saved differs only where it was edited.
+
+    Line endings are not translated on the way in or out, which reading and writing in text
+    mode would do. A shipped grammar is used, since the toy one does not keep line breaks.
+    """
+    text = f"A = 1 ! one{end}B = 2{end}"
+    source, target = tmp_path / "MOM_input", tmp_path / "MOM_override"
+    source.write_bytes(text.encode())
+
+    config = PARSERS["mom6_input"]().load(as_path(source))
+    config.save(as_path(target))
+    assert target.read_bytes() == text.encode()
+
+    config["B"] = 3
+    config.save(as_path(target))
+    assert target.read_bytes() == text.replace("B = 2", "B = 3").encode()
+
+
+def test_load_a_missing_file(parser, tmp_path: Path) -> None:
+    """Test that a file that is not there raises as opening it does."""
+    with pytest.raises(FileNotFoundError):
+        parser.load(tmp_path / "missing.cfg")
 
 
 def test_config_type_logical(parser):
@@ -254,9 +302,11 @@ def test_config_type_null(parser):
     config["b"] = None
     assert str(config) == "a=b="
 
-    # Changing null values not yet implemented
-    with pytest.raises(TypeError):
-        config["a"] = 1
+    # A value is written into the entry, where it stands.
+    config["a"] = 1
+    assert config["a"] == 1
+    assert str(config) == "a=1 b="
+    assert dict(parser.parse(str(config))) == {"a": 1, "b": None}
 
 
 def test_config_list(parser):
@@ -524,9 +574,11 @@ def test_config_add_key_null(parser):
     assert config["z"] is None
     _check_added(parser, config, "a=1 z=")
 
-    # A valueless entry still cannot become a valued one.
+    # A valueless entry can become a valued one, but not a list.
     with pytest.raises(TypeError):
-        config["z"] = 1
+        config["z"] = [1, 2]
+    config["z"] = 1
+    _check_added(parser, config, "a=1 z=1")
 
     del config["z"]
     assert "z" not in config
@@ -1079,3 +1131,126 @@ def test_config_records_written_one_entry_each() -> None:
 
     assert str(config) == '"tracer", "a"\n  "profile","fixed","v=1.5" /\n'
     assert dict(HeaderParser().parse(str(config))) == dict(config)
+
+
+def test_config_rename_key(parser) -> None:
+    """Test that a renamed key keeps its place and its value, and reads back as renamed."""
+    config = parser.parse("a=1 b=2,3 c=4")
+    held = config["b"]
+
+    config.rename("b", "z")
+    held.append(5)
+
+    assert list(config) == ["a", "z", "c"]
+    _check_added(parser, config, "a=1 z=2,3,5 c=4")
+
+    with pytest.raises(ValueError, match="already such a key"):
+        config.rename("a", "c")
+    with pytest.raises(ValueError, match="Not a valid configuration key"):
+        config.rename("a", "not a key")
+    assert str(config) == "a=1 z=2,3,5 c=4"
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "path", "value", "written"),
+    [
+        ("fortran_nml", "&g\n a = 1\n b = ! why\n c =\n/\n", ("g", "b"), 3, "&g\n a = 1\n b = 3 ! why\n c =\n/\n"),
+        ("fortran_nml", "&g\n c =\n/\n", ("g", "c"), "s", '&g\n c = "s"\n/\n'),
+        ("nuopc_config", "a:\nb: 2\n", ("a",), 7, "a: 7\nb: 2\n"),
+        ("nuopc_config", "a: 1\nb:\nc:2\n", ("b",), 5, "a: 1\nb: 5\nc:2\n"),
+        ("nuopc_config", "a:1\nb:\nc: 2\nd: 3\n", ("b",), 5, "a:1\nb:5\nc: 2\nd: 3\n"),
+        ("nuopc_config", "T::\n  x =\n  y = 1\n::\n", ("T", "x"), 2.5, "T::\n  x = 2.5\n  y = 1\n::\n"),
+        ("rose_conf", "[s]\nA=1\nB=\n", ("s", "B"), "2", "[s]\nA=1\nB=2\n"),
+        ("rose_conf", "B =\r\nC=1\r\n", ("B",), "x", "B =x\r\nC=1\r\n"),
+    ],
+    ids=[
+        "fortran-comment",
+        "fortran-string",
+        "nuopc",
+        "nuopc-above",
+        "nuopc-above-tight",
+        "nuopc-table",
+        "rose",
+        "rose-crlf",
+    ],
+)
+def test_a_valueless_key_takes_a_value_where_it_stands(name, text, path, value, written) -> None:
+    """Test that a shipped format writes a value into a valueless entry, on its line.
+
+    The line keeps its indentation, its comment and its place, and reads back as the value.
+    """
+    parser = PARSERS[name]()
+    config = parser.parse(text)
+    *blocks, key = path
+    target = config
+    for block in blocks:
+        target = target[block]
+
+    target[key] = value
+
+    assert str(config) == written
+    reread = parser.parse(written)
+    for block in blocks:
+        reread = reread[block]
+    assert reread[key] == value and type(reread[key]) is type(value)
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "path", "new", "written"),
+    [
+        ("fortran_nml", "&g\n a = 1 ! why\n/\n", ("g", "a"), "Alpha", "&g\n Alpha = 1 ! why\n/\n"),
+        (
+            "mom6_input",
+            "KPP%\nA = 1 ! c\n%KPP\nB = 2\n",
+            ("KPP",),
+            "EPBL",
+            "KPP%\nA = 1 ! c\n%KPP\nB = 2\n".replace("KPP", "EPBL"),
+        ),
+        ("nuopc_config", "T::\n  x = 1\n::\n", ("T",), "U", "U::\n  x = 1\n::\n"),
+        ("rose_conf", "[s]\n!!A=0\n", ("s", "!!A"), "A", "[s]\nA=0\n"),
+        ("rose_conf", "# why\n[!s]\nA=0\n", ("!s",), "s", "# why\n[s]\nA=0\n"),
+    ],
+    ids=["fortran", "mom6-block", "nuopc-table", "rose-setting", "rose-section"],
+)
+def test_a_key_is_renamed_where_it_stands(name, text, path, new, written) -> None:
+    """Test that a shipped format rewrites a key, of a setting or of a block, in place."""
+    config = PARSERS[name]().parse(text)
+    *blocks, key = path
+    target = config
+    for block in blocks:
+        target = target[block]
+
+    target.rename(key, new)
+
+    assert str(config) == written
+
+
+def test_a_namelist_group_written_twice_is_renamed_in_both_places() -> None:
+    """Test that both occurrences are renamed, and each knows the key it now lives under."""
+    config = PARSERS["fortran_nml"]().parse("&g\n x = 1\n/\n&g\n y = 2\n/\n")
+
+    config.rename("g", "h")
+
+    assert str(config) == "&h\n x = 1\n/\n&h\n y = 2\n/\n"
+    assert [block._parent[1] for block in config["H"]] == ["H", "H"]
+
+
+def test_load_and_save_use_utf_8_whatever_the_locale(tmp_path: Path) -> None:
+    """Test that a non-ASCII value survives a locale whose default encoding is ASCII.
+
+    Without an encoding of its own, ``open`` decodes with the locale's, and fails here.
+    """
+    source = tmp_path / "rose-app.conf"
+    source.write_bytes("[env]\nNAME=\u00c1\n".encode())
+    code = (
+        "import sys\n"
+        "from access.config import RoseConfParser\n"
+        "config = RoseConfParser().load(sys.argv[1])\n"
+        "config['env']['NAME'] = '\\u00c9'\n"
+        "config.save(sys.argv[2])\n"
+    )
+
+    result = run_in_ascii_locale(code, str(source), str(tmp_path / "out.conf"))
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "out.conf").read_bytes() == "[env]\nNAME=\u00c9\n".encode()

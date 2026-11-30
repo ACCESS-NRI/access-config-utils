@@ -7,8 +7,7 @@ we look at the tree, and at the layouts that are found for it. [Allocating cores
 and [Constraints](constraints.md) describe how to narrow the search down, and [Searching for
 layouts](searching.md) describes how to run it.
 
-Note that the classes of the layout search are imported from the modules that define them, and not
-from `access.config`.
+Everything a layout search needs is imported from `access.config`.
 
 ## The component tree
 
@@ -18,8 +17,7 @@ or a *parent*, which hands its cores to its sub-components. It is never both. A 
 model with the shape of ACCESS-ESM1.6, with an atmosphere, an ocean and a sea ice component:
 
 ```python
-from access.config.parallel_component import ParallelComponent
-from access.config.parallel_domain import Domain
+from access.config import Domain, ParallelComponent
 
 um7 = ParallelComponent("UM7", domain=Domain((192, 144)))
 mom5 = ParallelComponent("MOM5", domain=Domain((360, 300)))
@@ -47,8 +45,7 @@ grid is an `MPICartesianGrid`, and there is a layout for every such grid. For ex
 two-dimensional grids of 6 ranks, and decompose the domain of the atmosphere over one of them:
 
 ```python
-from access.config.parallel_domain import DomainDecompositionSpec
-from access.config.parallel_mpi_grid import MPICartesianGrid
+from access.config import DomainDecompositionSpec, MPICartesianGrid
 
 print([grid.shape for grid in MPICartesianGrid.iter_grids(2, 6)])
 decomposition = DomainDecompositionSpec(um7.domain, MPICartesianGrid((2, 3)))
@@ -73,7 +70,7 @@ A layout is a tree of `ComponentLayout`s with the same shape as the component tr
 each component was given. Here we print the first layout of our model on 8 cores:
 
 ```python
-from access.config.parallel_layouts import iter_layouts
+from access.config import iter_layouts
 
 
 def show(layout, indent=""):
@@ -114,10 +111,32 @@ A layout holds:
 
 A leaf uses all its cores. A parent can leave some of its cores to no sub-component at all, as the
 root does above, where five of its eight cores are idle. `idle_cores` only counts the idle cores of
-that parent, and not those that its sub-components leave idle in turn. The layouts of the
-sub-components are identified only by their position in `sub_layouts`. To find the layout of a
-particular component, pair `sub_layouts` with the names in the component tree, or read `sub.name`,
-instead of assuming an order.
+that parent, and not those that its sub-components leave idle in turn.
+
+To get the layout of a particular component, ask for it by name with `find`. It looks at any depth
+of the tree, so you do not need to know where the component sits. `to_dict` gives a layout as plain
+data that `json` can write, and `ComponentLayout.from_dict` builds the layout again from that data:
+
+```python
+import json
+
+from access.config import ComponentLayout
+
+print(layout.find("MOM5").n_cores)
+record = json.dumps(layout.to_dict())
+print(ComponentLayout.from_dict(json.loads(record)) == layout)
+```
+
+This prints:
+
+```text
+1
+True
+```
+
+`find` raises `KeyError` for a name that the layout does not hold. `from_dict` checks the layout it
+builds as any other layout is checked, so data that does not describe a valid layout raises
+`ValueError`.
 
 ## Partitioned and shared cores
 
@@ -130,8 +149,7 @@ starts at the third core. Each is given a `FreeAllocation()`, so that the search
 of cores that fits:
 
 ```python
-from access.config import FreeAllocation, RootAllocation
-from access.config.parallel_component import CoreSharing
+from access.config import CoreSharing, FreeAllocation, RootAllocation
 
 shared = ParallelComponent(
     "shared",

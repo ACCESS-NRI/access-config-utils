@@ -57,7 +57,17 @@ pip install .
 
 Here is a simple example of how to parse a text and modify its contents.
 
-To parse some text, call the `parse` method of the appropriate parser:
+To read a file, call the `load` method of the appropriate parser. Edit the configuration like a Python dict, and
+write it back with `save`:
+```python
+from access.config import FortranNMLParser
+
+config = FortranNMLParser().load("input.nml")
+config["fms_nml"]["domains_stack_size"] = 8000000
+config.save("input.nml")
+```
+
+To parse a text that you already have, call the `parse` method instead:
 ```python
 from access.config import FortranNMLParser
 
@@ -227,6 +237,29 @@ This prints:
     "dt": 900
 }
 ```
+
+### Parallelisation layouts
+
+Everything a layout search needs is imported from `access.config`. Describe the model as a tree of components, and
+iterate over the layouts that fit a number of cores:
+```python
+from access.config import Domain, FixedAllocation, ParallelComponent, RootAllocation, iter_layouts
+
+model = ParallelComponent(
+    "model",
+    subcomponents=(
+        ParallelComponent("atm", domain=Domain((192, 144))),
+        ParallelComponent("ocn", domain=Domain((360, 300))),
+    ),
+)
+allocations = RootAllocation(subcomponents={"atm": FixedAllocation(4)})
+for layout in iter_layouts(model, 8, allocations=allocations):
+    ocean = layout.find("ocn")
+    print(ocean.n_cores, ocean.decomposition.grid.shape)
+```
+
+The search is lazy, because a model can have millions of layouts. A layout is turned into plain data, for example to
+store it as JSON, with `layout.to_dict()`, and back with `ComponentLayout.from_dict`.
 
 ## Development installation
 

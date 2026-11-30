@@ -22,8 +22,8 @@ All module names are relative to `access.config`.
 
 ## What to import from where
 
-You import the parsers, the types that a parsed configuration is made of, and the allocation
-strategies and constraints of the layout search, from the package itself:
+You import everything that you call or build from the package itself: the parsers, the types that a
+parsed configuration is made of, and the whole of the layout search:
 
 ```python
 from access.config import (
@@ -34,26 +34,35 @@ from access.config import (
     ConfigRecord,
     FieldTableParser,
     FortranNMLParser,
+    JSONConfig,
     JSONParser,
     MOM6InputParser,
     NUOPCParser,
     NUOPCRunSeqParser,
+    RoseConfig,
     RoseConfParser,
     UnsupportedEntryError,
+    YAMLConfig,
     YAMLParser,
+)
+from access.config import (
+    ComponentLayout,
+    CoreSharing,
+    Domain,
+    DomainDecompositionSpec,
+    GroupConstraint,
+    LocalConstraint,
+    MPICartesianGrid,
+    ParallelComponent,
+    iter_layouts,
 )
 from access.config import FixedAllocation, FreeAllocation, RootAllocation, SubdomainAspectRatioConstraint
 ```
 
 The strategies are `RootAllocation`, `FixedAllocation`, `WeightedAllocation`, `FreeAllocation` and
-`WholeRangeAllocation`, and every constraint of `parallel_constraints` is exported too. Everything
-else is imported from the module that defines it. This includes the rest of the layout search:
-
-```python
-from access.config.parallel_component import CoreSharing, ParallelComponent
-from access.config.parallel_domain import Domain
-from access.config.parallel_layouts import iter_layouts
-```
+`WholeRangeAllocation`, and every constraint of `parallel_constraints` is exported too. The modules
+are where each of these is defined and documented, and importing from them works as well. The
+package ships a `py.typed` marker, so a type checker reads its annotations.
 
 The internals are documented for developers. They are not a stable interface, and can change from
 one version to the next.

@@ -36,7 +36,9 @@ normalisation and the tree update.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable, Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, SupportsIndex
 
 from access.config.grammar_contract import KEY_BLOCK, KEY_LIST, KEY_VALUE
@@ -306,7 +308,7 @@ class Config(dict):
 
     def _block(self, key: str, ref: EntryRef, index: int) -> Config:
         """Return the nested configuration for one occurrence of a block."""
-        block = Config(self._store.child(ref, index))
+        block = type(self)(self._store.child(ref, index))
         # Tell it where it lives, so emptying it can remove it from here.
         block._parent = (self, key)
         return block
@@ -333,6 +335,9 @@ class Config(dict):
         line, after the last line of that block. A block created this way has no entry of
         its own to match, so its contents follow the nearest sibling block instead.
 
+        A key written without a value takes a scalar where it stands: its line is kept,
+        and the value is written into it.
+
         Args:
             key (str): The key to assign to. For a new key, the name is written into the
                 file as given, while the dict entry uses the normalised form.
@@ -340,9 +345,11 @@ class Config(dict):
 
         Raises:
             TypeError: If the new value's type does not match the existing one, or -- as
-                ``UnsupportedEntryError`` -- if the format cannot express the new value.
+                ``UnsupportedEntryError`` -- if the format cannot express the new value, or
+                cannot write it into the line of a key that has none.
             ValueError: If a list would have fewer than two elements, or could not change
-                length, or a new key name is unusable.
+                length, or a new key name is unusable, or a key without a value is assigned
+                more than once in the file.
             SyntaxError: If a ``dict`` is assigned to a key that already exists.
         """
         raw_key = key
@@ -351,8 +358,12 @@ class Config(dict):
         if key not in self:
             self._add(key, raw_key, value)
         elif self[key] is None:
-            if value is not None:
+            if isinstance(value, dict):
                 raise TypeError(f"Trying to change the type of variable '{key}'")
+            if value is not None:
+                # The entry is rewritten where it stands, as one that has a value.
+                self._store.replace(key, value)
+                super().__setitem__(key, value)
         elif isinstance(value, dict):
             raise SyntaxError("Trying to assign a new value to an entire block")
         else:
@@ -461,6 +472,45 @@ class Config(dict):
         super().__delitem__(key)
         self._store.remove(key)
         self._resync()
+
+    def rename(self, key: str, new_key: str) -> None:
+        """Rename a key where it stands, keeping its value, its comments and its place.
+
+        The entry is otherwise untouched, and the lists and blocks already read from it go
+        on standing for it, under the new key. In a format that matches keys whatever
+        their case, renaming a key to itself changes how the file spells it.
+
+        Args:
+            key (str): The key to rename.
+            new_key (str): The new name, written into the file as given.
+
+        Raises:
+            KeyError: If the configuration has no such key.
+            ValueError: If it already has a key of the new name, the name is not one the
+                format can write there, or the entry is not written under a key of its
+                own: an array gathered from indexed entries, a list of records, or a block
+                written one component per line.
+        """
+        old = self._store.ctx.normalise_key(key)
+        new = self._store.ctx.normalise_key(new_key)
+        if old not in self:
+            raise KeyError(key)
+        if new != old and new in self:
+            raise ValueError(f"Cannot rename '{key}' to '{new_key}': there is already such a key")
+        self._store.rename(old, new_key)
+
+        # The dict is filled again, so that its keys stay in the order of the file.
+        items = [(new if name == old else name, value) for name, value in dict.items(self)]
+        dict.clear(self)
+        dict.update(self, items)
+        moved = dict.__getitem__(self, new)
+        if isinstance(moved, Config):
+            moved._parent = (self, new)
+        elif isinstance(moved, ConfigList):
+            moved._key = new
+        elif isinstance(moved, ConfigBlockList):
+            for block in moved:
+                block._parent = (self, new)
 
     def _is_anchor(self) -> bool:
         """Report whether a deletion below this configuration leaves its container alone.
@@ -571,6 +621,23 @@ class Config(dict):
     def __str__(self) -> str:
         """Override method to write the configuration back out as text."""
         return self._store.render()
+
+    def save(self, path: str | os.PathLike[str]) -> None:
+        """Write the configuration to the file at *path*, as ``str`` gives it.
+
+        The path is always given: a configuration does not remember the file it was read
+        from. The text is written as UTF-8, with the line endings the configuration holds.
+
+        Args:
+            path (str | os.PathLike[str]): The file to write, replaced if it exists.
+
+        Raises:
+            OSError: If the file cannot be written.
+        """
+        # Written out first, so that a configuration that cannot be leaves the file alone.
+        text = str(self)
+        with Path(path).open("w", encoding="utf-8", newline="") as stream:
+            stream.write(text)
 
     def __reduce_ex__(self, protocol: SupportsIndex) -> tuple[Any, ...]:
         """Copy and pickle as a plain dict: the parse tree is not data."""

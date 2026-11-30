@@ -3,6 +3,7 @@
 """Tests for access.config.parallel_component (layouts, ABCs, tree model)."""
 
 import dataclasses
+import json
 from unittest.mock import patch
 
 import pytest
@@ -400,3 +401,72 @@ class TestSharedCores:
         assert ParallelComponent("model").core_sharing is CoreSharing.PARTITIONED
         pool = ParallelComponent("pool", subcomponents=(ParallelComponent("ice"),), core_sharing=CoreSharing.SHARED)
         assert pool.core_sharing is CoreSharing.SHARED
+
+
+def _tree() -> ComponentLayout:
+    """A model of an ocean beside a shared range, in which the ice starts partway in."""
+    spec = DomainDecompositionSpec(Domain((8, 8)), MPICartesianGrid((2, 2)))
+    ocn = ComponentLayout("ocn", n_cores=8, n_ranks=4, threads_per_rank=2, decomposition=spec)
+    atm = _leaf("atm", 4)
+    ice = dataclasses.replace(_leaf("ice", 2), core_offset=2)
+    shared = ComponentLayout("shared", 4, 4, None, None, sub_layouts=(atm, ice), core_sharing=CoreSharing.SHARED)
+    return ComponentLayout("model", 14, 8, None, None, sub_layouts=(ocn, shared))
+
+
+class TestFind:
+    def test_finds_itself(self) -> None:
+        tree = _tree()
+        assert tree.find("model") is tree
+
+    def test_finds_a_component_at_any_depth(self) -> None:
+        tree = _tree()
+        assert tree.find("ocn") is tree.sub_layouts[0]
+        assert tree.find("ice") is tree.sub_layouts[1].sub_layouts[1]
+
+    def test_returns_the_first_of_a_name_depth_first(self) -> None:
+        """Test that a name used at two depths finds the one a depth-first walk meets first.
+
+        Names are unique among siblings only.
+        """
+        inner = ComponentLayout("a", 2, 2, None, None, sub_layouts=(_leaf("b", 2),))
+        tree = ComponentLayout("root", 4, 4, None, None, sub_layouts=(inner, _leaf("b", 2)))
+        assert tree.find("b") is inner.sub_layouts[0]
+
+    def test_raises_for_a_component_it_does_not_hold(self) -> None:
+        with pytest.raises(KeyError, match="'model' holds no component 'wav'"):
+            _tree().find("wav")
+
+
+class TestLayoutData:
+    def test_a_leaf_is_its_fields(self) -> None:
+        assert leaf("x", n_ranks=2, threads_per_rank=3).to_dict() == {
+            "name": "x",
+            "n_cores": 6,
+            "n_ranks": 2,
+            "threads_per_rank": 3,
+            "decomposition": None,
+            "sub_layouts": [],
+            "core_sharing": "PARTITIONED",
+            "core_offset": 0,
+        }
+
+    def test_a_tree_holds_its_sub_layouts_shapes_and_offsets(self) -> None:
+        data = _tree().to_dict()
+        ocn, shared = data["sub_layouts"]
+
+        assert ocn["decomposition"] == {"domain": [8, 8], "grid": [2, 2]}
+        assert shared["core_sharing"] == "SHARED"
+        assert [(sub["name"], sub["core_offset"]) for sub in shared["sub_layouts"]] == [("atm", 0), ("ice", 2)]
+
+    def test_round_trips_through_json(self) -> None:
+        tree = _tree()
+        assert ComponentLayout.from_dict(json.loads(json.dumps(tree.to_dict()))) == tree
+
+    def test_from_dict_validates_what_it_builds(self) -> None:
+        data = leaf("x", n_ranks=2).to_dict() | {"n_cores": 3}
+        with pytest.raises(ValueError, match="n_cores"):
+            ComponentLayout.from_dict(data)
+
+    def test_from_dict_refuses_an_unknown_sharing_rule(self) -> None:
+        with pytest.raises(KeyError, match="SPLIT"):
+            ComponentLayout.from_dict(leaf().to_dict() | {"core_sharing": "SPLIT"})

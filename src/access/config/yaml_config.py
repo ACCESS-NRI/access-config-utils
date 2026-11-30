@@ -19,9 +19,11 @@ as that text with only the lines that changed replaced.
 from __future__ import annotations
 
 import difflib
+import os
 import re
 import sys
 from io import StringIO
+from pathlib import Path
 from typing import Any
 
 from ruamel.yaml import YAML, CommentedMap
@@ -267,6 +269,23 @@ class YAMLConfig(CommentedMap):
         patched = _patch(self._text, before, dumped)
         return patched if patched is not None and _reads_as(patched, self) else dumped
 
+    def save(self, path: str | os.PathLike[str]) -> None:
+        """Write the configuration to the file at *path*, as ``str`` gives it.
+
+        The path is always given: a configuration does not remember the file it was read
+        from. The text is written as UTF-8, with the line endings the configuration holds.
+
+        Args:
+            path (str | os.PathLike[str]): The file to write, replaced if it exists.
+
+        Raises:
+            OSError: If the file cannot be written.
+        """
+        # Written out first, so that a configuration that cannot be leaves the file alone.
+        text = str(self)
+        with Path(path).open("w", encoding="utf-8", newline="") as stream:
+            stream.write(text)
+
     def copy_attributes(self, t: Any, memo: Any = None) -> Any:
         """Override method so that a copy is written back out like the original."""
         t.yaml = self.yaml
@@ -306,3 +325,21 @@ class YAMLParser:
         config.yaml = _round_trip_yaml(guess_indent(stream))
         config._text = stream
         return config
+
+    def load(self, path: str | os.PathLike[str]) -> YAMLConfig:
+        """Read the file at *path* and parse its text.
+
+        The file is read as UTF-8, and its line endings are kept as they are, so that a file
+        with Windows line endings is written back with them.
+
+        Args:
+            path (str | os.PathLike[str]): The file to read.
+
+        Returns:
+            YAMLConfig: The configuration, as ``parse`` returns it for the text of the file.
+
+        Raises:
+            OSError: If the file cannot be read.
+        """
+        with Path(path).open(encoding="utf-8", newline="") as stream:
+            return self.parse(stream.read())
