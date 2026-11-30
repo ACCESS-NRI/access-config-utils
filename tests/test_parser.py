@@ -90,6 +90,33 @@ def test_parser_appends_a_trailing_newline(parser) -> None:
     assert str(without) == str(with_newline) == "a=1"
 
 
+@pytest.mark.parametrize("end", ["\n", "\r\n"], ids=["lf", "crlf"])
+@pytest.mark.parametrize("as_path", [str, Path], ids=["str", "path"])
+def test_load_and_save_keep_a_file_byte_for_byte(tmp_path: Path, end: str, as_path: type) -> None:
+    """Test that a file loaded, edited and saved differs only where it was edited.
+
+    Line endings are not translated on the way in or out, which reading and writing in text
+    mode would do. A shipped grammar is used, since the toy one does not keep line breaks.
+    """
+    text = f"A = 1 ! one{end}B = 2{end}"
+    source, target = tmp_path / "MOM_input", tmp_path / "MOM_override"
+    source.write_bytes(text.encode())
+
+    config = PARSERS["mom6_input"]().load(as_path(source))
+    config.save(as_path(target))
+    assert target.read_bytes() == text.encode()
+
+    config["B"] = 3
+    config.save(as_path(target))
+    assert target.read_bytes() == text.replace("B = 2", "B = 3").encode()
+
+
+def test_load_a_missing_file(parser, tmp_path: Path) -> None:
+    """Test that a file that is not there raises as opening it does."""
+    with pytest.raises(FileNotFoundError):
+        parser.load(tmp_path / "missing.cfg")
+
+
 def test_config_type_logical(parser):
     """Test transformation and sanity checks of logical values"""
     config = parser.parse("a=.True. b=.FALSE.")

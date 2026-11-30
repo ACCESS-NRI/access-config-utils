@@ -30,9 +30,11 @@ after the last element of an object or an array, which some readers tolerate.
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass
 from json.decoder import scanstring
+from pathlib import Path
 from typing import Any
 
 # The candidate layouts, most likely first: the indents json.dumps is usually given, then
@@ -352,6 +354,23 @@ class JSONConfig(dict):
             return self._source
         return self.style.dump(self)
 
+    def save(self, path: str | os.PathLike[str]) -> None:
+        """Write the configuration to the file at *path*, as ``str`` gives it.
+
+        The path is always given: a configuration does not remember the file it was read
+        from. Line endings are written as the configuration holds them.
+
+        Args:
+            path (str | os.PathLike[str]): The file to write, replaced if it exists.
+
+        Raises:
+            OSError: If the file cannot be written.
+        """
+        # Written out first, so that a configuration that cannot be leaves the file alone.
+        text = str(self)
+        with Path(path).open("w", newline="") as stream:
+            stream.write(text)
+
 
 class JSONParser:
     """Parser for JSON configuration files, whose top level has to be an object."""
@@ -373,3 +392,21 @@ class JSONParser:
         if not isinstance(data, dict):
             raise ValueError(f"The top level of a JSON configuration must be an object, not {type(data).__name__}")
         return JSONConfig(data, stream)
+
+    def load(self, path: str | os.PathLike[str]) -> JSONConfig:
+        """Read the file at *path* and parse its text.
+
+        The line endings of the file are kept as they are, so that a file with Windows line
+        endings is written back with them.
+
+        Args:
+            path (str | os.PathLike[str]): The file to read.
+
+        Returns:
+            JSONConfig: The configuration, as ``parse`` returns it for the text of the file.
+
+        Raises:
+            OSError: If the file cannot be read.
+        """
+        with Path(path).open(newline="") as stream:
+            return self.parse(stream.read())

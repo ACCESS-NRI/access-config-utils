@@ -82,7 +82,11 @@ allocations = RootAllocation(
 print(splits(allocations))
 
 allocations = RootAllocation(
-    subcomponents={"atm": FreeAllocation(min_cores=8, core_step=4), "ocn": FixedAllocation(8), "ice": FixedAllocation(4)}
+    subcomponents={
+        "atm": FreeAllocation(min_cores=8, core_step=4),
+        "ocn": FixedAllocation(8),
+        "ice": FixedAllocation(4),
+    }
 )
 print(splits(allocations))
 ```

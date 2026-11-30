@@ -15,6 +15,8 @@ see that a call arrived, rather than inferring it from text that happened to com
 
 import copy
 import pickle
+from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from conftest import FakeContext, FakeStore, entry_node, value_node
@@ -491,6 +493,28 @@ def test_str_asks_the_store_to_render(store) -> None:
 
     assert str(config) == "<rendered>"
     assert store.asked("render") == [None]
+
+
+@pytest.mark.parametrize("as_path", [str, Path], ids=["str", "path"])
+def test_save_writes_what_the_store_renders(store, tmp_path: Path, as_path: type) -> None:
+    """Test that a saved file holds the rendered text, its line endings untranslated."""
+    store._text = "a = 1\r\nb = 2"
+    target = tmp_path / "out.cfg"
+
+    Config(store).save(as_path(target))
+
+    assert target.read_bytes() == b"a = 1\r\nb = 2"
+
+
+def test_save_leaves_the_file_alone_when_rendering_fails(store, tmp_path: Path) -> None:
+    """Test that a configuration that cannot be written out does not truncate the file."""
+    target = tmp_path / "out.cfg"
+    target.write_text("kept")
+
+    with patch.object(store, "render", side_effect=RuntimeError("no")), pytest.raises(RuntimeError):
+        Config(store).save(target)
+
+    assert target.read_text() == "kept"
 
 
 class TestCopying:

@@ -36,7 +36,9 @@ normalisation and the tree update.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable, Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, SupportsIndex
 
 from access.config.grammar_contract import KEY_BLOCK, KEY_LIST, KEY_VALUE
@@ -571,6 +573,23 @@ class Config(dict):
     def __str__(self) -> str:
         """Override method to write the configuration back out as text."""
         return self._store.render()
+
+    def save(self, path: str | os.PathLike[str]) -> None:
+        """Write the configuration to the file at *path*, as ``str`` gives it.
+
+        The path is always given: a configuration does not remember the file it was read
+        from. Line endings are written as the configuration holds them.
+
+        Args:
+            path (str | os.PathLike[str]): The file to write, replaced if it exists.
+
+        Raises:
+            OSError: If the file cannot be written.
+        """
+        # Written out first, so that a configuration that cannot be leaves the file alone.
+        text = str(self)
+        with Path(path).open("w", newline="") as stream:
+            stream.write(text)
 
     def __reduce_ex__(self, protocol: SupportsIndex) -> tuple[Any, ...]:
         """Copy and pickle as a plain dict: the parse tree is not data."""

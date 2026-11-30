@@ -5,7 +5,14 @@
 import inspect
 
 import access.config
-from access.config import parallel_allocation_strategies, parallel_constraints
+from access.config import (
+    parallel_allocation_strategies,
+    parallel_component,
+    parallel_constraints,
+    parallel_domain,
+    parallel_layouts,
+    parallel_mpi_grid,
+)
 from access.config.parallel_component import GroupConstraint, LocalConstraint
 
 
@@ -38,3 +45,30 @@ def test_the_constraints_are_exported() -> None:
     assert len(constraints) == 10
     assert constraints <= set(access.config.__all__)
     assert all(getattr(access.config, name) is getattr(parallel_constraints, name) for name in constraints)
+
+
+def test_the_layout_search_is_exported() -> None:
+    """Test that a layout search is written from the package alone.
+
+    The component tree, what a search yields and the search itself are each defined in a
+    module of their own, and a caller should not have to know which.
+    """
+    names = {
+        "ParallelComponent": parallel_component,
+        "ComponentLayout": parallel_component,
+        "CoreSharing": parallel_component,
+        "LocalConstraint": parallel_component,
+        "GroupConstraint": parallel_component,
+        "Domain": parallel_domain,
+        "DomainDecompositionSpec": parallel_domain,
+        "MPICartesianGrid": parallel_mpi_grid,
+        "iter_layouts": parallel_layouts,
+    }
+
+    assert set(names) <= set(access.config.__all__)
+    assert all(getattr(access.config, name) is getattr(module, name) for name, module in names.items())
+
+
+def test_what_a_parser_returns_is_exported() -> None:
+    """Test that the type every parser returns is importable from the package."""
+    assert {"Config", "YAMLConfig", "JSONConfig"} <= set(access.config.__all__)

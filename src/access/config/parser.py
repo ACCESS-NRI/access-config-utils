@@ -11,8 +11,10 @@ compiles the grammar, hands the text to Lark, and wraps the tree in a ``Config``
 
 from __future__ import annotations
 
+import os
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 
 from access.config.config_dict import Config
 from access.config.config_store import ConfigStore
@@ -152,3 +154,21 @@ class ConfigParser(ABC):
 
         AddParent().visit(tree)
         return Config(ConfigStore(tree, ctx))
+
+    def load(self, path: str | os.PathLike[str]) -> Config:
+        """Read the file at *path* and parse its text.
+
+        The line endings of the file are kept as they are, so that a file with Windows line
+        endings is written back with them.
+
+        Args:
+            path (str | os.PathLike[str]): The file to read.
+
+        Returns:
+            Config: The configuration, as ``parse`` returns it for the text of the file.
+
+        Raises:
+            OSError: If the file cannot be read.
+        """
+        with Path(path).open(newline="") as stream:
+            return self.parse(stream.read())

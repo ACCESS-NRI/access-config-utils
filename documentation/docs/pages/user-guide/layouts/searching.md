@@ -135,14 +135,20 @@ allocations = RootAllocation(
             max_core_fraction=0.1,
             subcomponents={name: WholeRangeAllocation() for name in names},
         ),
-        "ocn": FreeAllocation(min_core_fraction=0.85, local_constraints=(SubdomainAspectRatioConstraint(max_ratio=1.5),)),
+        "ocn": FreeAllocation(
+            min_core_fraction=0.85, local_constraints=(SubdomainAspectRatioConstraint(max_ratio=1.5),)
+        ),
     }
 )
 for layout in iter_layouts(om3, 96, allocations=allocations):
     shared_layout, ocn_layout = layout.sub_layouts
     print(
-        "shared", shared_layout.n_cores, [sub.n_cores for sub in shared_layout.sub_layouts],
-        "ocn", ocn_layout.n_cores, ocn_layout.decomposition.grid.shape,
+        "shared",
+        shared_layout.n_cores,
+        [sub.n_cores for sub in shared_layout.sub_layouts],
+        "ocn",
+        ocn_layout.n_cores,
+        ocn_layout.decomposition.grid.shape,
     )
 ```
 

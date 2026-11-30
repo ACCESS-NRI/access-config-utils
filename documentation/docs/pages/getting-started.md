@@ -168,9 +168,7 @@ allocation strategy. Here it gives the atmosphere 4 cores, and the ocean at leas
 ```python
 from access.config.parallel_allocation_strategies import FixedAllocation, FreeAllocation, RootAllocation
 
-allocations = RootAllocation(
-    subcomponents={"atm": FixedAllocation(4), "ocn": FreeAllocation(min_cores=4)}
-)
+allocations = RootAllocation(subcomponents={"atm": FixedAllocation(4), "ocn": FreeAllocation(min_cores=4)})
 for layout in iter_layouts(model, 8, allocations=allocations):
     print([(sub.name, sub.n_cores, sub.decomposition.grid.shape) for sub in layout.sub_layouts])
 ```

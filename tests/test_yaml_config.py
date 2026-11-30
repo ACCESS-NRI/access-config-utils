@@ -4,6 +4,7 @@
 import copy
 from collections.abc import Callable
 from io import StringIO
+from pathlib import Path
 
 import pytest
 from ruamel.yaml import YAML, CommentedMap
@@ -428,3 +429,28 @@ def test_parse_not_a_mapping(parser, text) -> None:
     """A text whose top level is not a mapping is not a configuration."""
     with pytest.raises(TypeError, match="must be a mapping"):
         parser.parse(text)
+
+
+@pytest.mark.parametrize("end", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_load_and_save_keep_a_file_byte_for_byte(parser, tmp_path: Path, end: str) -> None:
+    """Test that a file loaded, edited and saved differs only where it was edited.
+
+    Line endings are not translated on the way in or out.
+    """
+    text = f"project: x77{end}ncpus: 48{end}"
+    source, target = tmp_path / "config.yaml", tmp_path / "out.yaml"
+    source.write_bytes(text.encode())
+
+    config = parser.load(str(source))
+    config.save(target)
+    assert target.read_bytes() == text.encode()
+
+    config["ncpus"] = 96
+    config.save(str(target))
+    assert target.read_bytes() == text.replace("48", "96").encode()
+
+
+def test_load_a_missing_file(parser, tmp_path: Path) -> None:
+    """Test that a file that is not there raises as opening it does."""
+    with pytest.raises(FileNotFoundError):
+        parser.load(tmp_path / "missing.yaml")
