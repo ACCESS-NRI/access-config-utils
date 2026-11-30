@@ -34,16 +34,16 @@ combination, and its layouts overall are those of all its divisions together.
 
 A parent may instead declare that its sub-components *share* its cores rather than divide
 them (``CoreSharing.SHARED``), and then there is no division to enumerate: each
-sub-component is offered every count that fits, independently of its siblings, so what is
-handed down is their product. Such a parent's cores and ranks are those of the
-sub-component that reaches furthest into its range rather than the totals over them all,
-and its sub-components have to cover that range between them - a combination leaving a
-core idle is dropped before the recursion reaches it, and a combination that covers one
-range covers no other, so it is generated for that range alone. A sub-component placed
-partway into the range, at an offset, is offered only its layouts running one rank per
-core, since its offset is a core index. Everything else - the recursion, the constraint
-filtering, the memoisation - is the same, and what is left of the product is still the
-reason a shared parent's children are worth pinning down.
+sub-component is offered every count its strategy allows, independently of its siblings -
+the whole range, for one the strategy leaves out - so what is handed down is their product.
+Such a parent's cores and ranks are those of the sub-component that reaches furthest into
+its range rather than the totals over them all, and its sub-components have to cover that
+range between them - a combination leaving a core idle is dropped before the recursion
+reaches it, and a combination that covers one range covers no other, so it is generated for
+that range alone. A sub-component placed partway into the range, at an offset, is offered
+only its layouts running one rank per core, since its offset is a core index. Everything
+else - the recursion, the constraint filtering, the memoisation - is the same, and what is
+left of the product is still the reason a shared parent's children are worth pinning down.
 
 That combining step is where the numbers come from: two sub-components with 30 layouts each
 already give the parent 900 for a single division, before the next division is even tried.
@@ -438,11 +438,12 @@ def iter_layouts(
         component (ParallelComponent): Root of the component tree. It receives all of
             *total_cores*.
         total_cores (int): Total number of CPU cores available. Must be >= 1.
-        allocations (RootAllocation | None): Allocation strategy for *component*, with one
-            entry in ``subcomponents`` for every sub-component at every level - there is no
-            default mode, so a component to be left open carries an explicit
-            ``FreeAllocation()``. ``None`` (the default) builds an all-free tree at ``(1,
-            1)`` thread. The root is a ``RootAllocation``, which states no core count of its
+        allocations (RootAllocation | None): Allocation strategy for *component*. A
+            sub-component that ``subcomponents`` leaves out, at any level, takes its
+            default: ``WholeRangeAllocation()`` under a ``CoreSharing.SHARED`` parent, and
+            ``FreeAllocation()`` under any other. ``None`` (the default) is
+            ``RootAllocation()``, which leaves every component out, at ``(1, 1)`` thread.
+            The root is a ``RootAllocation``, which states no core count of its
             own because *component* always receives the whole budget; its ``thread_range``
             is the thread range every component inherits unless it overrides it, and its
             ``subcomponents``, ``local_constraints`` and ``group_constraints`` are honoured
@@ -456,12 +457,12 @@ def iter_layouts(
 
     Raises:
         TypeError: If *allocations* is not a ``RootAllocation``.
-        ValueError: If *total_cores* < 1, or if the strategy tree does not name exactly
-            *component*'s sub-components, at any depth. A ``WeightedAllocation`` laid over
-            a sub-component whose parent shares its cores is a ``ValueError`` too, but the
-            one this call cannot raise eagerly: a strategy's mode is not consulted until
-            the parent holding it is reached, so it surfaces on the first layout requested
-            rather than here.
+        ValueError: If *total_cores* < 1, or if the strategy tree names a component that is
+            not a sub-component of the matching one, at any depth. A ``WeightedAllocation``
+            laid over a sub-component whose parent shares its cores is a ``ValueError`` too,
+            but the one this call cannot raise eagerly: a strategy's mode is not consulted
+            until the parent holding it is reached, so it surfaces on the first layout
+            requested rather than here.
 
     Examples:
         Take the first valid layout without enumerating the rest:

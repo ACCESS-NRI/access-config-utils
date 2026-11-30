@@ -604,13 +604,18 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   `RootAllocation` declares no `_phase`, so nesting one raises `AttributeError` naming the
   class; its `_iter_core_shares` exists only to satisfy the ABC and raises `TypeError` (not a
   generator, so it fires on the call).
-- **There is no default mode.** `_validate_names` requires the two trees to name the same
-  components exactly, at every level — unknown names *and* missing ones are both `ValueError`.
-  A component the caller has no opinion about carries an explicit `FreeAllocation()`;
-  `iter_layouts(allocations=None)` builds that tree via `FreeAllocation._tree_for` under a
-  `RootAllocation` that `resolve_root_strategy` supplies. This is why `strategies_for` can index
-  `subcomponents` directly. Don't reintroduce a default: it would put a mode's identity back on
-  the base.
+- **The base has no default mode; the resolved tree has a default for every component.** A
+  component the caller's tree leaves out takes one when `resolve_root_strategy` completes the
+  tree (`_with_defaults`): `WholeRangeAllocation()` under a `CoreSharing.SHARED` parent,
+  `FreeAllocation()` under any other, its own sub-components completed by the same rule. An
+  unknown name is still `ValueError`, before the fractions are resolved. The default is chosen
+  by module-level code below the modes, since choosing it knows the modes: don't give the base a
+  default mode, or a field default that is one. A tree that leaves nothing out comes back as the
+  same object. `iter_layouts(allocations=None)` is `RootAllocation()`, completed the same way, so
+  no strategy and a strategy that names nothing give the same layouts. The enumerator always holds
+  a complete tree, which is why `strategies_for` can index `subcomponents` directly. What this gives
+  up is the loud failure of a missing entry: a component forgotten in a strategy, or added to a
+  model later, silently takes its default, which under a shared parent pins it to the whole range.
 - **The scheduler is mode-agnostic**, and this is the invariant most worth protecting. Adding a
   mode means writing the class, declaring `_phase`, and implementing `_iter_core_shares`;
   nothing in `iter_core_splits` is edited, and there is no `isinstance` chain to extend. The
@@ -645,8 +650,8 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   API: Python has no `internal`, and importing a `_`-prefixed name across modules is worse. (The
   one such import, `_occupied` into `parallel_layouts`, is a Housekeeping item.) Everything a
   mode knows about *itself* stays `_`-prefixed and inside `parallel_allocation_strategies`:
-  `_validate_names`, `_core_range`, `_resolve_fractions`, `_iter_core_shares`,
-  `_shared_core_range`, `_tree_for`, `_group_by_mode`. What a caller touches is the six classes'
+  `_with_defaults`, `_core_range`, `_resolve_fractions`, `_iter_core_shares`,
+  `_shared_core_range`, `_group_by_mode`. What a caller touches is the six classes'
   fields plus `iter_layouts`. Doctests run on private methods too, but keep *class-level*
   examples on the public API.
 - Code that knows *all* the modes at once sits at module level below them, never on the base
@@ -709,12 +714,12 @@ header in `__init__.py`. Structure is a review matter; line length is not.
 - Core splits under a `PARTITIONED` parent may leave cores idle by design; bound the slack with
   `MaxWastedCoreFractionConstraint` on the parent rather than changing the enumerator. On a
   `SHARED` parent the covering rule does that job by pruning: `iter_shared_core_shares` yields
-  only the combinations that fill the range (on ACCESS-OM3's tree, a little over half the
-  layouts and more than half the time). What is left is still a product — four unconstrained
-  siblings on 275 cores is most of 275⁴ — so shrink it with allocations: `WholeRangeAllocation`
-  or `FixedAllocation` to pin a sibling, narrow bounds or a `core_step` to thin one.
-  `EqualCoresGroupConstraint` says "all the same count" in one rule, but filters the product
-  rather than shrinking it.
+  only the combinations that fill the range (on ACCESS-OM3's tree, a little over half the layouts
+  and more than half the time). What is left is still a product — four siblings each given an
+  unbounded `FreeAllocation` on 275 cores is most of 275⁴ — so shrink it with allocations: leave a
+  sibling out of the strategy, which pins it to the whole range, or give it a `FixedAllocation`,
+  and narrow bounds or a `core_step` to thin one. `EqualCoresGroupConstraint` says "all the same
+  count" in one rule, but filters the product rather than shrinking it.
 - One `iter_layouts` call is one `_LayoutSearch`. The two things invariant for a whole search —
   `total_cores` and the subtree memo — are its state; `(component, n_cores, thread_range,
   strategy)` varies with the recursion and is exactly the memo key. That is why the key omits
@@ -730,13 +735,16 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   `access.config.parallel_allocation_strategies` (a core split the fixed allocations cannot
   fit). pytest's `caplog` leaves the *root* logger at WARNING, so a test naming the wrong one
   sees no record at all.
-- Both modules carry an `__all__`: `parallel_allocation_strategies.__all__` is the abstract
-  base, `RootAllocation` and the four modes; `parallel_layouts.__all__` is `iter_layouts` alone
-  — the classes are imported from where they are defined, not re-exported. Names in neither
-  are an import, module state (`logger`), `_`-prefixed, or one of the cross-module contract
-  names above. Ruff's `F822` fails the build on a name in `__all__` that no longer exists, so a
-  rename must touch both. `__all__` constrains `import *` only; it does not stop an explicit
-  import, and it says nothing about which *methods* are internal.
+- Both modules carry an `__all__`: `parallel_allocation_strategies.__all__` is the abstract base,
+  `RootAllocation` and the four modes; `parallel_layouts.__all__` is `iter_layouts` alone — the
+  classes are imported from where they are defined, not re-exported. The package itself,
+  `access.config`, re-exports `RootAllocation`, the four modes and every constraint of
+  `parallel_constraints`, which is what a study writes; `tests/test_init.py` checks that a new
+  mode or constraint is among them. Names in neither module's `__all__` are an import, module
+  state (`logger`), `_`-prefixed, or one of the cross-module contract names above. Ruff's `F822`
+  fails the build on a name in `__all__` that no longer exists, so a rename must touch both.
+  `__all__` constrains `import *` only; it does not stop an explicit import, and it says nothing
+  about which *methods* are internal.
 - `LocalConstraint.is_satisfied(layout)` filters a single component;
   `GroupConstraint.is_satisfied(sub_layouts)` filters siblings and must be attached to the
   **parent's** `group_constraints`. A constraint sees only the layout it judges: a rule stated

@@ -1,9 +1,10 @@
 # Allocating cores
 
-Without further instructions, a search offers every sub-component every number of cores that fits.
-This is far more than a study wants. An *allocation strategy* says how many cores each component may
-receive. It is a tree of its own, with the same shape as the component tree: there is one strategy
-for each component, keyed by the name of the component, under a `RootAllocation` for the root.
+Without further instructions, a search offers every sub-component of a parent that divides its cores
+every number of cores that fits. This is far more than a study wants. An *allocation strategy* says
+how many cores each component may receive. It is a tree of its own, with the same shape as the
+component tree: there is one strategy for each component, keyed by the name of the component, under
+a `RootAllocation` for the root.
 
 In the examples we use a model of three components with no domain, so that each way of dividing the
 cores is one parallelisation layout. The `splits` function returns the core counts that each layout
@@ -98,14 +99,29 @@ parent](components.md#partitioned-and-shared-cores) the whole range of the paren
 offset to the end. Use it to pin the sub-components of a shared parent to whatever range the parent
 is given.
 
-`FreeAllocation()`, with no bounds, leaves a component open. Every component of the tree needs a
-strategy, because there is no default mode. At every level, the names in the strategy have to be
-exactly those of the component tree. A name that is missing from the strategy, or that the component
-tree does not have, raises `ValueError` when the search is started. For example, we leave out `ice`:
+`FreeAllocation()`, with no bounds, leaves a component open. You only need to give a strategy for the
+components you have an opinion about. A component that the strategy leaves out takes a default when
+the search is started: a `WholeRangeAllocation()` if its parent is shared, and a `FreeAllocation()`
+otherwise. Its own sub-components get their defaults in the same way. For example, we leave out
+`ice`, which is then free:
+
+```python
+allocations = RootAllocation(subcomponents={"atm": FixedAllocation(12), "ocn": FixedAllocation(8)})
+print(splits(allocations))
+```
+
+This prints the splits that give `ice` any number of cores that is left:
+
+```text
+[(12, 8, 1), (12, 8, 2), (12, 8, 3), (12, 8, 4)]
+```
+
+A name that the component tree does not have is still refused, since it is almost always a typo. It
+raises `ValueError` when the search is started:
 
 ```python
 try:
-    iter_layouts(model, 24, allocations=RootAllocation(subcomponents={"atm": FreeAllocation(), "ocn": FreeAllocation()}))
+    iter_layouts(model, 24, allocations=RootAllocation(subcomponents={"atmos": FixedAllocation(12)}))
 except ValueError as error:
     print(error)
 ```
@@ -113,11 +129,11 @@ except ValueError as error:
 This prints:
 
 ```text
-RootAllocation: no allocation given at root for {'ice'}. Every sub-component needs one - there is no default mode. Add a FreeAllocation() for the ones that should be left open.
+RootAllocation: unknown component names in allocations at root: ['atmos']. Valid names: ['atm', 'ice', 'ocn'].
 ```
 
-If you give no allocation strategy at all, `iter_layouts` uses a `FreeAllocation()` for every
-component, with one thread per rank.
+If you give no allocation strategy at all, every component takes its default, as if you gave a
+`RootAllocation()` that names none of them, with one thread per rank.
 
 ## How the cores of a parent are divided
 
@@ -130,12 +146,12 @@ and then divides them among its sub-components. The strategies of the sub-compon
 therefore go in the `subcomponents` of its strategy, as they do for the root.
 
 Under a [shared parent](components.md#partitioned-and-shared-cores) nothing is divided. Each
-sub-component is offered every count that fits its part of the range, starting from its offset. A
-sub-component at an offset other than 0 is only offered the layouts that run one rank on each core.
-You can use a fixed, a free or a whole-range strategy for such a sub-component. A weight cannot be
-used, because it is a share of something that is divided, and it raises `ValueError` once the search
-reaches it. A `WholeRangeAllocation` under a parent that divides its cores raises `ValueError` in
-the same way.
+sub-component is offered every count that its strategy allows in its part of the range, starting
+from its offset. One that the strategy leaves out takes the whole range, as above. A sub-component
+at an offset other than 0 is only offered the layouts that run one rank on each core. You can use a
+fixed, a free or a whole-range strategy for such a sub-component. A weight cannot be used, because
+it is a share of something that is divided, and it raises `ValueError` once the search reaches it. A
+`WholeRangeAllocation` under a parent that divides its cores raises `ValueError` in the same way.
 
 ## Fractions of the total
 

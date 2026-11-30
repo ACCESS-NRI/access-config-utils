@@ -251,14 +251,16 @@ class EqualCoresGroupConstraint(GroupConstraint):
     to one scenario rather than to the model.
 
     It is written for a parent whose sub-components *share* its cores. Their counts are
-    enumerated as a product there - each one is offered every count that fits, independently
-    of its siblings - and requiring them to match is what states in one rule what would
-    otherwise be a ``FixedAllocation`` per sub-component, rewritten for every core count a
-    scaling study visits. Since the sub-components of a shared parent must also cover its
-    range, matching counts at a common offset pin every one of them to the parent's own core
-    count. Nothing here is specific to sharing, though: a group constraint is handed its
-    siblings and never their parent, so it cannot tell how they were given their cores, and
-    the same rule asks a parent that *partitions* its cores for an even split.
+    enumerated as a product there - each one is offered every count its strategy allows,
+    independently of its siblings - and requiring them to match states in one rule what
+    would otherwise be a ``FixedAllocation`` per sub-component, rewritten for every core
+    count a scaling study visits. A sub-component the strategy leaves out already takes the
+    whole range, so the rule matters for those given a strategy of their own. Since the
+    sub-components of a shared parent must also cover its range, matching counts at a common
+    offset pin every one of them to the parent's own core count. Nothing here is specific to
+    sharing, though: a group constraint is handed its siblings and never their parent, so it
+    cannot tell how they were given their cores, and the same rule asks a parent that
+    *partitions* its cores for an even split.
 
     Cores, not ranks: a sub-component running more than one thread per rank holds more cores
     than it has ranks, and it is the cores that are being shared out.

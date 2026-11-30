@@ -4,6 +4,7 @@
 
 import dataclasses
 import logging
+import re
 import typing
 from unittest.mock import MagicMock, Mock
 
@@ -20,16 +21,17 @@ from access.config.parallel_allocation_strategies import (
     iter_shared_core_shares,
     resolve_root_strategy,
 )
-from access.config.parallel_component import GroupConstraint, LocalConstraint
+from access.config.parallel_component import CoreSharing, GroupConstraint, LocalConstraint
 
 # ---------------------------------------------------------------------------
 # Mock components
 # ---------------------------------------------------------------------------
 #
-# This module never touches a real ParallelComponent: it reads ``.name`` and
-# ``.subcomponents`` off whatever it is handed and nothing else, so a mock carrying those
-# two is a faithful stand-in. ``subcomponents`` is a tuple, as the real type declares, so
-# the mock cannot quietly accept a shape the real one would reject.
+# This module never touches a real ParallelComponent: it reads ``.name``,
+# ``.subcomponents`` and ``.core_sharing`` off whatever it is handed and nothing else, so
+# a mock carrying those three is a faithful stand-in. ``subcomponents`` is a tuple, as the
+# real type declares, so the mock cannot quietly accept a shape the real one would reject,
+# and ``core_sharing`` is PARTITIONED, the real type's default.
 
 
 def component(name: str, *subcomponents: MagicMock) -> MagicMock:
@@ -37,6 +39,7 @@ def component(name: str, *subcomponents: MagicMock) -> MagicMock:
     comp = MagicMock()
     comp.name = name  # assigned, never passed: ``name=`` is reserved by Mock itself
     comp.subcomponents = subcomponents
+    comp.core_sharing = CoreSharing.PARTITIONED
     return comp
 
 
@@ -217,8 +220,8 @@ class TestAllocationStrategy:
         assert ocn == FixedAllocation(n_cores=4)
 
     def test_strategies_for_has_no_default_mode(self) -> None:
-        # _validate_names has already ruled this out by the time the enumerator asks, so a
-        # bare KeyError is the right answer rather than a silently invented free mode.
+        # resolve_root_strategy has filled every default in by the time the enumerator asks,
+        # so a bare KeyError is the right answer rather than a mode invented here.
         spec = FreeAllocation(subcomponents={"ocn": FixedAllocation(n_cores=4)})
         with pytest.raises(KeyError, match="atm"):
             spec.strategies_for(("atm", "ocn"))
@@ -364,12 +367,6 @@ class TestAllocationStrategy:
         band = FreeAllocation(min_core_fraction=0.1015, max_core_fraction=0.1085, core_step=10)
         with pytest.raises(ValueError, match="admits no core count"):
             band._resolve_fractions(1000)
-
-    def test_free_tree_for_mirrors_the_component_tree(self) -> None:
-        root = component("r", component("a"), component("b"))
-        tree = FreeAllocation._tree_for(root)
-        assert set(tree.subcomponents) == {"a", "b"}
-        assert tree.subcomponents["a"] == FreeAllocation()
 
     def test_free_defaults(self) -> None:
         spec = FreeAllocation()
@@ -668,10 +665,43 @@ class TestResolveRootStrategy:
         with pytest.raises(TypeError, match="allocations must be a RootAllocation"):
             resolve_root_strategy(comp, allocations, 16)
 
-    def test_a_mismatched_tree_is_rejected(self) -> None:
-        comp = component("r", component("a"))
-        with pytest.raises(ValueError, match=r"no allocation given at root for \{'a'\}"):
-            resolve_root_strategy(comp, RootAllocation(), 16)
+    def test_a_component_left_out_takes_the_default_of_its_parent(self) -> None:
+        """Test that a component left out takes the default of its parent's kind."""
+        # Whole range where siblings take turns on one range, free where they divide it, and
+        # the default's own sub-components are completed by the same rule.
+        shared = component("shared", component("cpl"), component("ice"))
+        shared.core_sharing = CoreSharing.SHARED
+        comp = component("r", component("ocn"), shared)
+        given = RootAllocation(subcomponents={"ocn": FixedAllocation(n_cores=12)})
+
+        resolved = resolve_root_strategy(comp, given, 16)
+
+        assert resolved == RootAllocation(
+            subcomponents={
+                "ocn": FixedAllocation(n_cores=12),
+                "shared": FreeAllocation(subcomponents={"cpl": WholeRangeAllocation(), "ice": WholeRangeAllocation()}),
+            }
+        )
+        assert given.subcomponents == {"ocn": FixedAllocation(n_cores=12)}, "the caller's tree is left as it was"
+
+    def test_a_default_is_given_at_any_depth(self) -> None:
+        """Test that a component left out below the root is completed too."""
+        comp = component("r", component("mid", component("a"), component("b")))
+        given = RootAllocation(subcomponents={"mid": FreeAllocation(subcomponents={"a": FixedAllocation(n_cores=2)})})
+
+        mid = resolve_root_strategy(comp, given, 16).subcomponents["mid"]
+
+        assert mid.subcomponents == {"a": FixedAllocation(n_cores=2), "b": FreeAllocation()}
+
+    def test_an_unknown_name_below_the_root_is_refused_with_its_path(self) -> None:
+        """Test that a misspelt name one level down names the strategy it is in."""
+        comp = component("r", component("mid", component("a")))
+        given = RootAllocation(
+            subcomponents={"mid": FreeAllocation(subcomponents={"typo": FixedAllocation(n_cores=2)})}
+        )
+
+        with pytest.raises(ValueError, match=re.escape("at root.mid: ['typo']. Valid names: ['a']")):
+            resolve_root_strategy(comp, given, 16)
 
     def test_fractions_are_resolved_against_the_budget(self) -> None:
         # The tree the enumerator receives never holds a fraction: this is the one place

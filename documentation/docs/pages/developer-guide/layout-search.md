@@ -12,9 +12,11 @@ modes implement, and at how to change the search safely. The module docstrings o
 A search is given two trees of the same shape. The `ParallelComponent` tree says what the model is,
 and the `AllocationStrategy` tree says how a study wants its cores allocated. They are kept apart so
 that one model can be used for many studies, and they are matched by name. Before the search starts,
-`resolve_root_strategy` checks that the strategy tree names exactly the sub-components of the
-component tree at every level, because there is no default mode. It also turns every fraction of the
-total into a number of cores, once, so that the search itself only ever sees counts.
+`resolve_root_strategy` completes the strategy tree, so that it names every sub-component of the
+component tree at every level. A component that the strategy leaves out takes its default, a
+`WholeRangeAllocation()` under a shared parent and a `FreeAllocation()` under any other, and a name
+that the component tree does not have is refused. It also turns every fraction of the total into a
+number of cores, once, so that the search itself only ever sees counts.
 
 ## The recursion
 
@@ -111,7 +113,9 @@ which:
 3. overrides `_shared_core_range` if it can size a sub-component of a shared parent, and
    `_reserved_cores` and `_describe_infeasible` if it can help the pruning or the diagnostics;
 4. validates its fields in `__post_init__`, as a frozen dataclass, raising `ValueError` naming the
-   class and the field.
+   class and the field;
+5. is exported from the package, in the imports and the `__all__` of `access/config/__init__.py`,
+   which `tests/test_init.py` checks.
 
 Nothing changes in `iter_core_splits` or in `parallel_layouts`. If a change seems to need
 `isinstance(strategy, SomeMode)` in `parallel_layouts`, or to read the fields of a mode there, such

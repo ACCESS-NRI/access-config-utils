@@ -78,14 +78,16 @@ class CoreSharing(Enum):
     more than one core per rank, where a core index and a PE index part company.
 
     Note that the interior of a ``SHARED`` parent is enumerated as a product rather than a
-    partition: each child is offered every count that fits, independently of its siblings.
-    Covering the range is what keeps that product in hand - a combination leaving a core
-    idle is dropped, and one that covers the range belongs to that range alone rather than
-    to every larger one as well - but it is still a product, and four unconstrained
-    children on 275 cores still generate most of 275**4. Give the children of a shared
-    parent a ``FixedAllocation`` or a narrow ``FreeAllocation`` unless the range is small.
-    A ``WeightedAllocation`` cannot allocate one at all: a weight states a share of a
-    divided budget, and nothing is divided here.
+    partition: each child is offered every count its strategy allows, independently of its
+    siblings. A child the strategy leaves out takes the whole range, which is one count per
+    range. Covering the range is what keeps that product in hand - a combination leaving a
+    core idle is dropped, and one that covers the range belongs to that range alone rather
+    than to every larger one as well - but it is still a product, and four children each
+    given an unbounded ``FreeAllocation`` on 275 cores still generate most of 275**4. Leave
+    the children of a shared parent out of the strategy, or give them a ``FixedAllocation``
+    or a narrow ``FreeAllocation``, unless the range is small. A ``WeightedAllocation``
+    cannot allocate one at all: a weight states a share of a divided budget, and nothing is
+    divided here.
 
     Examples:
         An offset only means something under a parent whose cores are shared, so it is the
