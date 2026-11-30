@@ -113,7 +113,9 @@ which:
 3. overrides `_shared_core_range` if it can size a sub-component of a shared parent, and
    `_reserved_cores` and `_describe_infeasible` if it can help the pruning or the diagnostics;
 4. validates its fields in `__post_init__`, as a frozen dataclass, raising `ValueError` naming the
-   class and the field.
+   class and the field;
+5. is exported from the package, in the imports and the `__all__` of `access/config/__init__.py`,
+   which `tests/test_init.py` checks.
 
 Nothing changes in `iter_core_splits` or in `parallel_layouts`. If a change seems to need
 `isinstance(strategy, SomeMode)` in `parallel_layouts`, or to read the fields of a mode there, such

@@ -34,16 +34,16 @@ combination, and its layouts overall are those of all its divisions together.
 
 A parent may instead declare that its sub-components *share* its cores rather than divide
 them (``CoreSharing.SHARED``), and then there is no division to enumerate: each
-sub-component is offered every count that fits, independently of its siblings, so what is
-handed down is their product. Such a parent's cores and ranks are those of the
-sub-component that reaches furthest into its range rather than the totals over them all,
-and its sub-components have to cover that range between them - a combination leaving a
-core idle is dropped before the recursion reaches it, and a combination that covers one
-range covers no other, so it is generated for that range alone. A sub-component placed
-partway into the range, at an offset, is offered only its layouts running one rank per
-core, since its offset is a core index. Everything else - the recursion, the constraint
-filtering, the memoisation - is the same, and what is left of the product is still the
-reason a shared parent's children are worth pinning down.
+sub-component is offered every count its strategy allows, independently of its siblings -
+the whole range, for one the strategy leaves out - so what is handed down is their product.
+Such a parent's cores and ranks are those of the sub-component that reaches furthest into
+its range rather than the totals over them all, and its sub-components have to cover that
+range between them - a combination leaving a core idle is dropped before the recursion
+reaches it, and a combination that covers one range covers no other, so it is generated for
+that range alone. A sub-component placed partway into the range, at an offset, is offered
+only its layouts running one rank per core, since its offset is a core index. Everything
+else - the recursion, the constraint filtering, the memoisation - is the same, and what is
+left of the product is still the reason a shared parent's children are worth pinning down.
 
 That combining step is where the numbers come from: two sub-components with 30 layouts each
 already give the parent 900 for a single division, before the next division is even tried.

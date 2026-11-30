@@ -714,12 +714,12 @@ header in `__init__.py`. Structure is a review matter; line length is not.
 - Core splits under a `PARTITIONED` parent may leave cores idle by design; bound the slack with
   `MaxWastedCoreFractionConstraint` on the parent rather than changing the enumerator. On a
   `SHARED` parent the covering rule does that job by pruning: `iter_shared_core_shares` yields
-  only the combinations that fill the range (on ACCESS-OM3's tree, a little over half the
-  layouts and more than half the time). What is left is still a product — four unconstrained
-  siblings on 275 cores is most of 275⁴ — so shrink it with allocations: `WholeRangeAllocation`
-  or `FixedAllocation` to pin a sibling, narrow bounds or a `core_step` to thin one.
-  `EqualCoresGroupConstraint` says "all the same count" in one rule, but filters the product
-  rather than shrinking it.
+  only the combinations that fill the range (on ACCESS-OM3's tree, a little over half the layouts
+  and more than half the time). What is left is still a product — four siblings each given an
+  unbounded `FreeAllocation` on 275 cores is most of 275⁴ — so shrink it with allocations: leave a
+  sibling out of the strategy, which pins it to the whole range, or give it a `FixedAllocation`,
+  and narrow bounds or a `core_step` to thin one. `EqualCoresGroupConstraint` says "all the same
+  count" in one rule, but filters the product rather than shrinking it.
 - One `iter_layouts` call is one `_LayoutSearch`. The two things invariant for a whole search —
   `total_cores` and the subtree memo — are its state; `(component, n_cores, thread_range,
   strategy)` varies with the recursion and is exactly the memo key. That is why the key omits
@@ -735,16 +735,16 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   `access.config.parallel_allocation_strategies` (a core split the fixed allocations cannot
   fit). pytest's `caplog` leaves the *root* logger at WARNING, so a test naming the wrong one
   sees no record at all.
-- Both modules carry an `__all__`: `parallel_allocation_strategies.__all__` is the abstract
-  base, `RootAllocation` and the four modes; `parallel_layouts.__all__` is `iter_layouts` alone
-  — the classes are imported from where they are defined, not re-exported. The package itself,
+- Both modules carry an `__all__`: `parallel_allocation_strategies.__all__` is the abstract base,
+  `RootAllocation` and the four modes; `parallel_layouts.__all__` is `iter_layouts` alone — the
+  classes are imported from where they are defined, not re-exported. The package itself,
   `access.config`, re-exports `RootAllocation`, the four modes and every constraint of
   `parallel_constraints`, which is what a study writes; `tests/test_init.py` checks that a new
-  mode or constraint is among them. Names in neither
-  are an import, module state (`logger`), `_`-prefixed, or one of the cross-module contract
-  names above. Ruff's `F822` fails the build on a name in `__all__` that no longer exists, so a
-  rename must touch both. `__all__` constrains `import *` only; it does not stop an explicit
-  import, and it says nothing about which *methods* are internal.
+  mode or constraint is among them. Names in neither module's `__all__` are an import, module
+  state (`logger`), `_`-prefixed, or one of the cross-module contract names above. Ruff's `F822`
+  fails the build on a name in `__all__` that no longer exists, so a rename must touch both.
+  `__all__` constrains `import *` only; it does not stop an explicit import, and it says nothing
+  about which *methods* are internal.
 - `LocalConstraint.is_satisfied(layout)` filters a single component;
   `GroupConstraint.is_satisfied(sub_layouts)` filters siblings and must be attached to the
   **parent's** `group_constraints`. A constraint sees only the layout it judges: a rule stated

@@ -4,6 +4,7 @@
 
 import dataclasses
 import logging
+import re
 import typing
 from unittest.mock import MagicMock, Mock
 
@@ -20,7 +21,7 @@ from access.config.parallel_allocation_strategies import (
     iter_shared_core_shares,
     resolve_root_strategy,
 )
-from access.config.parallel_component import CoreSharing, GroupConstraint, LocalConstraint, ParallelComponent
+from access.config.parallel_component import CoreSharing, GroupConstraint, LocalConstraint
 
 # ---------------------------------------------------------------------------
 # Mock components
@@ -668,9 +669,8 @@ class TestResolveRootStrategy:
         """Test that a component left out takes the default of its parent's kind."""
         # Whole range where siblings take turns on one range, free where they divide it, and
         # the default's own sub-components are completed by the same rule.
-        shared = ParallelComponent(
-            "shared", core_sharing=CoreSharing.SHARED, subcomponents=(component("cpl"), component("ice"))
-        )
+        shared = component("shared", component("cpl"), component("ice"))
+        shared.core_sharing = CoreSharing.SHARED
         comp = component("r", component("ocn"), shared)
         given = RootAllocation(subcomponents={"ocn": FixedAllocation(n_cores=12)})
 
@@ -692,6 +692,16 @@ class TestResolveRootStrategy:
         mid = resolve_root_strategy(comp, given, 16).subcomponents["mid"]
 
         assert mid.subcomponents == {"a": FixedAllocation(n_cores=2), "b": FreeAllocation()}
+
+    def test_an_unknown_name_below_the_root_is_refused_with_its_path(self) -> None:
+        """Test that a misspelt name one level down names the strategy it is in."""
+        comp = component("r", component("mid", component("a")))
+        given = RootAllocation(
+            subcomponents={"mid": FreeAllocation(subcomponents={"typo": FixedAllocation(n_cores=2)})}
+        )
+
+        with pytest.raises(ValueError, match=re.escape("at root.mid: ['typo']. Valid names: ['a']")):
+            resolve_root_strategy(comp, given, 16)
 
     def test_fractions_are_resolved_against_the_budget(self) -> None:
         # The tree the enumerator receives never holds a fraction: this is the one place

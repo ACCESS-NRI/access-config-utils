@@ -219,6 +219,7 @@ class TestIterLayoutsLeaf:
 
         layouts = list(iter_layouts(parent, total_cores=4))
 
+        assert layouts, "the defaults leave layouts to find"
         assert layouts == list(iter_layouts(parent, total_cores=4, allocations=RootAllocation()))
         assert all(
             sub.n_cores == layout.sub_layouts[0].n_cores

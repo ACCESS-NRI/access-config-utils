@@ -1,9 +1,10 @@
 # Allocating cores
 
 Without further instructions, a search offers every sub-component of a parent that divides its cores
-every number of cores that fits. This is far more than a study wants. An *allocation strategy* says how many cores each component may
-receive. It is a tree of its own, with the same shape as the component tree: there is one strategy
-for each component, keyed by the name of the component, under a `RootAllocation` for the root.
+every number of cores that fits. This is far more than a study wants. An *allocation strategy* says
+how many cores each component may receive. It is a tree of its own, with the same shape as the
+component tree: there is one strategy for each component, keyed by the name of the component, under
+a `RootAllocation` for the root.
 
 In the examples we use a model of three components with no domain, so that each way of dividing the
 cores is one parallelisation layout. The `splits` function returns the core counts that each layout
@@ -145,12 +146,12 @@ and then divides them among its sub-components. The strategies of the sub-compon
 therefore go in the `subcomponents` of its strategy, as they do for the root.
 
 Under a [shared parent](components.md#partitioned-and-shared-cores) nothing is divided. Each
-sub-component is offered every count that fits its part of the range, starting from its offset. A
-sub-component at an offset other than 0 is only offered the layouts that run one rank on each core.
-You can use a fixed, a free or a whole-range strategy for such a sub-component. A weight cannot be
-used, because it is a share of something that is divided, and it raises `ValueError` once the search
-reaches it. A `WholeRangeAllocation` under a parent that divides its cores raises `ValueError` in
-the same way.
+sub-component is offered every count that its strategy allows in its part of the range, starting
+from its offset. One that the strategy leaves out takes the whole range, as above. A sub-component
+at an offset other than 0 is only offered the layouts that run one rank on each core. You can use a
+fixed, a free or a whole-range strategy for such a sub-component. A weight cannot be used, because
+it is a share of something that is divided, and it raises `ValueError` once the search reaches it. A
+`WholeRangeAllocation` under a parent that divides its cores raises `ValueError` in the same way.
 
 ## Fractions of the total
 

@@ -37,3 +37,4 @@ def test_the_constraints_are_exported() -> None:
 
     assert len(constraints) == 10
     assert constraints <= set(access.config.__all__)
+    assert all(getattr(access.config, name) is getattr(parallel_constraints, name) for name in constraints)
