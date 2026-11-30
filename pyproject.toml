@@ -41,9 +41,11 @@ omit = ["src/access/config/__init__.py"]
 [tool.ruff]
 line-length = 120
 # documentation/hooks: copied verbatim from the ACCESS-NRI documentation template, and kept that way so it can be
-# updated from there. *.md: ruff >= 0.16 formats fenced code blocks in Markdown, which here are hand-laid-out examples
-# and printed output; the ruff pinned in pre-commit never formats them either.
+# updated from there. *.md: ruff >= 0.16 would rewrite the hand-laid-out examples in the python code blocks of the
+# documentation, which the ruff pinned in pre-commit never formats. force-exclude applies both to the paths named on
+# the command line too, as an editor's format-on-save passes them.
 extend-exclude = ["documentation/hooks", "*.md"]
+force-exclude = true
 
 [tool.ruff.lint]
 select = ["E", "F", "B", "C4", "SIM", "PTH", "UP", "I", "N", "C901", "W505"]
