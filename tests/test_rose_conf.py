@@ -24,7 +24,7 @@ from conftest import TEXT_VALUES, assert_canonical_entry, canonical_rows
 from lark.exceptions import UnexpectedInput
 
 from access.config.grammar_values import UnsupportedEntryError
-from access.config.rose_conf import RoseConfParser
+from access.config.rose_conf import RoseConfig, RoseConfParser
 
 
 @pytest.fixture(scope="module")
@@ -423,22 +423,17 @@ class TestEditingAValue:
 
         assert str(config) == "[s]\nA=1\n"
 
-    def test_a_value_and_a_null_do_not_replace_each_other(self, parser) -> None:
-        """Test that ``KEY=`` and ``KEY=1`` are different kinds of entry.
+    def test_a_null_takes_a_value_and_a_value_does_not_become_a_null(self, parser) -> None:
+        """Test that ``KEY=`` becomes ``KEY=2`` where it stands, and not the reverse.
 
-        Deleting the key and assigning it again is how one becomes the other.
+        Deleting the key and assigning it again is how a value becomes a null.
         """
-        config = parser.parse("[s]\nA=1\nB=\n")
+        config = parser.parse("[s]\nA=1\nB=\nC=3\n")
 
         with pytest.raises(TypeError):
             config["s"]["A"] = None
-        with pytest.raises(TypeError):
-            config["s"]["B"] = "2"
-
-        del config["s"]["B"]
         config["s"]["B"] = "2"
-
-        assert str(config) == "[s]\nA=1\nB=2\n"
+        assert str(config) == "[s]\nA=1\nB=2\nC=3\n"
 
 
 class TestAddingAnEntry:
@@ -747,3 +742,176 @@ def test_canonical_entry_text(parser, container, category, expected) -> None:
     Byte-exact, and re-parsed in the container it was written for.
     """
     assert_canonical_entry(parser, container, category, expected, TEXT_VALUES)
+
+
+# =============================================================================
+# The settings and sections Rose uses, and the ones it ignores
+# =============================================================================
+
+SUITE = """\
+[jinja2:suite.rc]
+MAIN_ATM_PROCX=24
+!!MAIN_IOS_NPROC=0
+!USER_SET=1
+EMPTY=
+
+# The sizes are not read.
+[!namelist:nlsizes]
+global_row_length=192
+"""
+
+
+class TestActive:
+    """What Rose uses of a configuration, under names without marks."""
+
+    def test_the_parser_returns_a_rose_configuration_for_the_file_and_each_section(self, parser) -> None:
+        config = parser.parse(SUITE)
+
+        assert type(config) is RoseConfig
+        assert type(config["jinja2:suite.rc"]) is RoseConfig
+
+    def test_ignored_settings_and_sections_are_left_out(self, parser) -> None:
+        config = parser.parse(SUITE)
+
+        assert list(config.active()) == ["jinja2:suite.rc"]
+        assert config["jinja2:suite.rc"].active() == {"MAIN_ATM_PROCX": "24", "EMPTY": None}
+
+    def test_a_section_in_use_is_the_section_itself(self, parser) -> None:
+        """Test that a change made through what ``active`` returns is made to the file."""
+        config = parser.parse(SUITE)
+
+        config.active()["jinja2:suite.rc"]["MAIN_ATM_PROCX"] = "16"
+
+        assert "MAIN_ATM_PROCX=16\n" in str(config)
+
+    @pytest.mark.parametrize(
+        ("text", "active"),
+        [("A=1\n!A=2\n", {}), ("!A=2\nA=1\n", {"A": "1"}), ("A=1\n!A=2\nA=3\n", {"A": "3"})],
+        ids=["ignored-last", "used-last", "used-ignored-used"],
+    )
+    def test_a_name_in_both_states_is_in_the_state_written_last(self, parser, text, active) -> None:
+        """Test that the file is read as Rose reads it: a later line replaces an earlier."""
+        assert parser.parse(text).active() == active
+
+
+class TestEnable:
+    """Making a setting or a section one that Rose uses."""
+
+    def test_an_ignored_setting_loses_its_marks_where_it_stands(self, parser) -> None:
+        config = parser.parse(SUITE)
+
+        config["jinja2:suite.rc"].enable("MAIN_IOS_NPROC")
+
+        assert str(config) == SUITE.replace("!!MAIN_IOS_NPROC=0", "MAIN_IOS_NPROC=0")
+        assert config["jinja2:suite.rc"].active()["MAIN_IOS_NPROC"] == "0"
+
+    @pytest.mark.parametrize("key", ["MAIN_IOS_NPROC", "!!MAIN_IOS_NPROC", "!MAIN_IOS_NPROC"])
+    def test_a_value_is_written_with_it_however_the_name_is_given(self, parser, key) -> None:
+        config = parser.parse(SUITE)
+
+        config["jinja2:suite.rc"].enable(key, "4")
+
+        assert str(config) == SUITE.replace("!!MAIN_IOS_NPROC=0", "MAIN_IOS_NPROC=4")
+
+    def test_a_setting_already_in_use_only_takes_the_value(self, parser) -> None:
+        config = parser.parse(SUITE)
+
+        config["jinja2:suite.rc"].enable("MAIN_ATM_PROCX")
+        assert str(config) == SUITE
+        config["jinja2:suite.rc"].enable("MAIN_ATM_PROCX", "16")
+        assert str(config) == SUITE.replace("PROCX=24", "PROCX=16")
+
+    def test_a_setting_without_a_value_is_given_one(self, parser) -> None:
+        config = parser.parse(SUITE)
+
+        config["jinja2:suite.rc"].enable("EMPTY", "x")
+
+        assert str(config) == SUITE.replace("EMPTY=", "EMPTY=x")
+
+    def test_a_setting_the_section_does_not_have_is_added_with_its_value(self, parser) -> None:
+        config = parser.parse(SUITE)
+
+        config["jinja2:suite.rc"].enable("NEW", "1")
+
+        assert str(config) == SUITE.replace("EMPTY=\n", "EMPTY=\nNEW=1\n")
+
+    def test_a_setting_the_section_does_not_have_and_no_value(self, parser) -> None:
+        config = parser.parse(SUITE)
+
+        with pytest.raises(KeyError, match="NEW"):
+            config["jinja2:suite.rc"].enable("NEW")
+        assert str(config) == SUITE
+
+    def test_an_ignored_section_keeps_its_settings_and_its_comment(self, parser) -> None:
+        config = parser.parse(SUITE)
+
+        config.enable("namelist:nlsizes")
+
+        assert str(config) == SUITE.replace("[!namelist:nlsizes]", "[namelist:nlsizes]")
+        assert config.active()["namelist:nlsizes"] == {"global_row_length": "192"}
+
+    def test_a_name_in_both_states_is_left_written_once_where_it_was_last(self, parser) -> None:
+        """Test that the lines Rose reads over go, so the file says what Rose reads."""
+        config = parser.parse("A=1\nB=0\n!A=2\n")
+
+        config.enable("A")
+
+        assert str(config) == "B=0\nA=2\n"
+
+    def test_a_setting_written_twice_in_the_state_to_change(self, parser) -> None:
+        """Test that every line of a setting written more than once loses its marks."""
+        config = parser.parse("!A=1\n!A=2\n")
+
+        config.enable("A", "3")
+
+        assert str(config) == "A=1\nA=3\n"
+
+
+class TestIgnore:
+    """Making a setting or a section one that Rose ignores."""
+
+    @pytest.mark.parametrize(("mark", "written"), [("!", "!MAIN_ATM_PROCX=24"), ("!!", "!!MAIN_ATM_PROCX=24")])
+    def test_a_setting_takes_the_mark_where_it_stands(self, parser, mark, written) -> None:
+        config = parser.parse(SUITE)
+
+        config["jinja2:suite.rc"].ignore("MAIN_ATM_PROCX", mark)
+
+        assert str(config) == SUITE.replace("MAIN_ATM_PROCX=24", written)
+        assert "MAIN_ATM_PROCX" not in config["jinja2:suite.rc"].active()
+
+    def test_the_default_mark_is_the_one_of_a_user(self, parser) -> None:
+        config = parser.parse(SUITE)
+
+        config.ignore("jinja2:suite.rc")
+
+        assert str(config).startswith("[!jinja2:suite.rc]\n")
+        assert config.active() == {}
+
+    def test_an_ignored_setting_changes_its_mark(self, parser) -> None:
+        config = parser.parse(SUITE)
+
+        config["jinja2:suite.rc"].ignore("MAIN_IOS_NPROC", "!")
+
+        assert str(config) == SUITE.replace("!!MAIN_IOS_NPROC", "!MAIN_IOS_NPROC")
+
+    def test_a_setting_the_section_does_not_have(self, parser) -> None:
+        with pytest.raises(KeyError, match="NEW"):
+            parser.parse(SUITE)["jinja2:suite.rc"].ignore("NEW")
+
+    def test_a_mark_rose_does_not_have(self, parser) -> None:
+        config = parser.parse(SUITE)
+
+        with pytest.raises(ValueError, match="'!' or '!!'"):
+            config.ignore("jinja2:suite.rc", "#")
+        assert str(config) == SUITE
+
+    def test_a_section_written_in_more_than_one_state_is_refused(self, parser) -> None:
+        """Test that the settings of a section are not deleted to settle its state."""
+        text = "[s]\na=1\n\n[!s]\nb=2\n"
+        config = parser.parse(text)
+
+        with pytest.raises(ValueError, match="more than one state"):
+            config.ignore("s")
+        with pytest.raises(ValueError, match="more than one state"):
+            config.enable("s")
+        assert str(config) == text

@@ -129,6 +129,18 @@ class ConfigParser(ABC):
         """
         return "merge"
 
+    @property
+    def config_class(self) -> type[Config]:
+        """The class of the configuration ``parse`` returns, and of each block in it.
+
+        ``Config`` by default. A format with something to say about its entries that a dict
+        does not, as Rose has about the ones it ignores, returns a subclass that says it.
+
+        Returns:
+            type[Config]: ``Config`` or a subclass of it.
+        """
+        return Config
+
     def parse(self, stream: str) -> Config:
         """Parse the given text.
 
@@ -153,7 +165,7 @@ class ConfigParser(ABC):
         tree = ctx.lark.parse(stream + "\n", start=START_RULE)
 
         AddParent().visit(tree)
-        return Config(ConfigStore(tree, ctx))
+        return self.config_class(ConfigStore(tree, ctx))
 
     def load(self, path: str | os.PathLike[str]) -> Config:
         """Read the file at *path* and parse its text.

@@ -405,6 +405,12 @@ class FakeStore:
         self.calls.append(("remove", key))
         del self.refs[key]
 
+    def rename(self, key: str, raw_key: str) -> None:
+        """Record the renaming, and hold the reference under the new key, in its place."""
+        self.calls.append(("rename", (key, raw_key)))
+        new = self.ctx.normalise_key(raw_key)
+        self.refs = {new if name == key else name: held for name, held in self.refs.items()}
+
     def reread(self, ref: EntryRef | None = None) -> dict[str, EntryRef]:
         """Record the request, and the reference the store was pointed at, if any."""
         self.calls.append(("reread", ref))

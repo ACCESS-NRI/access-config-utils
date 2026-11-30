@@ -1,7 +1,7 @@
 # Copyright 2025 ACCESS-NRI and contributors. See the top-level COPYRIGHT file for details.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Unit tests for writing a list of a different length into the entry that holds it.
+"""Unit tests for rewriting an entry where it stands: a list resized, a null key filled.
 
 The grammar below is small but real, because what is under test is the round trip through
 Lark: the text written out with markers, the candidates parsed back, and the check that a
@@ -20,8 +20,9 @@ import pytest
 from lark import Tree
 
 from access.config import config_resize
-from access.config.config_resize import resize_entry
+from access.config.config_resize import fill_entry, resize_entry
 from access.config.config_store import ConfigStore
+from access.config.entry_style import EntryStyle, probe_entry_style
 from access.config.grammar_compiled import ParseContext, compile_grammar
 from access.config.grammar_values import UnsupportedEntryError
 from access.config.list_layout import align_values
@@ -271,3 +272,134 @@ class TestCandidates:
             pytest.raises(UnsupportedEntryError),
         ):
             resize(store, [1, 2, 3], [0, 1, None])
+
+
+FILL_GRAMMAR = """
+    start: (line | empty_line)*
+    line: (scalar | null) line_end
+    scalar: ws* key eq ws* value -> key_value
+    null: ws* key eq -> key_null
+    eq: ws* EQ
+    EQ: "=" | ":"
+    ?value: integer | string
+    empty_line: line_end
+    line_end: (comment | ws*) NEWLINE
+
+    %import config.key
+    %import config.integer
+    %import config.string
+    %import config.comment
+    %import config.ws
+    %import config.NEWLINE
+"""
+
+
+@pytest.fixture(scope="module")
+def fill_ctx() -> ParseContext:
+    """Return a context over a grammar with valueless entries, which declares a new one."""
+    return ParseContext(compile_grammar(FILL_GRAMMAR), {("start", "key_value"): "{key} = {value}\n"})
+
+
+def filled(ctx: ParseContext, text: str, value: object, style: EntryStyle | None = None) -> ConfigStore:
+    """Return a store over *text* after ``a``, which has no value, is given *value*."""
+    store = store_of(ctx, text)
+    store.refs["a"] = fill_entry(store.refs["a"], ctx, "a", value, style or EntryStyle())
+    return store
+
+
+class TestFill:
+    """A valueless entry given a value, on the line it has."""
+
+    @pytest.mark.parametrize(
+        ("text", "written"),
+        [
+            ("a =\nb = 1\n", "a = 5\nb = 1"),
+            ("  a   =\n", "  a   = 5"),
+            ("a =   \n", "a = 5   "),
+            ("a =  # why\n", "a = 5  # why"),
+            ("a =# why\n", "a = 5# why"),
+            ("a =\r\nb = 1\r\n", "a = 5\r\nb = 1\r"),
+        ],
+        ids=["plain", "spaced", "trailing-blanks", "comment", "tight-comment", "crlf"],
+    )
+    def test_the_value_goes_after_the_punctuation_and_the_line_stays(self, fill_ctx, text, written) -> None:
+        """Test that only the value is new: the indent, comment and line end stay."""
+        assert filled(fill_ctx, text, 5).render() == written
+
+    def test_the_entry_becomes_one_with_a_value_and_keeps_its_node(self, fill_ctx) -> None:
+        """Test that the reference is to the same node, now a ``key_value`` with a value."""
+        store = store_of(fill_ctx, "a =\n")
+        entry = store.refs["a"].entry_nodes[0]
+
+        ref = fill_entry(store.refs["a"], fill_ctx, "a", 5, EntryStyle())
+
+        assert ref.category == "key_value"
+        assert ref.entry_nodes == (entry,)
+        assert entry_value(ref) == 5
+        assert ref.value_nodes[0].parent is entry
+
+    def test_the_value_is_written_as_a_neighbour_writes_one(self, fill_ctx) -> None:
+        """Test that the spacing before the value is the one a new entry would have.
+
+        The style of the entries around it is what a new entry copies, so it is asked for.
+        """
+        store = store_of(fill_ctx, "b =1\na =\n")
+        style = probe_entry_style(store.tree, fill_ctx.reconstructor)
+
+        store.refs["a"] = fill_entry(store.refs["a"], fill_ctx, "a", 5, style)
+
+        assert store.render() == "b =1\na =5"
+
+    def test_a_key_the_file_assigns_more_than_once(self, fill_ctx) -> None:
+        store = store_of(fill_ctx, "a =\na =\n")
+
+        with pytest.raises(ValueError, match="assigns it more than once"):
+            fill_entry(store.refs["a"], fill_ctx, "a", 5, EntryStyle())
+
+    def test_a_value_the_format_cannot_write(self, fill_ctx) -> None:
+        store = store_of(fill_ctx, "a =\n")
+
+        with pytest.raises(UnsupportedEntryError, match="into the valueless 'a'"):
+            fill_entry(store.refs["a"], fill_ctx, "a", 1.5, EntryStyle())
+        assert store.render() == "a ="
+
+    def test_punctuation_a_new_entry_does_not_write(self, fill_ctx) -> None:
+        """Test that an entry written another way than a new one would be is refused.
+
+        Where the value goes is read off a new entry, which here writes ``=``.
+        """
+        store = store_of(fill_ctx, "a :\n")
+
+        with pytest.raises(UnsupportedEntryError, match="into the valueless 'a'"):
+            fill_entry(store.refs["a"], fill_ctx, "a", 5, EntryStyle())
+        assert store.render() == "a :"
+
+    def test_a_candidate_that_does_not_read_back(self, fill_ctx) -> None:
+        """Test that a line that would not read as the value asked for is not written."""
+        store = store_of(fill_ctx, "a =\n")
+
+        with (
+            patch.object(config_resize, "_filled_texts", return_value=["a = 6\n"]),
+            pytest.raises(UnsupportedEntryError, match="into the valueless 'a'"),
+        ):
+            fill_entry(store.refs["a"], fill_ctx, "a", 5, EntryStyle())
+        assert store.render() == "a ="
+
+    @pytest.mark.parametrize(
+        ("rest", "texts"),
+        [
+            (" = \n", ["a = 5\n", "a = 5 \n"]),
+            ("=\r\n", ["a= 5\r\n"]),
+            (" =  # why\n", ["a = 5  # why\n"]),
+            (" :\n", []),
+            (" (1) =\n", []),
+        ],
+        ids=["blanks-dropped-first", "nothing-to-drop", "comment-kept", "other-punctuation", "not-at-the-start"],
+    )
+    def test_the_ways_to_write_the_value_into_the_line(self, rest, texts) -> None:
+        """Test the candidates offered, and that the one dropping trailing blanks is first.
+
+        Blanks left after a value are kept only where the grammar holds them outside the
+        entry, which is found out by trying the text without them first.
+        """
+        assert config_resize._filled_texts("a", rest, " = ", "5") == texts

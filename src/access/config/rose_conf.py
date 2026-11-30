@@ -37,7 +37,9 @@ The marks of an ignored setting or section are part of its key: ``!!MAIN_IOS_NPR
 ``MAIN_IOS_NPROC`` are two keys. This means that a setting Rose ignores is never mistaken
 for one it uses, and a new key copied from an ignored neighbour does not take on its marks.
 The cost is that a file holding both ``KEY=`` and ``!KEY=`` reads as two keys, where Rose
-reads one, in the state written last.
+reads one, in the state written last. ``RoseConfig``, which the parser returns, is the dict
+with the methods that read and change that state: ``active`` gives what Rose uses, and
+``enable`` and ``ignore`` rewrite the marks of a key where it stands.
 
 Four things Rose reads are refused: the empty header ``[]``, which takes Rose back to the
 settings of no section, a header with blanks before it, blanks inside the brackets, and a
@@ -47,9 +49,102 @@ setting whose key starts with ``[``, such as ``[a]=1``.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Any
 
+from access.config.config_dict import Config
 from access.config.grammar_contract import BLOCK_RULE, KEY_BLOCK, KEY_NULL, KEY_VALUE, START_RULE
 from access.config.parser import ConfigParser
+
+
+class RoseConfig(Config):
+    """A Rose configuration, or a section of one: a ``Config`` that knows the ignore marks.
+
+    The keys are as the file writes them, marks included, and everything a ``Config`` does
+    works on them. The methods here take a name with or without marks, and say or change
+    whether Rose uses it.
+    """
+
+    def _written(self, key: str) -> tuple[str, list[str]]:
+        """Return the name of *key* without its marks, and the keys that write that name.
+
+        There is more than one when the file writes the name in several states. They are in
+        the order they are last written in, so the last is the one Rose reads.
+        """
+        name = key.lstrip("!")
+        return name, [held for held in self._store.last_written() if held.lstrip("!") == name]
+
+    def active(self) -> dict[str, Any]:
+        """Return the settings and sections that Rose uses, under their names.
+
+        An ignored setting or section is left out. A name the file writes in more than one
+        state is in the state written last, as Rose reads it. A section is returned as it
+        is, and says what Rose uses of it through its own ``active``.
+
+        Returns:
+            dict[str, Any]: The value of each setting in use, and each section in use.
+        """
+        last = {key.lstrip("!"): key for key in self._store.last_written()}
+        return {name: self[key] for name, key in last.items() if name == key}
+
+    def enable(self, key: str, value: str | None = None) -> None:
+        """Make a setting or a section one that Rose uses, where it stands.
+
+        An ignored one loses its marks and keeps its place, its value and its comments. A
+        name the file writes in more than one state is left written once, where it was
+        written last.
+
+        Args:
+            key (str): The name, with or without marks.
+            value (str | None): The value to give the setting. ``None`` keeps the one it
+                has. With a value, a setting the configuration does not have is added.
+
+        Raises:
+            KeyError: If the configuration has no such setting or section, and no *value*
+                was given to add one with.
+            ValueError: If the name is a section written in more than one state.
+        """
+        name, written = self._written(key)
+        if not written and value is None:
+            raise KeyError(key)
+        self._keep_last(written, name)
+        if value is not None:
+            self[name] = value
+
+    def ignore(self, key: str, mark: str = "!") -> None:
+        """Make a setting or a section one that Rose ignores, where it stands.
+
+        It keeps its place, its value and its comments. A name the file writes in more than
+        one state is left written once, where it was written last.
+
+        Args:
+            key (str): The name, with or without marks.
+            mark (str): ``"!"`` for a setting ignored by the user, the default, or ``"!!"``
+                for one ignored by a program.
+
+        Raises:
+            KeyError: If the configuration has no such setting or section.
+            ValueError: If *mark* is neither ``"!"`` nor ``"!!"``, or the name is a section
+                written in more than one state.
+        """
+        if mark not in ("!", "!!"):
+            raise ValueError(f"A Rose ignore mark is '!' or '!!', not {mark!r}")
+        name, written = self._written(key)
+        if not written:
+            raise KeyError(key)
+        self._keep_last(written, mark + name)
+
+    def _keep_last(self, written: list[str], key: str) -> None:
+        """Leave the last of the keys *written* for a name, renamed to *key*.
+
+        The earlier ones are settings Rose reads over, and are deleted. A section written
+        in more than one state is refused: its settings would go with it.
+        """
+        if len(written) > 1 and any(isinstance(self[held], Config) for held in written):
+            raise ValueError(f"The section '{key.lstrip('!')}' is written in more than one state: {written}")
+        for earlier in written[:-1]:
+            del self[earlier]
+        if written and written[-1] != key:
+            self.rename(written[-1], key)
 
 
 class RoseConfParser(ConfigParser):
@@ -62,6 +157,15 @@ class RoseConfParser(ConfigParser):
     A new setting at the top level is written above the first section, since a section runs
     until the next one. A new section is written after the last one.
     """
+
+    @property
+    def config_class(self) -> type[RoseConfig]:
+        """The class of the configuration and of each section: ``RoseConfig``.
+
+        Returns:
+            type[RoseConfig]: ``RoseConfig``.
+        """
+        return RoseConfig
 
     @property
     def entry_templates(self) -> Mapping[tuple[str, str], str]:

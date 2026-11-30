@@ -23,6 +23,7 @@ new entry spells, and normalises it itself.
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -30,7 +31,7 @@ from lark import Tree
 from lark.exceptions import UnexpectedInput
 
 from access.config.config_insert import entry_category, insert_entry
-from access.config.config_resize import resize_entry
+from access.config.config_resize import fill_entry, resize_entry
 from access.config.entry_style import (
     EntryStyle,
     donor_template,
@@ -38,10 +39,10 @@ from access.config.entry_style import (
     probe_entry_style,
     probe_sibling_block_style,
 )
-from access.config.grammar_contract import KEY_BLOCK, KEY_LIST, KEY_VALUE
+from access.config.grammar_contract import KEY_BLOCK, KEY_LIST, KEY_NULL, KEY_VALUE
 from access.config.grammar_values import VALUE_TYPE_HANDLER_REGISTRY, UnsupportedEntryError
 from access.config.list_layout import align_values
-from access.config.tree_edits import remove_entry_node, update_node_value, write_values
+from access.config.tree_edits import parse_entry_nodes, remove_entry_node, rewrite_key, update_node_value, write_values
 from access.config.tree_navigation import (
     entry_chain,
     entry_insertion_index,
@@ -49,6 +50,8 @@ from access.config.tree_navigation import (
     first_block_line,
     key_token,
     line_index,
+    locate_entry,
+    node_at,
 )
 from access.config.tree_reader import EntryRef, entry_value, read_entries
 
@@ -94,7 +97,8 @@ class ConfigStore:
     def replace(self, key: str, value: Any, origins: Sequence[int | None] | None = None) -> None:
         """Write a new value into an entry that already exists.
 
-        A scalar, or a list of the length it has, is written in place, node by node. A list
+        A scalar, or a list of the length it has, is written in place, node by node. A
+        scalar written into an entry that has no value makes it one that has. A list
         of a different length is laid out afresh, with each new value matched to the old one
         it stands in for, so that what stays keeps its place. A list of records, which the
         file writes one entry per record, changes length by gaining and losing entries; see
@@ -111,9 +115,14 @@ class ConfigStore:
             ValueError: If fewer than two values are asked for (none, for a list of
                 records), or the entry's values are not written one per node in a single
                 entry.
-            UnsupportedEntryError: If the format cannot write the list asked for.
+            UnsupportedEntryError: If the format cannot write the list asked for, or the
+                value asked for into an entry that has none.
         """
         ref = self.refs[key]
+        if ref.category == KEY_NULL and not isinstance(value, list):
+            style = probe_entry_style(self.tree, self.ctx.reconstructor)
+            self.refs[key] = fill_entry(ref, self.ctx, key, value, style)
+            return
         if ref.category != (KEY_LIST if isinstance(value, list) else KEY_VALUE):
             raise TypeError(f"Trying to change the type of variable '{key}'")
         if not isinstance(value, list):
@@ -325,6 +334,52 @@ class ConfigStore:
         for entry_node in self.refs[key].entry_nodes:
             remove_entry_node(entry_node, self.ctx.info)
         del self.refs[key]
+
+    def rename(self, key: str, raw_key: str) -> None:
+        """Write *raw_key* in place of the key of an entry, which stays as it is otherwise.
+
+        The entry keeps its nodes, so what refers to them stays good. Its line is first
+        written out with the new key and parsed back, and has to read as it did, with the
+        new key for the old: the grammar is what says whether a name can be a key there. A
+        key the file assigns more than once is renamed in each place, or in none.
+
+        Raises:
+            ValueError: If the entry is not written under a key of its own -- it is
+                gathered from indexed entries or records, or is a block written one
+                component per line -- or *raw_key* is not a name the format reads as a
+                key there.
+        """
+        ref = self.refs[key]
+        new = self.ctx.normalise_key(raw_key)
+        for entry in ref.entry_nodes:
+            container, line, path = locate_entry(entry, self.ctx.lark.options.start)
+            before = list(read_entries(Tree(container.data, [line]), self.ctx))
+            if ref.values is not None or ref.collected or len(entry_chain(entry)) != 1 or key not in before:
+                raise ValueError(
+                    f"Cannot rename '{key}': it is not written under a key of its own; delete it and assign it again"
+                )
+            probe = copy.deepcopy(line)
+            rewrite_key(node_at(probe, path), raw_key)
+            try:
+                text = self.ctx.reconstructor.reconstruct(Tree(container.data, [probe]))
+                nodes = parse_entry_nodes(self.ctx.lark, str(container.data), text)
+                after = read_entries(Tree(container.data, list(nodes)), self.ctx)
+            except (UnexpectedInput, ValueError, TypeError):
+                after = {}
+            if list(after) != [new if name == key else name for name in before] or after[new].category != ref.category:
+                raise ValueError(f"Not a valid configuration key here: {raw_key!r}")
+        for entry in ref.entry_nodes:
+            rewrite_key(entry, raw_key)
+        self.refs = {new if name == key else name: held for name, held in self.refs.items()}
+
+    def last_written(self) -> list[str]:
+        """Return the keys in the order of the last entry that writes each of them.
+
+        ``refs`` has them in the order they are first written, which is another order
+        where the file assigns a key more than once.
+        """
+        position = {id(node): at for at, node in enumerate(self.tree.iter_subtrees_topdown())}
+        return sorted(self.refs, key=lambda key: position[id(self.refs[key].entry_nodes[-1])])
 
     def reread(self, ref: EntryRef | None = None) -> dict[str, EntryRef]:
         """Read the entries of the container again, after the tree has changed below it.

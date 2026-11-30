@@ -45,7 +45,7 @@ from access.config.parallel_domain import Domain, DomainDecompositionSpec
 from access.config.parallel_layouts import iter_layouts
 from access.config.parallel_mpi_grid import MPICartesianGrid
 from access.config.parser import ConfigParser
-from access.config.rose_conf import RoseConfParser
+from access.config.rose_conf import RoseConfig, RoseConfParser
 from access.config.yaml_config import YAMLConfig, YAMLParser
 
 __all__ = [
@@ -64,6 +64,7 @@ __all__ = [
     "YAMLParser",
     "NUOPCParser",
     "NUOPCRunSeqParser",
+    "RoseConfig",
     "RoseConfParser",
     # The layout search: the component tree, what a search yields, and the search itself
     "ParallelComponent",

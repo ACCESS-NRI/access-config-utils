@@ -621,3 +621,112 @@ def test_render_strips_only_one_trailing_newline(ctx) -> None:
     AddParent().visit(tree)
 
     assert ConfigStore(tree, ctx).render() == "a = 1\n"
+
+
+def parsed(ctx: ParseContext, text: str) -> ConfigStore:
+    """Return a store over *text*, parsed as the grammar's start rule."""
+    tree = ctx.lark.parse(text, start="start")
+    AddParent().visit(tree)
+    return ConfigStore(tree, ctx)
+
+
+class TestFillingAValuelessEntry:
+    """Handing a scalar for an entry with no value to the rewrite, with a style to copy."""
+
+    def test_delegates_with_the_style_of_the_container(self, store) -> None:
+        """Test that the entry becomes the one the rewrite reports."""
+        valueless = replace(store.refs["a"], category="key_null", value_nodes=())
+        store.refs["a"] = valueless
+        filled = store.refs["b"]
+
+        with patch.object(config_store, "fill_entry", return_value=filled) as fill:
+            store.replace("a", 5)
+
+        ref, ctx, key, value, style = fill.call_args.args
+        assert (ref, ctx, key, value) == (valueless, store.ctx, "a", 5)
+        assert style.donor(1, "key_value") is not None
+        assert store.refs["a"] is filled
+
+    def test_a_list_is_still_another_kind_of_entry(self, store) -> None:
+        store.refs["a"] = replace(store.refs["a"], category="key_null", value_nodes=())
+
+        with pytest.raises(TypeError, match="change the type"):
+            store.replace("a", [1, 2])
+
+
+class TestRename:
+    """Writing another key over an entry's, which is otherwise left as it is."""
+
+    def test_the_key_changes_and_nothing_else(self, ctx) -> None:
+        store = parsed(ctx, "a  =  1\nb = 2\n")
+        held = store.refs["a"]
+
+        store.rename("a", "c")
+
+        assert store.render() == "c  =  1\nb = 2"
+        assert list(store.refs) == ["c", "b"]
+        assert store.refs["c"] is held
+
+    def test_a_block_keeps_its_contents(self, ctx) -> None:
+        store = parsed(ctx, "blk<\n  x = 1\n>\n")
+        body = store.refs["blk"].block_node
+
+        store.rename("blk", "other")
+
+        assert store.render() == "other<\n  x = 1\n>"
+        assert store.refs["other"].block_node is body
+
+    def test_a_key_assigned_more_than_once_is_renamed_in_each_place(self, ctx) -> None:
+        store = parsed(ctx, "a = 1\nb = 2\na = 3\n")
+
+        store.rename("a", "c")
+
+        assert store.render() == "c = 1\nb = 2\nc = 3"
+
+    def test_the_new_key_is_normalised_for_the_references_only(self, chain_ctx) -> None:
+        """Test that the file takes the key as spelled, and the references its dict form."""
+        store = parsed(chain_ctx, "a = 1\n")
+
+        store.rename("A", "New")
+
+        assert store.render() == "New = 1"
+        assert list(store.refs) == ["NEW"]
+
+    @pytest.mark.parametrize("name", ["not valid", "", "b = 2\nc"], ids=["blank", "empty", "another-entry"])
+    def test_a_name_the_grammar_does_not_read_as_a_key_there(self, ctx, name) -> None:
+        store = parsed(ctx, "a = 1\n")
+
+        with pytest.raises(ValueError, match="Not a valid configuration key here"):
+            store.rename("a", name)
+        assert store.render() == "a = 1"
+
+    def test_a_block_written_one_component_per_line(self, chain_ctx) -> None:
+        """Test that neither a chain nor a component of one has a key of its own."""
+        store = parsed(chain_ctx, "t%x = 1\n")
+
+        with pytest.raises(ValueError, match="not written under a key of its own"):
+            store.rename("T", "u")
+        with pytest.raises(ValueError, match="not written under a key of its own"):
+            store.child(store.refs["T"]).rename("X", "y")
+        assert store.render() == "t%x = 1"
+
+    def test_a_list_of_records(self, ctx) -> None:
+        store = parsed(ctx, 'r: "x", "a=1"\n')
+
+        with pytest.raises(ValueError, match="not written under a key of its own"):
+            store.rename("r", "s")
+
+    def test_an_array_gathered_from_indexed_entries(self, store) -> None:
+        store.refs["a"] = replace(store.refs["a"], values=(1,))
+
+        with pytest.raises(ValueError, match="not written under a key of its own"):
+            store.rename("a", "c")
+
+
+class TestLastWritten:
+    def test_the_keys_come_in_the_order_they_are_last_written(self, ctx) -> None:
+        """Test that a key assigned again moves behind the keys written in between."""
+        store = parsed(ctx, "a = 1\nb = 2\na = 3\nc = 4\n")
+
+        assert list(store.refs) == ["a", "b", "c"]
+        assert store.last_written() == ["b", "a", "c"]

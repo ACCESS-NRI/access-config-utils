@@ -113,12 +113,30 @@ class TestUpdatingAnExistingKey:
         assert config["d"] is None
         assert store.asked("replace") == []
 
-    def test_a_valueless_entry_cannot_gain_a_value(self, store) -> None:
-        """Test that the category is fixed by the parse: ``a =`` cannot become ``a = 1``."""
+    def test_a_valueless_entry_gains_a_value(self, store) -> None:
+        """Test that ``d =`` becomes ``d = 1`` through the store, where it stands."""
+        config = Config(store)
+
+        config["d"] = 1
+
+        assert config["d"] == 1
+        assert store.asked("replace") == [("d", 1)]
+
+    def test_a_valueless_entry_the_store_cannot_fill_stays_valueless(self, store) -> None:
+        """Test that the dict changes only once the file has taken the value."""
+        config = Config(store)
+
+        with patch.object(store, "replace", side_effect=UnsupportedEntryError("no")), pytest.raises(TypeError):
+            config["d"] = 1
+
+        assert config["d"] is None
+
+    def test_a_valueless_entry_cannot_become_a_block(self, store) -> None:
         config = Config(store)
 
         with pytest.raises(TypeError, match="change the type"):
-            config["d"] = 1
+            config["d"] = {"x": 1}
+        assert store.asked("replace") == []
 
     def test_a_block_cannot_be_replaced(self, store) -> None:
         """Test that a block may be created but not assigned over once it exists."""
@@ -831,3 +849,74 @@ class TestConfigBlockList:
         for duplicate in (copy.deepcopy(blocks), pickle.loads(pickle.dumps(blocks))):
             assert duplicate == [{}, {}]
             assert [type(block) for block in duplicate] == [dict, dict]
+
+
+class TestRename:
+    """Renaming a key where it stands: the store writes it, the dict follows."""
+
+    def test_the_store_is_asked_and_the_dict_keeps_its_order(self, store) -> None:
+        config = Config(store)
+
+        config.rename("a", "z")
+
+        assert store.asked("rename") == [("a", "z")]
+        assert list(config) == ["z", "b", "c", "d"]
+        assert config["z"] == 1
+
+    def test_a_list_goes_on_writing_under_the_new_key(self, store) -> None:
+        """Test that a list read before the renaming is still the list of the entry."""
+        config = Config(store)
+        held = config["b"]
+
+        config.rename("b", "z")
+        held[0] = 9
+
+        assert config["z"] is held
+        assert store.asked("replace") == [("z", [9, 2])]
+
+    def test_a_block_is_told_the_key_it_now_lives_under(self, store) -> None:
+        config = Config(store)
+        block = config["c"]
+
+        config.rename("c", "z")
+
+        assert config["z"] is block
+        assert block._parent == (config, "z")
+
+    def test_the_keys_are_normalised_and_the_file_takes_the_spelling(self) -> None:
+        """Test that a key renamed to itself in another case only changes its spelling."""
+        store = FakeStore({"A": ref("key_value", "A")}, ctx=FakeContext(key_case="upper"))
+        config = Config(store)
+
+        config.rename("a", "a")
+
+        assert store.asked("rename") == [("A", "a")]
+        assert list(config) == ["A"]
+
+    def test_a_key_the_configuration_does_not_have(self, store) -> None:
+        with pytest.raises(KeyError, match="nope"):
+            Config(store).rename("nope", "z")
+
+    def test_a_name_already_taken(self, store) -> None:
+        config = Config(store)
+
+        with pytest.raises(ValueError, match="already such a key"):
+            config.rename("a", "b")
+        assert store.asked("rename") == []
+
+    def test_a_refusal_of_the_store_leaves_the_dict_alone(self, store) -> None:
+        config = Config(store)
+
+        with patch.object(store, "rename", side_effect=ValueError("no")), pytest.raises(ValueError, match="no"):
+            config.rename("a", "z")
+
+        assert list(config) == ["a", "b", "c", "d"]
+
+
+def test_a_block_of_a_subclass_is_of_that_subclass(store) -> None:
+    """Test that a format's own configuration class is the class of its blocks too."""
+
+    class Special(Config):
+        pass
+
+    assert type(Special(store)["c"]) is Special

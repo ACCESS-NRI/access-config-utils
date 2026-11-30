@@ -13,7 +13,7 @@ produces, exists only because Lark produces it.
 """
 
 import pytest
-from conftest import entry_node, value_node
+from conftest import entry_node, key_node, value_node
 from lark import Token, Tree
 from lark.exceptions import UnexpectedInput
 
@@ -26,6 +26,7 @@ from access.config.tree_edits import (
     prune_empty_wrappers,
     remove_entry_node,
     replace_entry_contents,
+    rewrite_key,
     splice_entry_nodes,
     update_node_value,
     write_values,
@@ -542,3 +543,31 @@ class TestWritingValues:
             write_values([plain, repeat, repeat], [7, "a", "a"])
 
         assert str(plain.children[0]) == "1"
+
+
+class TestRewriteKey:
+    """Writing another name in place of the key of an entry."""
+
+    def test_the_key_token_is_replaced_and_keeps_its_type(self) -> None:
+        entry = entry_node("key_value", "a", value_node(text="1"))
+        old = entry.children[0].children[0]
+
+        rewrite_key(entry, "b")
+
+        token = entry.children[0].children[0]
+        assert (str(token), token.type) == ("b", old.type)
+
+    def test_a_key_spelled_again_is_rewritten_too(self) -> None:
+        """Test that a block closed by its own key, as MOM6 writes one, stays closed by it.
+
+        A key spelled otherwise is another key, and is left alone.
+        """
+        entry = entry_node("key_block", "a", Tree("block", []), key_node("a"), key_node("z"))
+
+        rewrite_key(entry, "b")
+
+        assert [str(child.children[0]) for child in entry.children if child.data == "key"] == ["b", "b", "z"]
+
+    def test_an_entry_without_a_key(self) -> None:
+        with pytest.raises(ValueError, match="No 'key' rule"):
+            rewrite_key(Tree("key_value", [value_node()]), "b")

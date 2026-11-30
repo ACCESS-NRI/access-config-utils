@@ -32,9 +32,9 @@ from typing import TYPE_CHECKING, Any
 
 from lark import Token, Tree
 
-from access.config.grammar_contract import COMMENT_RULES, REPEAT_RULE
+from access.config.grammar_contract import COMMENT_RULES, KEY_RULE, REPEAT_RULE
 from access.config.grammar_values import VALUE_TYPE_HANDLER_REGISTRY, identical_values
-from access.config.tree_navigation import AddParent, contains_entry, repeat_parts, token_value
+from access.config.tree_navigation import AddParent, contains_entry, key_token, repeat_parts, token_value
 
 if TYPE_CHECKING:
     from lark import Lark
@@ -129,6 +129,22 @@ def replace_entry_contents(entry: Tree, fresh: Tree) -> None:
             child.parent = entry  # type: ignore[attr-defined]
     entry.children = fresh.children
     entry.data = fresh.data
+
+
+def rewrite_key(entry: Tree, text: str) -> None:
+    """Write *text* in place of the key of *entry*, as a token of the type it had.
+
+    An entry may spell its key more than once -- MOM6 writes a block's key again to close
+    it -- and every one spelled as the first is rewritten. Nothing checks that the grammar
+    reads *text* as a key there: that is for the caller, on a copy.
+
+    Raises:
+        ValueError: If no ``key`` rule node is among the children.
+    """
+    old = key_token(entry)
+    for child in entry.children:
+        if isinstance(child, Tree) and child.data == KEY_RULE and child.children[0] == old:
+            child.children[0] = old.update(value=text)
 
 
 def blank_comments(node: Tree) -> None:
