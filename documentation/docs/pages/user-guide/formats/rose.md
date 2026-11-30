@@ -89,9 +89,9 @@ key. An empty string, a string with blanks at either end and a string of several
 `UnsupportedEntryError`. You can still write a value of several lines over itself, and you can
 replace it with one line.
 
-`None` and a string are different kinds of entry. A key written as `KEY=` cannot be given a string,
-and a key with a value cannot be given `None`: both raise `TypeError`. To change one into the
-other, delete the key and assign it again.
+`None` and a string are different kinds of entry. A key written as `KEY=` can be given a string,
+which is written after its equals sign. A key with a value cannot be given `None`: this raises
+`TypeError`. To empty a setting, delete the key and assign `None` to it again.
 
 ## Ignored settings and sections
 
