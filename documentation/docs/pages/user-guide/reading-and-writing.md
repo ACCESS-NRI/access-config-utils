@@ -13,8 +13,10 @@ Every format has its own parser, which you import from `access.config`:
 | [YAML](formats/yaml-json.md) | `YAMLParser` |
 | [JSON](formats/yaml-json.md#json) | `JSONParser` |
 
-All the parsers work in the same way. `parse` takes the text of a file and returns the configuration
-it holds, and `str` turns the configuration back into text. Here we look at what the parsers that
+All the parsers work in the same way. `load` reads a file and returns the configuration it holds,
+and `save` writes the configuration to a file. `parse` and `str` do the same for a text that you
+already have: `parse` takes the text of a file, and `str` turns the configuration back into text.
+Here we look at what the parsers that
 are built on a grammar have in common. That is all of them except the YAML and JSON parsers, which
 wrap a library of their own. [YAML and JSON](formats/yaml-json.md) describes how those two differ.
 
@@ -40,16 +42,17 @@ MATCH_TECHNIQUE = "MatchGradient" ! default = "SimpleShapes"
 ```
 
 Save it as `MOM_input` in the current directory, or adapt the path in the examples to where your
-file is. Note that `parse` takes the text of the file, and not its name, so we read the file first:
+file is. `load` takes the path of the file, as a `str` or a `pathlib.Path`:
 
 ```python
-from pathlib import Path
-
 from access.config import MOM6InputParser
 
-config = MOM6InputParser().parse(Path("MOM_input").read_text())
+config = MOM6InputParser().load("MOM_input")
 print(config["DT"], config["DIABATIC_FIRST"], config["KPP"]["MATCH_TECHNIQUE"])
 ```
+
+`parse` takes the text of the file, and not its path. `MOM6InputParser().parse(text)` gives the same
+configuration for the text that `load` reads.
 
 This prints:
 
@@ -98,6 +101,8 @@ whatever case the dict holds it in.
 text that was parsed, byte for byte. We can check this:
 
 ```python
+from pathlib import Path
+
 text = Path("MOM_input").read_text()
 print(str(MOM6InputParser().parse(text)) == text)
 ```
@@ -128,17 +133,21 @@ MATCH_TECHNIQUE = "MatchGradient" ! default = "SimpleShapes"
 
 ### Writing to a file
 
-To write the configuration back to its file, write its text to a temporary file next to the
-original, and then move the temporary file over it. This way, if anything goes wrong while writing,
-the original is left whole. Here we change the time step and write the file back:
+`save` writes the text of the configuration to a file. It always takes the path, because a
+configuration does not remember the file it was read from. `load` and `save` leave the line endings
+of the file as they are, so a file with Windows line endings is written back with them.
+
+`save` replaces the file. To be safe if anything goes wrong while writing, save to a temporary file
+next to the original, and then move the temporary file over it, so that the original is left whole.
+Here we change the time step and write the file back:
 
 ```python
 path = Path("MOM_input")
-config = MOM6InputParser().parse(path.read_text())
+config = MOM6InputParser().load(path)
 config["DT"] = 900.0
 
 temporary = path.with_name(path.name + ".tmp")
-temporary.write_text(str(config))
+config.save(temporary)
 temporary.replace(path)
 print(path.read_text().splitlines()[4])
 ```

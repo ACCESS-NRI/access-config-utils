@@ -7,8 +7,8 @@ A parsed configuration is two things at once: a dict a caller reads and writes, 
 tree that has to keep saying the same thing so the file can be written back out unchanged.
 ``ConfigStore`` is the second of those. It owns one container rule node, the reference to
 every entry below it, the parse context, and the whitespace a block created this session
-should inherit -- and it exposes the four things that can happen to an entry: read it,
-replace its value, add it, remove it.
+should inherit -- and it exposes the things that can happen to an entry: read it, replace
+its value, add it, rename it, remove it.
 
 Splitting it out is what leaves ``Config`` as a dict and nothing else. The store knows
 nothing about ``dict``; ``Config`` knows nothing about ``Tree``.

@@ -110,13 +110,52 @@ This prints:
 0 False
 ```
 
-This means that a setting Rose ignores is never mistaken for one it uses. You edit an ignored
-setting under its marked key, and you add one by writing its marks in the key. A new setting does
-not take on the marks of the setting it is copied from. To stop ignoring a setting, delete it and
-assign it again under the key without its marks. It is then written at the end of its section.
+This means that a setting Rose ignores is never mistaken for one it uses. A new setting does not
+take on the marks of the setting it is copied from.
+
+You do not have to handle the marks yourself. The parser returns a `RoseConfig`, for the file and
+for each section. It is a `Config` with three more methods, which take a name with or without its
+marks. `active` gives the settings and the sections that Rose uses, under their names:
+
+```python
+print(variables.active())
+```
+
+This prints the section without the setting that is ignored:
+
+```text
+{'MAIN_ATM_PROCX': '24', 'MAIN_ATM_PROCY': '24', 'MAIN_CLOCK': "'PT1H10M'", 'SITES': "'nci',\n'other'"}
+```
+
+`enable` makes a setting or a section one that Rose uses, and `ignore` makes it one that Rose
+ignores. Both rewrite the marks where the setting stands, so it keeps its place, its value and its
+comments. `enable` can also give the setting a value, and `ignore` takes the mark to write, which is
+`!` unless you say otherwise. Here we enable the setting with a new value, look at its line, and
+then ignore it again as a program would:
+
+```python
+variables.enable("MAIN_IOS_NPROC", "4")
+print(str(config).splitlines()[6])
+variables.ignore("MAIN_IOS_NPROC", "!!")
+variables["!!MAIN_IOS_NPROC"] = "0"
+print(str(config).splitlines()[6])
+```
+
+This prints the line after each change:
+
+```text
+MAIN_IOS_NPROC=4
+!!MAIN_IOS_NPROC=0
+```
+
+With a value, `enable` adds a setting that the section does not have. Without one, `enable` and
+`ignore` raise `KeyError` for a name that is not there.
 
 Note that a file holding both `KEY=` and `!KEY=` is read as two keys. Rose reads them as one key,
-in the state that is written last.
+in the state that is written last, and so does `active`. `enable` and `ignore` then leave the
+setting written once, where it was written last, and delete the lines that Rose reads over. A
+section written in more than one state is refused with `ValueError`, because deleting one of them
+would delete its settings.
 
 ## Editing
 

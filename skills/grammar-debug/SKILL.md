@@ -13,11 +13,11 @@ touching the grammar — blind grammar edits usually trade one failure for anoth
 Cut the input down to the smallest snippet that still fails, then work from a scratch script:
 
 ```python
-from access.config.fortran_nml import FortranNMLParser  # or the parser under test
+from access.config.fortran_nml import FortranNMLParser   # or the parser under test
 from access.config.grammar_compiled import compile_grammar
 
 p = FortranNMLParser()
-lark = compile_grammar(p.grammar).lark  # built exactly as parse() builds it
+lark = compile_grammar(p.grammar).lark   # built exactly as parse() builds it
 # start= is required: the parser has more than one start symbol, so an unqualified parse()
 # raises ConfigurationError. parse() appends a newline, so do the same.
 tree = lark.parse(text + "\n", start="start")
@@ -67,7 +67,6 @@ The reconstruction dropped or added text. Compare with a diff, not by eye:
 
 ```python
 import difflib
-
 print("".join(difflib.unified_diff(text.splitlines(True), str(cfg).splitlines(True))))
 ```
 
@@ -129,8 +128,7 @@ see what was tried:
 ```python
 from access.config.entry_render import iter_entry_snippets
 from access.config.entry_style import EntryStyle, probe_entry_style
-
-cfg = config["grp"]  # the Config the key is added to; config itself for the top level
+cfg = config["grp"]   # the Config the key is added to; config itself for the top level
 ctx = cfg._store.ctx
 declared = ctx.entry_templates.get((str(cfg._store.tree.data), "key_value"))
 for snippet in iter_entry_snippets("key_value", ("NEWKEY",), 1, EntryStyle(), declared, ctx.info.value_rules):
@@ -143,7 +141,7 @@ is a copy of the nearest entry of the same kind, if the container has one. To se
 
 ```python
 style = probe_entry_style(cfg._store.tree, ctx.reconstructor)
-for signature, template in style.donors:  # signature: (depth, category)
+for signature, template in style.donors:   # signature: (depth, category)
     print(signature, [(f.kind, f.text, f.level, f.notation) for f in template])
 ```
 

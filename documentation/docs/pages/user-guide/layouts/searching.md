@@ -18,15 +18,15 @@ The pre-industrial control of ACCESS-ESM1.6 runs on four nodes of 104 cores: 208
 first describe the model, with the constraints that every layout of it has to meet:
 
 ```python
-from access.config.parallel_component import ParallelComponent
-from access.config.parallel_constraints import (
+from access.config import (
+    Domain,
     MaxWastedCoreFractionConstraint,
     MinSubdomainSizeConstraint,
+    ParallelComponent,
     ProcessGridDimEvenConstraint,
     RankRatioGroupConstraint,
     SubdomainAspectRatioConstraint,
 )
-from access.config.parallel_domain import Domain
 
 um7 = ParallelComponent(
     "UM7",
@@ -53,8 +53,7 @@ released counts, and subdomains that are closer to square than the model require
 and count the layouts:
 
 ```python
-from access.config.parallel_allocation_strategies import FreeAllocation, RootAllocation
-from access.config.parallel_layouts import iter_layouts
+from access.config import FreeAllocation, RootAllocation, iter_layouts
 
 near_square = (SubdomainAspectRatioConstraint(max_ratio=1.5),)
 allocations = RootAllocation(
@@ -115,8 +114,7 @@ the parent with a `WholeRangeAllocation`. The range and the ocean are given frac
 so that the same strategy can be used for any number of cores. Here we search on 96 cores:
 
 ```python
-from access.config.parallel_allocation_strategies import WholeRangeAllocation
-from access.config.parallel_component import CoreSharing
+from access.config import CoreSharing, WholeRangeAllocation
 
 names = ("cpl", "atm", "ice", "rof")
 shared = ParallelComponent(
@@ -135,20 +133,14 @@ allocations = RootAllocation(
             max_core_fraction=0.1,
             subcomponents={name: WholeRangeAllocation() for name in names},
         ),
-        "ocn": FreeAllocation(
-            min_core_fraction=0.85, local_constraints=(SubdomainAspectRatioConstraint(max_ratio=1.5),)
-        ),
+        "ocn": FreeAllocation(min_core_fraction=0.85, local_constraints=(SubdomainAspectRatioConstraint(max_ratio=1.5),)),
     }
 )
 for layout in iter_layouts(om3, 96, allocations=allocations):
     shared_layout, ocn_layout = layout.sub_layouts
     print(
-        "shared",
-        shared_layout.n_cores,
-        [sub.n_cores for sub in shared_layout.sub_layouts],
-        "ocn",
-        ocn_layout.n_cores,
-        ocn_layout.decomposition.grid.shape,
+        "shared", shared_layout.n_cores, [sub.n_cores for sub in shared_layout.sub_layouts],
+        "ocn", ocn_layout.n_cores, ocn_layout.decomposition.grid.shape,
     )
 ```
 
@@ -216,7 +208,7 @@ need more cores than there are:
 import logging
 import sys
 
-from access.config.parallel_allocation_strategies import FixedAllocation
+from access.config import FixedAllocation
 
 logging.basicConfig(stream=sys.stdout, format="%(name)s: %(message)s")
 for name in ("access.config.parallel_layouts", "access.config.parallel_allocation_strategies"):

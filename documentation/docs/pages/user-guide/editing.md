@@ -265,6 +265,51 @@ This prints the body of the group:
 A comment on lines of its own is left where it is, because it may describe the entries around it and
 not the one you deleted.
 
+## Giving a value to a key that has none
+
+A key written without a value is read as `None`. When you assign a value to it, the value is written
+into its line, which keeps its place, its indentation and its comment. For example, in a namelist:
+
+```python
+blank = FortranNMLParser().parse("&grid_nml\n  grid_file =  ! set by the run script\n/\n")
+blank["grid_nml"]["grid_file"] = "grid.nc"
+print(str(blank))
+```
+
+This prints:
+
+```text
+&grid_nml
+  grid_file = "grid.nc"  ! set by the run script
+/
+```
+
+The reverse is a change of type: assigning `None` to a key that has a value raises `TypeError`, and
+so does assigning a list to a key that has none. Delete the key and assign it again instead.
+
+## Renaming keys
+
+`rename` writes a new name over a key where it stands. The entry keeps its value, its comments and
+its place in the file, and the dict keeps its order. Here we rename a variable of the group:
+
+```python
+setup.rename("dump_last", "dump_final")
+print(list(setup)[-1], setup["dump_final"])
+```
+
+This prints:
+
+```text
+DUMP_FINAL True
+```
+
+A block is renamed in the same way, and keeps its contents. The new name is written into the file as
+you spell it. `rename` raises `KeyError` when the configuration has no such key. It raises
+`ValueError` when the new name is already a key, when it is not a name the format allows there, and
+for an entry that is not written under a key of its own: a namelist array written with qualifiers
+(`x(2) = ...`), a derived type written one component per line (`a%b = ...`), or the records of a
+field table.
+
 ## A failed edit changes nothing
 
 Every value is checked before anything is written. An edit that raises therefore leaves the file as
@@ -293,6 +338,8 @@ The first of the two elements could have been changed, but the second could not,
 | Edit | Raises |
 |---|---|
 | Giving a value another type, a list in place of a scalar, or a scalar in place of a list; adding an element of another type to a list whose elements all have one type | `TypeError` |
+| Assigning `None` to a key that has a value, or a list to a key that has none | `TypeError` |
+| Renaming a key to a name that is taken, or that the format does not allow there; renaming an array written with qualifiers, a derived type written one component per line, or field table records | `ValueError` |
 | Leaving a list with fewer than two elements | `ValueError` |
 | Changing the length of a namelist list written with a repeat count, qualifiers, skipped positions or several assignments | `ValueError` |
 | Giving one of the elements a repeat count stands for a value of its own | `ValueError` |

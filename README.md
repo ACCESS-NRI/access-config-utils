@@ -57,14 +57,24 @@ pip install .
 
 Here is a simple example of how to parse a text and modify its contents.
 
-To parse some text, call the `parse` method of the appropriate parser:
+To read a file, call the `load` method of the appropriate parser. Edit the configuration like a Python dict, and
+write it back with `save`:
 ```python
 from access.config import FortranNMLParser
 
-text = """&data_nml
+config = FortranNMLParser().load("input.nml")
+config["fms_nml"]["domains_stack_size"] = 8000000
+config.save("input.nml")
+```
+
+To parse a text that you already have, call the `parse` method instead:
+```python
+from access.config import FortranNMLParser
+
+text = '''&data_nml
 parameterA = 1
 parameterB = 'abc'
-/"""
+/'''
 
 config = FortranNMLParser().parse(text)
 print(config)
@@ -126,10 +136,10 @@ A list value behaves like a list. You can change, add, remove and reorder its el
 `extend`, `insert`, `pop`, `sort` and the rest. The elements that stay keep their text, comments included, and a new
 element is written like its neighbours, on their line or on a line of its own:
 ```python
-config = FortranNMLParser().parse("""&data_nml
+config = FortranNMLParser().parse('''&data_nml
 parameterD = 1,
              2  ! two
-/""")
+/''')
 config["data_nml"]["parameterD"].append(3)
 print(config)
 ```
@@ -164,17 +174,17 @@ list:
 ```python
 from access.config import FieldTableParser
 
-config = FieldTableParser().parse(""""TRACER", "atmos_mod", "sphum"
+config = FieldTableParser().parse('''"TRACER", "atmos_mod", "sphum"
     "longname", "specific humidity"
     "profile_type", "fixed", "surface_value=3.e-6" /
-""")
+''')
 print(dict(config["tracer"]["atmos_mod"]["sphum"]))
 ```
 
 This prints:
 
 ```python
-{"longname": "specific humidity", "profile_type": [{"value": "fixed", "surface_value": 3e-06}]}
+{'longname': 'specific humidity', 'profile_type': [{'value': 'fixed', 'surface_value': 3e-06}]}
 ```
 A record is read only. To change it, assign a dict to its place in the list. A new field is written as a whole entry,
 after the last entry of its type and model:
@@ -200,7 +210,7 @@ formatting of the file is kept, down to which lists it wrote on one line:
 ```python
 from access.config import JSONParser
 
-config = JSONParser().parse("""{
+config = JSONParser().parse('''{
     "name": "run",
     "levels": [1, 2, 3],
     "files": [
@@ -208,7 +218,7 @@ config = JSONParser().parse("""{
         "b.nc"
     ]
 }
-""")
+''')
 config["dt"] = 900
 config["levels"].append(4)
 print(config)
@@ -217,8 +227,39 @@ print(config)
 This prints:
 
 ```python
-{"name": "run", "levels": [1, 2, 3, 4], "files": ["a.nc", "b.nc"], "dt": 900}
+{
+    "name": "run",
+    "levels": [1, 2, 3, 4],
+    "files": [
+        "a.nc",
+        "b.nc"
+    ],
+    "dt": 900
+}
 ```
+
+### Parallelisation layouts
+
+Everything a layout search needs is imported from `access.config`. Describe the model as a tree of components, and
+iterate over the layouts that fit a number of cores:
+```python
+from access.config import Domain, FixedAllocation, ParallelComponent, RootAllocation, iter_layouts
+
+model = ParallelComponent(
+    "model",
+    subcomponents=(
+        ParallelComponent("atm", domain=Domain((192, 144))),
+        ParallelComponent("ocn", domain=Domain((360, 300))),
+    ),
+)
+allocations = RootAllocation(subcomponents={"atm": FixedAllocation(4)})
+for layout in iter_layouts(model, 8, allocations=allocations):
+    ocean = layout.find("ocn")
+    print(ocean.n_cores, ocean.decomposition.grid.shape)
+```
+
+The search is lazy, because a model can have millions of layouts. A layout is turned into plain data, for example to
+store it as JSON, with `layout.to_dict()`, and back with `ComponentLayout.from_dict`.
 
 ## Development installation
 

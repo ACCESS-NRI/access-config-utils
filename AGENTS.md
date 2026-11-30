@@ -55,8 +55,8 @@ src/access/config/
                         is_comment_line, entry_insertion_index, line_index, key_token,
                         locate_entry/node_at
   tree_edits.py         update_node_value, write_values, parse_entry_nodes,
-                        splice_entry_nodes, replace_entry_contents, blank_comments,
-                        remove_entry_node, merge_adjacent_repetitions
+                        splice_entry_nodes, replace_entry_contents, rewrite_key,
+                        blank_comments, remove_entry_node, merge_adjacent_repetitions
   tree_reader.py        EntryRef + EntryReader: tree -> one reference per key
 
   ── entry synthesis: the text of a key the file does not have yet ──
@@ -70,7 +70,8 @@ src/access/config/
   list_layout.py        The text of a list whose length changes: ListText, align_values,
                         layout_candidates (text only, no tree)
   config_insert.py      insert_entry: synthesise, validate, splice
-  config_resize.py      resize_entry: a list of another length written into its entry
+  config_resize.py      An entry rewritten where it stands: resize_entry (a list of another
+                        length), fill_entry (a value where there was none)
   config_store.py       ConfigStore: the tree behind one container, kept in step
   config_dict.py        Config (dict subclass), ConfigList and ConfigRecord (read only)
   parser.py             ConfigParser (ABC)
@@ -84,7 +85,8 @@ src/access/config/
   field_table.py        FieldTableParser   (keys lower-cased, headers as chains of three keys,
                         methods of three strings as records)
   rose_conf.py          RoseConfParser     (case-sensitive, [NAME] sections nothing closes,
-                        every value untyped text, ignore marks in the key)
+                        every value untyped text, ignore marks in the key) + RoseConfig,
+                        the Config it returns (active, enable, ignore)
   yaml_config.py        YAMLParser         (thin wrapper over ruamel.yaml, its text patched)
   json_config.py        JSONParser         (thin wrapper over json, its layout detected)
 
@@ -137,12 +139,12 @@ entry_style           <- contract, values, fragments, navigation, tree_edits
 entry_render          <- contract, values, fragments, style
 config_insert         <- contract, values, tree_*, entry_render          [compiled, style]
 config_resize         <- contract, values, tree_*, list_layout, config_insert
-                                                                         [compiled]
+                                                                         [compiled, style]
 config_store          <- contract, values, tree_*, entry_style, list_layout, config_insert,
                          config_resize                                   [compiled]
 config_dict           <- contract, values, tree_reader                   [config_store]
 parser                <- compiled, contract, config_dict, config_store, tree_navigation
-<format modules>      <- parser, contract
+<format modules>      <- parser, contract (rose_conf also config_dict, for RoseConfig)
 yaml_config, json_config  -- no package imports
 ```
 
@@ -388,6 +390,9 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   table entry could be written back in the top-level syntax, as a file that no longer parses.
   Keep the distinguishing punctuation in a rule of its own: `assign: "="` in `nuopc_config.py`,
   `separator: ","` in `fortran_nml.py`.
+- `load` and `save` are `parse` and `str` on a file opened with `newline=""`, so line endings
+  are not translated; they are written three times (`ConfigParser`/`Config`, and the YAML and
+  JSON pairs) because those two modules import nothing from the package.
 - `ConfigParser.parse` appends a `"\n"` to the input before parsing (so grammars need not
   handle a missing final newline), and `Config.__str__` strips one trailing newline back off.
 - **`ConfigStore` owns the tree; `Config` owns the dict.** The store keeps `refs`, one
@@ -395,10 +400,12 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   one — and mutates those nodes in place on assignment. `Config` never touches a `Tree`: it
   normalises the key, decides update or addition, and wraps what the store reports into a
   `ConfigList` or a nested `Config`. Do not let either side reach across.
-- Editing is restricted, but adding keys and resizing lists are supported. Assigning to a
+- Editing is restricted, but adding keys, resizing lists, renaming keys and giving a valueless
+  key a value are supported. Assigning to a
   **new** key adds an entry — a scalar, a list of two or more values, `None` where the grammar
   has a `key_null` rule, a `dict` to create a block and fill it, or a list of dicts for records.
-  What still fails: changing a value's type raises `TypeError`, as does a new element of a list
+  What still fails: changing a value's type raises `TypeError` (a value to `None`, and `None` to
+  a list or a dict, included), as does a new element of a list
   whose elements all have one type, unless it has that type too (a mixed list, such as a Fortran
   derived type assigned as a list of its components, takes any); a list shorter than two
   elements (one, for records), or one written with a repeat count, array qualifiers, skipped
@@ -409,6 +416,17 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   `ValueError`; and a value the grammar cannot express raises `UnsupportedEntryError` (a
   `TypeError` subclass). A list write that fails leaves the file and the list as they were:
   every value is checked before any node changes.
+- **A `key_null` entry takes a scalar where it stands, and a key is renamed where it stands.**
+  Both keep the entry's node and are validated by parsing before the tree changes, as a resize
+  is. `fill_entry` keeps the line and writes only the value into it, after the punctuation that
+  follows the key: the value's text and the spacing before it are read off a new entry of the
+  format (`iter_valid_entries`, the candidates `insert_entry` would write), and nothing else of
+  that entry is used. `ConfigStore.rename` writes the line out with the new key, parses it, and
+  requires it to read as before with the new key for the old; only then does `rewrite_key`
+  change the key tokens, so every node survives and no block is read afresh. It renames each
+  entry of a key assigned more than once, and refuses what has no key of its own: a gathered
+  array, collected records, a chain. `Config.rename` refills the dict so its order stays the
+  file's, and points a held `ConfigList` or block at the new key.
 - **Indexed Fortran assignments are gathered into one list.** `v(1) = 1` and `v(2) = 2` are the
   two-element `V`; `EntryRef.values` holds what such an array reads as, and each element is
   edited through the node that wrote it. A position no entry writes, or a skipped one
@@ -421,11 +439,20 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   its components hold.
 - One property says how keys are cased, `ConfigParser.key_case`: `"keep"` (the default, for
   case-sensitive formats), `"upper"` for `FortranNMLParser`, `"lower"` for `FieldTableParser`.
-  A parser has to declare nothing but its grammar. A **new** key is written into the file
+  A parser has to declare nothing but its grammar. `ConfigParser.config_class` is the class
+  `parse` returns and `Config._block` builds for a block (`type(self)`): `Config`, except for
+  Rose. A **new** key is written into the file
   exactly as the caller spelled it, while the dict entry is normalised — idempotently, which is
   why `add_path` and `insert_entry` take only the spelled keys. Whether a new key is a usable
   name is asked of the grammar's own `key` rule (`ParseContext.accepts_key`, parsing with
   `start="key"`), never of `str.isidentifier`: a field table key may hold a hyphen or a slash.
+- **Rose's ignore marks stay in the key; `RoseConfig` is the API over them.** `!KEY` and `KEY`
+  are two keys, so nothing ignored is mistaken for something in use. `active`, `enable` and
+  `ignore` take a name with or without marks and go through `Config` only (`rename`, `del`,
+  assignment), plus `ConfigStore.last_written` for the order: `refs` and the dict are in the
+  order keys are *first* written, and Rose reads a name in the state written *last*. A name in
+  several states is left written once, where it was last; a section in several states is
+  refused, since settling it would delete settings.
 - `ConfigParser.repeated_blocks` says what a block written twice means: `"merge"` (the default)
   reads one block holding both, `"separate"` keeps each occurrence as a block of its own, in a
   `ConfigBlockList`. Fortran is `"separate"`, because its `READ` stops at the first group of a
@@ -599,8 +626,9 @@ header in `__init__.py`. Structure is a review matter; line length is not.
 - **The root is a `RootAllocation`, and that is the whole class** — it adds no fields to the
   base. The base's four fields are exactly what a root may state, and every *sizing* field
   lives on a mode, so "the root cannot size itself" is expressed by the type. One `isinstance`
-  check in `resolve_root_strategy` enforces it, and it is **required**: there is no mypy in CI
-  and the package ships no `py.typed`, so the annotation alone enforces nothing.
+  check in `resolve_root_strategy` enforces it, and it is **required**: there is no mypy in CI,
+  so the annotation alone enforces nothing here (the package ships `py.typed`, which helps a
+  caller's type checker, not this one).
   `RootAllocation` declares no `_phase`, so nesting one raises `AttributeError` naming the
   class; its `_iter_core_shares` exists only to satisfy the ABC and raises `TypeError` (not a
   generator, so it fires on the call).
@@ -738,9 +766,11 @@ header in `__init__.py`. Structure is a review matter; line length is not.
 - Both modules carry an `__all__`: `parallel_allocation_strategies.__all__` is the abstract base,
   `RootAllocation` and the four modes; `parallel_layouts.__all__` is `iter_layouts` alone — the
   classes are imported from where they are defined, not re-exported. The package itself,
-  `access.config`, re-exports `RootAllocation`, the four modes and every constraint of
-  `parallel_constraints`, which is what a study writes; `tests/test_init.py` checks that a new
-  mode or constraint is among them. Names in neither module's `__all__` are an import, module
+  `access.config`, re-exports everything a caller builds or calls: the component tree, layouts,
+  domains and grids, the two constraint base classes, `iter_layouts`, `RootAllocation`, the four
+  modes and every constraint of `parallel_constraints`. `tests/test_init.py` checks that a new
+  mode or constraint is among them. `AllocationStrategy` is not: a tree is written with the root
+  and the modes. The user documentation imports from `access.config` only. Names in neither module's `__all__` are an import, module
   state (`logger`), `_`-prefixed, or one of the cross-module contract names above. Ruff's `F822`
   fails the build on a name in `__all__` that no longer exists, so a rename must touch both.
   `__all__` constrains `import *` only; it does not stop an explicit import, and it says nothing
@@ -771,6 +801,7 @@ Read the relevant one *before* starting the task:
 | [`skills/grammar-debug/SKILL.md`](skills/grammar-debug/SKILL.md) | a file fails to parse, a round-trip differs, a key is missing, or an edit corrupts the output |
 | [`skills/add-parallel-constraint/SKILL.md`](skills/add-parallel-constraint/SKILL.md) | adding a constraint to the layout enumeration library |
 | [`skills/check/SKILL.md`](skills/check/SKILL.md) | finishing a change, before committing or opening a PR |
+| [`skills/use-access-config/SKILL.md`](skills/use-access-config/SKILL.md) | *using* the library from another project: reading and editing a configuration file, or running a layout search |
 
 `.claude/skills` is a symlink to `skills/` so that Claude Code auto-discovers them; the guides
 themselves are tool-neutral.

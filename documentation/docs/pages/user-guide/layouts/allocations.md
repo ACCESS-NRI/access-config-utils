@@ -11,8 +11,7 @@ cores is one parallelisation layout. The `splits` function returns the core coun
 gives the three components:
 
 ```python
-from access.config.parallel_component import ParallelComponent
-from access.config.parallel_layouts import iter_layouts
+from access.config import ParallelComponent, iter_layouts
 
 model = ParallelComponent(
     "model",
@@ -32,7 +31,7 @@ The strategy of each component uses one of four modes. Each mode is a class of i
 **`FixedAllocation`** gives a component an exact number of cores:
 
 ```python
-from access.config.parallel_allocation_strategies import FixedAllocation, RootAllocation
+from access.config import FixedAllocation, RootAllocation
 
 allocations = RootAllocation(
     subcomponents={"atm": FixedAllocation(12), "ocn": FixedAllocation(8), "ice": FixedAllocation(4)}
@@ -50,7 +49,7 @@ This prints the only possible split:
 Siblings with weights 3 and 2 receive `3 * k` and `2 * k` cores, for every multiplier `k` that fits:
 
 ```python
-from access.config.parallel_allocation_strategies import WeightedAllocation
+from access.config import WeightedAllocation
 
 allocations = RootAllocation(
     subcomponents={"atm": WeightedAllocation(3), "ocn": WeightedAllocation(2), "ice": FixedAllocation(4)}
@@ -70,7 +69,7 @@ offered. This is how you give a component whole nodes, or a count that its decom
 we first use the bounds, and then a step of 4:
 
 ```python
-from access.config.parallel_allocation_strategies import FreeAllocation
+from access.config import FreeAllocation
 
 allocations = RootAllocation(
     subcomponents={
@@ -82,11 +81,7 @@ allocations = RootAllocation(
 print(splits(allocations))
 
 allocations = RootAllocation(
-    subcomponents={
-        "atm": FreeAllocation(min_cores=8, core_step=4),
-        "ocn": FixedAllocation(8),
-        "ice": FixedAllocation(4),
-    }
+    subcomponents={"atm": FreeAllocation(min_cores=8, core_step=4), "ocn": FixedAllocation(8), "ice": FixedAllocation(4)}
 )
 print(splits(allocations))
 ```

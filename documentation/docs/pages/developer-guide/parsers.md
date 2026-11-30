@@ -62,6 +62,14 @@ for the candidate texts of the new list, given which old position each new eleme
 keeps the first candidate that parses back as the list requested. Every value is checked before any
 node changes, so a write that fails changes nothing.
 
+Two more edits rewrite an entry where it stands, and are checked in the same way. A value assigned
+to a key that has none is written into the line of that key by `config_resize`, which keeps the
+line and takes only the text of the value, and the spacing before it, from the entry that
+`config_insert` would write for a new key. `Config.rename` asks the store to write the line out with
+the new key and to parse it back. If it reads as before, with the new key for the old, the key
+tokens are rewritten. The nodes stay, so the lists and the blocks already read from the entry stay
+valid.
+
 ## Adding a key
 
 A new key is never built as tree nodes by hand, because this would mean reproducing what Lark does
