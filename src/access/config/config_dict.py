@@ -37,6 +37,8 @@ normalisation and the tree update.
 from __future__ import annotations
 
 import os
+import stat
+import tempfile
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, SupportsIndex
@@ -263,6 +265,36 @@ def _widened(value: Any, current: Any) -> Any:
 def _held(values: Iterable[Any]) -> list[Any]:
     """Return what stands for *values* in a list: a record for a dict, else the value."""
     return [ConfigRecord(value) if isinstance(value, dict) else value for value in values]
+
+
+def _write_file(path: str | os.PathLike[str], text: str) -> None:
+    """Write *text* as UTF-8 to the file at *path*, replacing it whole or not at all.
+
+    The text goes to a new file beside the old one, given its mode, which then takes its
+    place: a failed write leaves the old file as it was. A file already holding the text is
+    left alone, and one in a directory that takes no new file is written over in place.
+    """
+    data = text.encode("utf-8")
+    target = Path(path).resolve()
+    if not target.exists():
+        target.write_bytes(data)
+        return
+    if target.read_bytes() == data:
+        return
+    try:
+        handle, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
+    except PermissionError:
+        target.write_bytes(data)
+        return
+    temporary = Path(name)
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
+        temporary.chmod(stat.S_IMODE(target.stat().st_mode))
+        temporary.replace(target)
+    finally:
+        # Gone once it has taken the old file's place: still there only after a failure.
+        temporary.unlink(missing_ok=True)
 
 
 class ConfigBlockList(list):
@@ -706,6 +738,14 @@ class Config(dict):
         The path is always given: a configuration does not remember the file it was read
         from. The text is written as UTF-8, with the line endings the configuration holds.
 
+        A file that already holds the text is not written at all. Any other is replaced
+        whole or not at all: the text is written to a new file beside it, given its mode,
+        which then takes its place, so that a failed write, as on a full disk, leaves the
+        file as it was. A symbolic link is followed, and the file it points to replaced.
+        Other hard links to the file go on holding the old text, and the new file belongs
+        to whoever saves it. In a directory where no new file can be made, the file is
+        written over in place instead.
+
         Args:
             path (str | os.PathLike[str]): The file to write, replaced if it exists.
 
@@ -713,9 +753,7 @@ class Config(dict):
             OSError: If the file cannot be written.
         """
         # Written out first, so that a configuration that cannot be leaves the file alone.
-        text = str(self)
-        with Path(path).open("w", encoding="utf-8", newline="") as stream:
-            stream.write(text)
+        _write_file(path, str(self))
 
     def __reduce_ex__(self, protocol: SupportsIndex) -> tuple[Any, ...]:
         """Copy and pickle as a plain dict: the parse tree is not data."""

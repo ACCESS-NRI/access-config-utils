@@ -44,7 +44,9 @@ config.save("input.nml")                           # the path is always given
 
 `parse(text)` and `str(config)` do the same for a text already in memory. Files are read and
 written as UTF-8. A file that was not edited is written back byte for byte; an edit changes only
-what it touches, and comments, spacing and line endings stay.
+what it touches, and comments, spacing and line endings stay. `save` replaces a file whole or not
+at all (a new file beside it, with its mode, moved over it; a link is followed), and does not write
+a file that already holds the text. A parse error from `load` carries a note naming the file.
 
 The result is a `dict`: a `Config` for the grammar parsers (a block is a nested `Config`, a list
 a `ConfigList`), a `YAMLConfig` or a `JSONConfig` for the other two. Read with `[]`, `.get`, `in`.

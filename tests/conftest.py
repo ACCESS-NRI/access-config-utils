@@ -19,11 +19,15 @@ grammar will do. It is deliberately unlike any real format: it exercises every v
 once, every entry category, and three rules aliased to the wrong category.
 """
 
+import errno
 import os
+import stat
 import subprocess
 import sys
 from collections.abc import Collection, Mapping, Sequence
+from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock, patch
 
 import pytest
 from lark import Token, Tree
@@ -434,6 +438,94 @@ class FakeStore:
     def asked(self, name: str) -> list[Any]:
         """Return the arguments of every call to *name*, in order."""
         return [args for called, args in self.calls if called == name]
+
+
+class SavesAtomically:
+    """What ``save`` does with the file it writes, the same for every configuration class.
+
+    ``save`` is written three times, so a test file subclasses this, giving the fixture
+    ``written``: a configuration, and the text it writes.
+    """
+
+    def test_a_new_file(self, written: tuple[Any, str], tmp_path: Path) -> None:
+        """Test that a file that is not there yet is written."""
+        config, text = written
+
+        config.save(tmp_path / "new")
+
+        assert (tmp_path / "new").read_bytes() == text.encode()
+
+    def test_a_file_already_holding_the_text_is_not_written(self, written: tuple[Any, str], tmp_path: Path) -> None:
+        """Test that the file, its time included, is left alone."""
+        config, text = written
+        target = tmp_path / "same"
+        target.write_bytes(text.encode())
+        os.utime(target, ns=(0, 0))
+        inode = target.stat().st_ino
+
+        config.save(target)
+
+        assert (target.stat().st_ino, target.stat().st_mtime_ns) == (inode, 0)
+
+    def test_a_file_is_replaced_and_keeps_its_mode(self, written: tuple[Any, str], tmp_path: Path) -> None:
+        """Test that a new file with the old one's mode takes its place, leaving no copy."""
+        config, text = written
+        target = tmp_path / "old"
+        target.write_text("old\n")
+        target.chmod(0o640)
+        inode = target.stat().st_ino
+
+        config.save(target)
+
+        assert target.read_bytes() == text.encode()
+        assert stat.S_IMODE(target.stat().st_mode) == 0o640
+        assert target.stat().st_ino != inode
+        assert list(tmp_path.iterdir()) == [target]
+
+    def test_a_symbolic_link_stays_one(self, written: tuple[Any, str], tmp_path: Path) -> None:
+        """Test that the file a link points to is replaced, not the link."""
+        config, text = written
+        target, link = tmp_path / "target", tmp_path / "link"
+        target.write_text("old\n")
+        link.symlink_to(target)
+
+        config.save(link)
+
+        assert link.is_symlink()
+        assert target.read_bytes() == text.encode()
+
+    def test_a_failed_write_leaves_the_file_as_it_was(self, written: tuple[Any, str], tmp_path: Path) -> None:
+        """Test a disk that fills during the write: the old text stays, and no copy."""
+        config, _ = written
+        target = tmp_path / "old"
+        target.write_text("old\n")
+
+        def full_disk(handle: int, mode: str) -> MagicMock:
+            os.close(handle)
+            stream = MagicMock()
+            stream.__enter__.return_value.write.side_effect = OSError(errno.ENOSPC, "No space left on device")
+            return stream
+
+        with patch("os.fdopen", side_effect=full_disk), pytest.raises(OSError, match="No space left"):
+            config.save(target)
+
+        assert target.read_text() == "old\n"
+        assert list(tmp_path.iterdir()) == [target]
+
+    def test_a_file_in_a_directory_taking_no_new_file_is_written_over(
+        self, written: tuple[Any, str], tmp_path: Path
+    ) -> None:
+        """Test a file the user may write in a directory they may not: saved in place."""
+        config, text = written
+        target = tmp_path / "old"
+        target.write_text("old\n")
+        inode = target.stat().st_ino
+
+        with patch("tempfile.mkstemp", side_effect=PermissionError(errno.EACCES, "Permission denied")):
+            config.save(target)
+
+        assert target.read_bytes() == text.encode()
+        assert target.stat().st_ino == inode
 
 
 def run_in_ascii_locale(code: str, *args: str) -> subprocess.CompletedProcess:

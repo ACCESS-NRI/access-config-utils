@@ -20,7 +20,7 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from conftest import FakeContext, FakeStore, entry_node, value_node
+from conftest import FakeContext, FakeStore, SavesAtomically, entry_node, value_node
 from lark import Tree
 from ruamel.yaml import YAML
 
@@ -659,6 +659,13 @@ def test_save_writes_what_the_store_renders(store, tmp_path: Path, as_path: type
     Config(store).save(as_path(target))
 
     assert target.read_bytes() == b"a = 1\r\nb = 2"
+
+
+class TestSave(SavesAtomically):
+    @pytest.fixture
+    def written(self) -> tuple[Config, str]:
+        """Return a configuration over a store that renders a line, and that line."""
+        return Config(FakeStore(text="a = 1\n")), "a = 1\n"
 
 
 def test_save_leaves_the_file_alone_when_rendering_fails(store, tmp_path: Path) -> None:

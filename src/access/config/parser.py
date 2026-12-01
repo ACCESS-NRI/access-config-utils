@@ -180,7 +180,13 @@ class ConfigParser(ABC):
             Config: The configuration, as ``parse`` returns it for the text of the file.
 
         Raises:
-            OSError: If the file cannot be read.
+            OSError: If the file cannot be read. Any error ``parse`` raises for its text is
+                raised as it is, with a note naming the file.
         """
         with Path(path).open(encoding="utf-8", newline="") as stream:
-            return self.parse(stream.read())
+            text = stream.read()
+        try:
+            return self.parse(text)
+        except Exception as error:
+            error.add_note(f"while reading {path}")
+            raise

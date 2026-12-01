@@ -138,18 +138,20 @@ configuration does not remember the file it was read from. `load` and `save` rea
 whatever the locale, and leave the line endings of the file as they are, so a file with Windows line
 endings is written back with them.
 
-`save` replaces the file. To be safe if anything goes wrong while writing, save to a temporary file
-next to the original, and then move the temporary file over it, so that the original is left whole.
-Here we change the time step and write the file back:
+`save` replaces the file whole or not at all. It writes the text to a new file next to the
+original, with the permissions of the original, and then moves the new file over it, so that a write
+that fails, on a full disk for instance, leaves the original as it was. A file that already holds the
+text is not written at all, and keeps its modification time. A symbolic link is followed, and the
+file it points to is replaced. Because the file is replaced rather than written over, other hard
+links to it go on holding the old text, and the new file belongs to whoever saves it. In a directory
+where you cannot create a file, `save` writes over the file in place instead. Here we change the time
+step and write the file back:
 
 ```python
 path = Path("MOM_input")
 config = MOM6InputParser().load(path)
 config["DT"] = 900.0
-
-temporary = path.with_name(path.name + ".tmp")
-config.save(temporary)
-temporary.replace(path)
+config.save(path)
 print(path.read_text().splitlines()[4])
 ```
 
@@ -180,6 +182,24 @@ This prints:
 
 ```text
 UnexpectedCharacters at line 2 column 10
+```
+
+When `load` cannot parse a file, the exception it raises is the parser's own, with a note that
+names the file. Python prints the note after the message, and the exception holds it in
+`__notes__`:
+
+```python
+Path("broken_input").write_text("DT = 1800.0\nDT_THERM 3600.0\n")
+try:
+    MOM6InputParser().load("broken_input")
+except UnexpectedInput as error:
+    print(error.__notes__)
+```
+
+This prints:
+
+```text
+['while reading broken_input']
 ```
 
 A parser only reads what its format allows. It refuses everything else, and does not guess. The page

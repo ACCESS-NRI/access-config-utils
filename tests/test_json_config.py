@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 import pytest
-from conftest import run_in_ascii_locale
+from conftest import SavesAtomically, run_in_ascii_locale
 
 from access.config.json_config import JSONConfig, JSONParser, JSONStyle, _LayoutScanner, detect_style
 
@@ -405,6 +405,26 @@ def test_load_a_missing_file(parser: JSONParser, tmp_path: Path) -> None:
     """Test that a file that is not there raises as opening it does."""
     with pytest.raises(FileNotFoundError):
         parser.load(tmp_path / "missing.json")
+
+
+def test_load_names_the_file_it_cannot_parse(parser: JSONParser, tmp_path: Path) -> None:
+    """Test that the parser's own error is raised, with a note naming the file."""
+    source = tmp_path / "broken.json"
+    source.write_text("{\n")
+
+    with pytest.raises(json.JSONDecodeError) as raised:
+        parser.load(source)
+
+    assert raised.value.__notes__ == [f"while reading {source}"]
+
+
+class TestSave(SavesAtomically):
+    @pytest.fixture
+    def written(self, parser: JSONParser) -> tuple[JSONConfig, str]:
+        """Return a configuration changed since it was read, and the text it writes."""
+        config = parser.parse('{"a": 1}\n')
+        config["a"] = 2
+        return config, '{"a": 2}\n'
 
 
 def test_save_leaves_the_file_alone_when_the_data_cannot_be_written(tmp_path: Path) -> None:

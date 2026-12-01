@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pytest
 from conftest import CANONICAL, CHAIN_CANONICAL, PARSERS, TOY_GRAMMAR, run_in_ascii_locale
+from lark.exceptions import UnexpectedInput
 
 from access.config.config_dict import Config
 from access.config.grammar_values import UnsupportedEntryError
@@ -136,6 +137,20 @@ def test_load_a_missing_file(parser, tmp_path: Path) -> None:
     """Test that a file that is not there raises as opening it does."""
     with pytest.raises(FileNotFoundError):
         parser.load(tmp_path / "missing.cfg")
+
+
+def test_load_names_the_file_it_cannot_parse(parser, tmp_path: Path) -> None:
+    """Test that the parser's own error is raised, with a note naming the file.
+
+    Lark says where in the text it stopped, but not which file the text came from.
+    """
+    source = tmp_path / "broken.cfg"
+    source.write_text("=1\n")
+
+    with pytest.raises(UnexpectedInput) as raised:
+        parser.load(source)
+
+    assert raised.value.__notes__ == [f"while reading {source}"]
 
 
 def test_config_type_logical(parser):

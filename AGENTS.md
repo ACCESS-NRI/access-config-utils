@@ -390,10 +390,15 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   table entry could be written back in the top-level syntax, as a file that no longer parses.
   Keep the distinguishing punctuation in a rule of its own: `assign: "="` in `nuopc_config.py`,
   `separator: ","` in `fortran_nml.py`.
-- `load` and `save` are `parse` and `str` on a file opened with `encoding="utf-8"` and
-  `newline=""`, so neither the locale's encoding nor its line endings come into it; they are
-  written three times (`ConfigParser`/`Config`, and the YAML and JSON pairs) because those two
-  modules import nothing from the package. `run_in_ascii_locale` in `conftest.py` runs a check
+- `load` and `save` are `parse` and `str` on a file read and written as UTF-8, with no newline
+  translation, so neither the locale's encoding nor its line endings come into it. `load` adds a
+  note naming the file to whatever `parse` raises. `save` goes through `_write_file`: nothing is
+  written where the file already holds the text; otherwise the text goes to a `mkstemp` file
+  beside the target, given its mode, which `replace`s it, the path resolved first so a link stays
+  a link, and only a directory that takes no new file (`PermissionError`) gets an in-place write.
+  Both are written three times (`ConfigParser`/`Config`, and the YAML and JSON pairs, with
+  `SavesAtomically` in `conftest.py` testing each `save`) because those two modules import
+  nothing from the package. `run_in_ascii_locale` in `conftest.py` runs a check
   in a Python whose default encoding is ASCII: in-process, UTF-8 mode can hide the difference.
 - `ConfigParser.parse` appends a `"\n"` to the input before parsing (so grammars need not
   handle a missing final newline), and `Config.__str__` strips one trailing newline back off.
