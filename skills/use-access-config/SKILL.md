@@ -68,8 +68,9 @@ Two shapes to expect:
 | Delete | `del cfg[key]`, `pop` | `KeyError` |
 | Replace an existing block | not possible: edit its entries, or delete and assign | `SyntaxError` |
 
-`UnsupportedEntryError` is a `TypeError`. A failed edit changes nothing. Types are exact: `1` is
-not `1.0`, and every Rose value is a `str` (`"4"`, not `4`). A subclass of a builtin counts as the
+`UnsupportedEntryError` is a `TypeError`. A failed edit changes nothing. Types are exact: `1.0` is
+not `1`, and every Rose value is a `str` (`"4"`, not `4`). The one exception: an `int` given for a
+`float`, or to a list of floats, is written and held as a `float` (`900` over `1800.0` is `900.0`). A subclass of a builtin counts as the
 builtin, so a value read by `YAMLParser` (a ruamel.yaml `ScalarFloat`, a quoted `str`, an anchored
 `ScalarBoolean`) can be assigned as it is. A file the format does not allow
 raises `lark.exceptions.UnexpectedInput` from `parse` and `load`.

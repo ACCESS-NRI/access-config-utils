@@ -54,13 +54,12 @@ unless the new string contains that quote character, in which case the other one
 is spelled in the same way: `T` becomes `F`, and `.false.` becomes `.true.`. A number keeps its
 exponent letter when it has one, so a `d` stays a `d`.
 
-The new value has to be of the same type as the old one. The type is checked exactly: an `int` is
-not a `float`, a `bool` is not an `int`, and a NumPy integer is not a Python one. A value of another
-type raises `TypeError`. A value of a subclass of `bool`, `int`, `float` or `str` counts as that
-type, and is written and held as it. The values ruamel.yaml reads are such subclasses: a float from a
-YAML file read by `YAMLParser` is a `ScalarFloat`, a quoted string a `str` subclass, and an anchored
-boolean a `ScalarBoolean`, which is taken for the `bool` it stands for. So a value read from a YAML
-file can be assigned as it is. For example, we try to give an integer a `float`:
+The new value has to be of the same type as the old one. The type is checked exactly: a `float` is
+not an `int`, a `bool` is not an `int`, and a NumPy integer is not a Python one. A value of another
+type raises `TypeError`. There is one exception: a whole number given for a real is that real, so an
+`int` assigned to a key that holds a `float` is written, and held, as a `float`. A time step of
+`1800.0` given `900` becomes `900.0`. The other way round is refused, as we see when we try to
+give an integer a `float`:
 
 ```python
 try:
@@ -77,6 +76,12 @@ Trying to change value type
 
 If you do want to give a key a value of another type, delete the key and assign it again. It is then
 written as a new entry, at the end of its block.
+
+A value of a subclass of `bool`, `int`, `float` or `str` counts as that type, and is written and held
+as it. The values ruamel.yaml reads are such subclasses: a float from a YAML file read by
+`YAMLParser` is a `ScalarFloat`, a quoted string a `str` subclass, and an anchored boolean a
+`ScalarBoolean`, which is taken for the `bool` it stands for. So a value read from a YAML file can be
+assigned as it is.
 
 ## Lists
 
@@ -103,7 +108,8 @@ This prints the list, and then its line in the file:
 
 The elements that stay keep their text, comments included. A new element is written like its
 neighbours, on their line or on a line of its own. If the elements of the list all have the same
-type, the new element has to have that type too. To see where a new element goes, we use a list that
+type, the new element has to have that type too, except that an `int` given to a list of `float`s is
+written as a `float`. To see where a new element goes, we use a list that
 is written with one element on each line:
 
 ```fortran title="history.nml"

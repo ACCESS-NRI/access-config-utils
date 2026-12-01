@@ -411,7 +411,8 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   **new** key adds an entry — a scalar, a list of two or more values, `None` where the grammar
   has a `key_null` rule, a `dict` to create a block and fill it, or a list of dicts for records.
   What still fails: changing a value's type raises `TypeError` (a value to `None`, and `None` to
-  a list or a dict, included), as does a new element of a list
+  a list or a dict, included) — except an `int` given for a `float`, or to a list of floats only,
+  which `Config` widens to a `float` first (`_widened`) — as does a new element of a list
   whose elements all have one type, unless it has that type too (a mixed list, such as a Fortran
   derived type assigned as a list of its components, takes any); a list shorter than two
   elements (one, for records), or one written with a repeat count, array qualifiers, skipped

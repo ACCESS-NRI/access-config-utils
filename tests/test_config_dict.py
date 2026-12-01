@@ -260,6 +260,74 @@ class TestValuesOfSubclassesOfBuiltins:
         assert [type(item) for item in record.values()] == [str, float]
 
 
+def floats_ref(category: str, key: str, *texts: str) -> EntryRef:
+    """Return a reference of *category* whose values are the floats *texts* spell."""
+    nodes = tuple(value_node("float", text) for text in texts)
+    return EntryRef(category, (entry_node(category, key, *nodes),), nodes)
+
+
+class TestAnIntForAFloat:
+    """An ``int`` given for a key that holds floats only is written as a ``float``."""
+
+    @pytest.fixture
+    def floats(self) -> FakeStore:
+        """Return a store holding a float, a list of floats and a list of mixed types."""
+        mixed = (value_node("float", "1.5"), value_node("integer", "2"))
+        return FakeStore(
+            {
+                "f": floats_ref("key_value", "f", "1800.0"),
+                "l": floats_ref("key_list", "l", "1.0", "2.0"),
+                "m": EntryRef("key_list", (entry_node("key_list", "m", *mixed),), mixed),
+            }
+        )
+
+    def test_a_scalar(self, floats) -> None:
+        """Test ``dt = 1800.0`` given ``900``, as YAML gives a whole number."""
+        config = Config(floats)
+
+        config["f"] = 900
+
+        assert floats.asked("replace") == [("f", 900.0)]
+        assert type(config["f"]) is float
+
+    @pytest.mark.parametrize(
+        ("change", "expected", "origins"),
+        [
+            pytest.param(lambda config: config.__setitem__("l", [3, 4]), [3.0, 4.0], None, id="assigned"),
+            pytest.param(lambda config: config["l"].__setitem__(0, 5), [5.0, 2.0], None, id="element"),
+            pytest.param(lambda config: config["l"].append(3), [1.0, 2.0, 3.0], [0, 1, None], id="append"),
+        ],
+    )
+    def test_a_list_of_floats(self, floats, change, expected, origins) -> None:
+        """Test that each ``int`` given to a list of floats only is a ``float``."""
+        config = Config(floats)
+
+        change(config)
+
+        ((_, written, *rest),) = floats.asked("replace")
+        assert written == expected and [type(value) for value in written] == [float] * len(expected)
+        assert rest == ([] if origins is None else [origins])
+        assert [type(value) for value in config["l"]] == [float] * len(expected)
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [
+            pytest.param("m", [3, 4], id="list-of-mixed-types"),
+            pytest.param("f", True, id="bool"),
+            pytest.param("f", 2**53 + 1, id="beyond-what-a-float-holds-exactly"),
+        ],
+    )
+    def test_what_stays_as_it_is(self, floats, key: str, value: Any) -> None:
+        """Test a mixed list, a ``bool`` and too big an ``int``: each is left as it is."""
+        config = Config(floats)
+
+        config[key] = value
+
+        ((asked, written),) = floats.asked("replace")
+        # repr tells 3 from 3.0, and True from 1, which == does not.
+        assert (asked, repr(written)) == (key, repr(value))
+
+
 class TestAddingBelowABlockWithNoBody:
     """A key added to a block the file writes one component per line, or merged.
 

@@ -68,10 +68,11 @@ class ConfigList(list):
     Writing an element changes one token, in the notation it was written in. A list that
     grows or shrinks is laid out afresh around the elements that stay: those keep their
     text, comments included, and a new element is written like its neighbours, on their
-    line or on a line of its own, and has their type when they all have one. A list keeps at
-    least two elements, and one whose values are written with repeat counts, array
-    qualifiers or in more than one assignment can be rewritten but not resized. The elements
-    a repeat count stands for are rewritten only together, all alike.
+    line or on a line of its own, and has their type when they all have one; an ``int``
+    given to a list of floats only is written as a ``float``. A list keeps at least two
+    elements, and one whose values are written with repeat counts, array qualifiers or in
+    more than one assignment can be rewritten but not resized. The elements a repeat count
+    stands for are rewritten only together, all alike.
 
     A list of records, which the file writes one entry per record, keeps at least one
     instead, and hands each record out as a ``ConfigRecord``: a dict that is read only,
@@ -100,7 +101,7 @@ class ConfigList(list):
         *origins* is, for a list of a different length, the position of the old element each
         new one stands in for (``None`` for a new one); ``None`` for the same length.
         """
-        plain = [_plain(value) for value in values]
+        plain = _widened([_plain(value) for value in values], list(self))
         self._store.replace(self._key, plain, origins)
         self._hold(plain)
 
@@ -242,6 +243,23 @@ def _plain(value: Any) -> Any:
     return value
 
 
+def _widened(value: Any, current: Any) -> Any:
+    """Return *value* with each ``int`` in it a ``float``, if *current* holds only floats.
+
+    A whole number given for a real is that real, as YAML gives ``1800`` for the
+    ``dt = 1800.0`` of a namelist. An ``int`` beyond 2**53, which a float may not hold
+    exactly, is left as it is, to be refused.
+    """
+    held = current if isinstance(current, list) else [current]
+    if any(type(item) is not float for item in held):
+        return value
+
+    def widen(item: Any) -> Any:
+        return float(item) if type(item) is int and abs(item) <= 2**53 else item
+
+    return [widen(item) for item in value] if isinstance(value, list) else widen(value)
+
+
 def _held(values: Iterable[Any]) -> list[Any]:
     """Return what stands for *values* in a list: a record for a dict, else the value."""
     return [ConfigRecord(value) if isinstance(value, dict) else value for value in values]
@@ -360,7 +378,9 @@ class Config(dict):
 
         A value of a subclass of ``bool``, ``int``, ``float`` or ``str`` is written, and
         held, as that builtin, so that a value read by ``YAMLParser``, which reads every
-        float as a ruamel.yaml ``ScalarFloat``, can be assigned as it is.
+        float as a ruamel.yaml ``ScalarFloat``, can be assigned as it is. An ``int`` given
+        for a key that holds a ``float``, or a list of floats only, is written and held as a
+        ``float``: ``900`` over ``1800.0`` is ``900.0``.
 
         Args:
             key (str): The key to assign to. For a new key, the name is written into the
@@ -392,6 +412,7 @@ class Config(dict):
         elif isinstance(value, dict):
             raise SyntaxError("Trying to assign a new value to an entire block")
         else:
+            value = _widened(value, dict.__getitem__(self, key))
             self._store.replace(key, value)
             if isinstance(value, list):
                 # Update the list already stored rather than making a new one, so that a
