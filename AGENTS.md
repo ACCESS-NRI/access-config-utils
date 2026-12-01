@@ -530,9 +530,10 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   them into fixed text, punctuation and all; `probe_entry_style` keeps one per
   `(depth, category)`, from the last entry on a line of its own above the insertion point. It is
   offered ahead of the declared template, and a value written with the same rule as the one
-  copied keeps its notation (quotes, logical spelling, exponent letter). Comments, array
-  qualifiers and block contents are left out, and a list broken after its first value is not
-  copied at all. The only other thing read from the file is the *indentation* of the entry above
+  copied keeps its notation (quotes, logical spelling, a real's exponent letter, sign and width,
+  and a bare point; `_float_to_str` takes the digits from `repr`, so the value reads back).
+  Comments, array qualifiers and block contents are left out, and a list broken after its first
+  value is not copied at all. The only other thing read from the file is the *indentation* of the entry above
   (`EntryStyle.indent`, `None` where there is none), never the spacing inside an entry.
 - **The candidates, in order**: the donor; the declared template with the indent of the entry
   above; the declared template with its own indent, the leading whitespace of the line holding

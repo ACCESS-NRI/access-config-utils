@@ -891,7 +891,7 @@ class TestEditingAValue:
 
         config["L"]["X"][1] = 3.0
 
-        assert str(config) == "&L\n  x = 1.0d0, 3.0, 1.5e3, 1e-5\n/\n"
+        assert str(config) == "&L\n  x = 1.0d0, 3.0D0, 1.5e3, 1e-5\n/\n"
         assert dict(parser.parse(str(config))) == dict(config)
 
     def test_a_nan_in_a_list_does_not_block_writing_the_rest(self, parser) -> None:

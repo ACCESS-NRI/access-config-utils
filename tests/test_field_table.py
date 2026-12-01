@@ -343,7 +343,7 @@ class TestEditing:
         config["tracer_packages"]["ocean_mod"]["ocean_age_tracer"]["const_init_tracer"] = False
         profile[0] = {**profile[0], "surface_value": 1.0e-5}
 
-        expected = OM2.replace(".true.", ".false.").replace("surface_value=3.e-6", "surface_value=1e-05")
+        expected = OM2.replace(".true.", ".false.").replace("surface_value=3.e-6", "surface_value=1.e-5")
         assert_written(parser, config, expected)
 
     def test_a_value_read_by_ruamel_yaml_is_written(self, parser) -> None:
@@ -356,7 +356,7 @@ class TestEditing:
 
         profile[0] = {**profile[0], "surface_value": YAML().load("v: 1.0e-5")["v"]}
 
-        expected = OM2.replace("surface_value=3.e-6", "surface_value=1e-05")
+        expected = OM2.replace("surface_value=3.e-6", "surface_value=1.e-5")
         assert_written(parser, config, expected)
 
     def test_a_string_that_would_read_as_a_number_is_quoted(self, parser) -> None:

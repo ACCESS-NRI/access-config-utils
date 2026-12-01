@@ -51,8 +51,13 @@ This prints the whole file, with the three new values:
 
 A new value is written in the same notation as the one it replaces. A string keeps the same quotes,
 unless the new string contains that quote character, in which case the other one is used. A logical
-is spelled in the same way: `T` becomes `F`, and `.false.` becomes `.true.`. A number keeps its
-exponent letter when it has one, so a `d` stays a `d`.
+is spelled in the same way: `T` becomes `F`, and `.false.` becomes `.true.`. A real keeps the
+notation of the one it replaces: its exponent letter, so a `d` stays a `d`, the number of digits in
+its exponent, a `+` before it, and a point with no digits after it. Over `1.e-6`, `2e-6` is written
+`2.e-6`, over `1.0D-06` it is `2.0D-06`, and over `1.0d0`, `2.5` is `2.5d0`. Only the notation is
+copied: the digits are always the fewest that read back as the value. A real with no exponent stays
+without one where Python writes it without one, and an exponent that Python adds is written without
+padding, as `1e-6`.
 
 The new value has to be of the same type as the old one. The type is checked exactly: a `float` is
 not an `int`, a `bool` is not an `int`, and a NumPy integer is not a Python one. A value of another

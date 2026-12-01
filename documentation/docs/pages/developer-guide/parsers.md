@@ -53,7 +53,7 @@ An assignment to a key that the configuration has first normalises the key, as t
 keys. It then asks the store to `replace` the value. The store writes the new value into the token
 of the value node, through the handler of the rule of that node. The handler checks the type,
 exactly, and writes the value in the notation of the token it replaces: its quotes, its spelling of
-a logical, its exponent letter. Nothing else in the tree changes, so nothing else in the text does.
+a logical, the exponent of a real and how its mantissa ends. Nothing else in the tree changes, so nothing else in the text does.
 
 A list of the same length is written in the same way, one element at a time. A list of another
 length is written afresh around the elements that stay. `config_resize` first checks that a new

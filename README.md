@@ -200,7 +200,7 @@ This prints:
 ```python
 "TRACER", "atmos_mod", "sphum"
     "longname", "specific humidity"
-    "profile_type", "fixed", "surface_value=1e-05" /
+    "profile_type", "fixed", "surface_value=1.e-5" /
 "TRACER", "atmos_mod", "liq_wat"
     "longname", "cloud liquid specific humidity" /
 ```

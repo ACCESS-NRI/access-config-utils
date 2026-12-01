@@ -187,7 +187,7 @@ def test_config_type_float(parser):
     config["a"] = 10.0e20
     config["b"] = 2e-10
     config["c"] = -20.0
-    assert str(config) == "a=1e+21 b=2E-10 c=-20.0"
+    assert str(config) == "a=1.0e21 b=2.0E-10 c=-20.0"
 
     with pytest.raises(TypeError):
         config["a"] = "z"
@@ -201,7 +201,7 @@ def test_config_type_double(parser):
 
     config["a"] = 10.0e20
     config["b"] = -4.0e-20
-    assert str(config) == "a=1d+21 b=-4D-20"
+    assert str(config) == "a=1.0d21 b=-4.0D-20"
 
     with pytest.raises(TypeError):
         config["a"] = "z"
@@ -215,7 +215,7 @@ def test_config_type_complex(parser):
 
     config["a"] = 1.0e20 + 1.0j
     config["b"] = -2.0 + 1.0e-20j
-    assert (str(config)) == "a=(1e+20, 1.0)b=(-2.0, 1E-20)"
+    assert (str(config)) == "a=(1.0e20, 1.0)b=(-2.0, 1.0E-20)"
 
     with pytest.raises(TypeError):
         config["a"] = "z"
@@ -229,7 +229,7 @@ def test_config_type_double_complex(parser):
 
     config["a"] = 1.0e20 + 1.0j
     config["b"] = -2.0 + 1.0e-20j
-    assert (str(config)) == "a=(1d+20, 1.0)b=(-2.0, 1D-20)"
+    assert (str(config)) == "a=(1.0d20, 1.0)b=(-2.0, 1.0D-20)"
 
     with pytest.raises(TypeError):
         config["a"] = "z"
