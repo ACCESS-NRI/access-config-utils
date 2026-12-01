@@ -45,7 +45,10 @@ Equivalently, for the formatting half: `pre-commit run --all-files`.
 - If you broke code on purpose to check that a test binds, clear the bytecode afterwards:
   `find . -name __pycache__ -type d -not -path "./.git/*" | xargs rm -rf` (`AGENTS.md` says why).
 - `ruff format .` rewrites files. Run it before `ruff check .` so the check sees the formatted
-  result, and re-read any file you had open before editing it further.
+  result, and re-read any file you had open before editing it further. It never touches
+  Markdown, not even a file named on the command line: `pyproject.toml` excludes `*.md`, with
+  `force-exclude`, because ruff 0.16 and later would otherwise rewrite the hand-laid-out
+  examples in the documentation. A `.md` file in its report means that exclusion was lost.
 - Line length is 120 and the enabled rules include `C901` (complexity). If `C901` fires, prefer
   splitting the function; only use `# noqa: C901`, with a reason, when the complexity is
   irreducible. The package has no such site today.
