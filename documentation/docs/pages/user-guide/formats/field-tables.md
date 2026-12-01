@@ -117,6 +117,29 @@ This prints the last three lines of the file:
 A list of records keeps at least one record: removing the last one raises `ValueError`. Delete the
 method instead.
 
+The records of a method are held together, under its name, wherever the file writes them. A field
+can write them apart, with other methods between them:
+
+```python
+apart = FieldTableParser().parse(
+    '"prog_tracers","ocean_mod","temp"\n'
+    '  "rayleigh", "A", "itable=1"\n'
+    "  restart_file = old.nc\n"
+    '  "rayleigh", "B", "itable=2" /\n'
+)
+temp = apart["prog_tracers"]["ocean_mod"]["temp"]
+print(list(temp))
+print(temp.file_order())
+```
+
+The dict has the two records under `rayleigh`, and `file_order` gives the order of the file, one
+entry at a time, with the place of each record in its list:
+
+```text
+['rayleigh', 'restart_file']
+[('rayleigh', 0), ('restart_file', None), ('rayleigh', 1)]
+```
+
 ## Adding fields and methods
 
 A new method is written like the method above it. A new field is written as a new entry, after the

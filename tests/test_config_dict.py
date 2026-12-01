@@ -1063,6 +1063,12 @@ class TestRename:
         assert list(config) == ["a", "b", "c", "d"]
 
 
+def test_file_order_is_what_the_store_reports(store) -> None:
+    """Test that the order of the entries is asked of the store, which owns the tree."""
+    assert Config(store).file_order() == [("a", None), ("b", None), ("c", None), ("d", None)]
+    assert store.asked("file_order") == [None]
+
+
 def test_a_block_of_a_subclass_is_of_that_subclass(store) -> None:
     """Test that a format's own configuration class is the class of its blocks too."""
 

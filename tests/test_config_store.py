@@ -732,10 +732,17 @@ class TestRename:
             store.rename("a", "c")
 
 
-class TestLastWritten:
-    def test_the_keys_come_in_the_order_they_are_last_written(self, ctx) -> None:
+class TestFileOrder:
+    def test_a_key_assigned_again_is_where_it_is_last_written(self, ctx) -> None:
         """Test that a key assigned again moves behind the keys written in between."""
         store = parsed(ctx, "a = 1\nb = 2\na = 3\nc = 4\n")
 
         assert list(store.refs) == ["a", "b", "c"]
-        assert store.last_written() == ["b", "a", "c"]
+        assert store.file_order() == [("b", None), ("a", None), ("c", None)]
+
+    def test_each_record_is_where_the_file_writes_it(self, ctx) -> None:
+        """Test records of one key with another key between them, as a field table has."""
+        store = parsed(ctx, 'r: "x", "a=1"\nb = 2\nr: "y", "a=2"\n')
+
+        assert list(store.refs) == ["r", "b"]
+        assert store.file_order() == [("r", 0), ("b", None), ("r", 1)]

@@ -55,6 +55,9 @@ Two shapes to expect:
 - A Fortran group written twice is a list of blocks (`ConfigBlockList`), not one block.
 - A field table method is a list of read-only records: replace one whole,
   `rows[1] = {**rows[1], "itable": 45}`.
+- The dict holds a key's entries together. `cfg.file_order()` gives the file's order instead, one
+  `(key, index)` per entry: records of one method with other methods between them come apart, each
+  with its index in the list.
 
 ### What an edit may do
 

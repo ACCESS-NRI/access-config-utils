@@ -556,6 +556,40 @@ class Config(dict):
             for block in moved:
                 block._parent = (self, new)
 
+    def file_order(self) -> list[tuple[str, int | None]]:
+        """Return the entries of the configuration in the order the file writes them.
+
+        The dict holds a key where the file first writes it, with all its values. A file
+        can write a key's entries apart, though: the records of a field table method, an
+        entry each, may have other methods between them, and a Fortran namelist may assign
+        a variable twice. This gives one ``(key, index)`` per entry, in the order of the
+        file:
+
+        - a key whose records the file writes one entry each has a pair per record, with
+          the record's index in the list under the key;
+        - any other key has one pair, with ``None``, at the last entry that writes it, which
+          is the one whose value the dict holds.
+
+        Returns:
+            list[tuple[str, int | None]]: Each entry's key, as the dict holds it, and record
+                index.
+
+        Examples:
+            >>> from access.config import FieldTableParser
+            >>> table = FieldTableParser().parse(
+            ...     '"prog_tracers", "ocean_mod", "temp"\\n'
+            ...     '  "rayleigh", "A", "itable=1"\\n'
+            ...     "  restart_file = old.nc\\n"
+            ...     '  "rayleigh", "B", "itable=2" /\\n'
+            ... )
+            >>> temp = table["prog_tracers"]["ocean_mod"]["temp"]
+            >>> list(temp)
+            ['rayleigh', 'restart_file']
+            >>> temp.file_order()
+            [('rayleigh', 0), ('restart_file', None), ('rayleigh', 1)]
+        """
+        return self._store.file_order()
+
     def _is_anchor(self) -> bool:
         """Report whether a deletion below this configuration leaves its container alone.
 

@@ -456,7 +456,7 @@ header in `__init__.py`. Structure is a review matter; line length is not.
 - **Rose's ignore marks stay in the key; `RoseConfig` is the API over them.** `!KEY` and `KEY`
   are two keys, so nothing ignored is mistaken for something in use. `active`, `enable` and
   `ignore` take a name with or without marks and go through `Config` only (`rename`, `del`,
-  assignment), plus `ConfigStore.last_written` for the order: `refs` and the dict are in the
+  assignment), plus `Config.file_order` for the order: `refs` and the dict are in the
   order keys are *first* written, and Rose reads a name in the state written *last*. A name in
   several states is left written once, where it was last; a section in several states is
   refused, since settling it would delete settings.

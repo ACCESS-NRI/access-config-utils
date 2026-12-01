@@ -71,7 +71,7 @@ class RoseConfig(Config):
         the order they are last written in, so the last is the one Rose reads.
         """
         name = key.lstrip("!")
-        return name, [held for held in self._store.last_written() if held.lstrip("!") == name]
+        return name, [held for held, _ in self.file_order() if held.lstrip("!") == name]
 
     def active(self) -> dict[str, Any]:
         """Return the settings and sections that Rose uses, under their names.
@@ -83,7 +83,7 @@ class RoseConfig(Config):
         Returns:
             dict[str, Any]: The value of each setting in use, and each section in use.
         """
-        last = {key.lstrip("!"): key for key in self._store.last_written()}
+        last = {key.lstrip("!"): key for key, _ in self.file_order()}
         return {name: self[key] for name, key in last.items() if name == key}
 
     def enable(self, key: str, value: str | None = None) -> None:

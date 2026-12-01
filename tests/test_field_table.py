@@ -559,6 +559,24 @@ class TestDeleting:
         assert "tracer" not in config
 
 
+def test_the_methods_of_a_field_in_the_order_the_file_writes_them(parser) -> None:
+    """Test records of one method with another method between them.
+
+    The dict holds the records together; the experiment generator edits methods by place.
+    """
+    table = parser.parse(
+        '"prog_tracers","ocean_mod","temp"\n'
+        '  "rayleigh", "A", "itable=1"\n'
+        "  restart_file = old.nc\n"
+        '  "rayleigh", "B", "itable=2"\n'
+        "/\n"
+    )
+    temp = table["prog_tracers"]["ocean_mod"]["temp"]
+
+    assert list(temp) == ["rayleigh", "restart_file"]
+    assert temp.file_order() == [("rayleigh", 0), ("restart_file", None), ("rayleigh", 1)]
+
+
 def test_a_whole_table_edited(parser) -> None:
     """Test the edits an experiment makes, together, on the OM2 table.
 

@@ -421,6 +421,11 @@ class FakeStore:
             self.refs = self._reread
         return self.refs
 
+    def file_order(self) -> list[tuple[str, int | None]]:
+        """Return a pair per key, in the order the references are held."""
+        self.calls.append(("file_order", None))
+        return [(key, None) for key in self.refs]
+
     def render(self) -> str:
         """Return the canned text."""
         self.calls.append(("render", None))

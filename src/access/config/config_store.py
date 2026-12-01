@@ -374,14 +374,23 @@ class ConfigStore:
             rewrite_key(entry, raw_key)
         self.refs = {new if name == key else name: held for name, held in self.refs.items()}
 
-    def last_written(self) -> list[str]:
-        """Return the keys in the order of the last entry that writes each of them.
+    def file_order(self) -> list[tuple[str, int | None]]:
+        """Return a ``(key, index)`` per entry, in the order the file writes the entries.
 
-        ``refs`` has them in the order they are first written, which is another order
-        where the file assigns a key more than once.
+        A key whose records the file writes one entry each has a pair per record, with the
+        record's index in the key's list. Any other key has one, with ``None``, at the last
+        entry that writes it. ``refs`` has the keys in the order they are first written,
+        which is another order where the file writes a key's entries apart.
         """
         position = {id(node): at for at, node in enumerate(self.tree.iter_subtrees_topdown())}
-        return sorted(self.refs, key=lambda key: position[id(self.refs[key].entry_nodes[-1])])
+        order: dict[int, tuple[str, int | None]] = {}
+        for key, ref in self.refs.items():
+            if ref.collected:
+                for index, node in enumerate(ref.entry_nodes):
+                    order[position[id(node)]] = (key, index)
+            else:
+                order[position[id(ref.entry_nodes[-1])]] = (key, None)
+        return [order[at] for at in sorted(order)]
 
     def reread(self, ref: EntryRef | None = None) -> dict[str, EntryRef]:
         """Read the entries of the container again, after the tree has changed below it.
