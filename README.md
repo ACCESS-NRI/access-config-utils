@@ -82,7 +82,7 @@ print(config)
 
 This prints:
 
-```python
+```text
 &data_nml
 parameterA = 1
 parameterB = 'abc'
@@ -98,7 +98,7 @@ print(config)
 
 This prints:
 
-```python
+```text
 &data_nml
 parameterA = 2
 parameterB = 'abc'
@@ -116,7 +116,7 @@ print(config)
 
 This prints:
 
-```python
+```text
 &data_nml
 parameterA = 2
 parameterB = 'abc'
@@ -146,7 +146,7 @@ print(config)
 
 This prints:
 
-```python
+```text
 &data_nml
 parameterD = 1,
              2,
@@ -187,7 +187,7 @@ print(dict(config["tracer"]["atmos_mod"]["sphum"]))
 
 This prints:
 
-```python
+```text
 {'longname': 'specific humidity', 'profile_type': [{'value': 'fixed', 'surface_value': 3e-06}]}
 ```
 A record is read only. To change it, assign a dict to its place in the list. A new field is written as a whole entry,
@@ -201,7 +201,7 @@ print(config)
 
 This prints:
 
-```python
+```text
 "TRACER", "atmos_mod", "sphum"
     "longname", "specific humidity"
     "profile_type", "fixed", "surface_value=1.e-5" /
@@ -230,7 +230,7 @@ print(config)
 
 This prints:
 
-```python
+```text
 {
     "name": "run",
     "levels": [1, 2, 3, 4],
