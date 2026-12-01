@@ -16,11 +16,13 @@ see that a call arrived, rather than inferring it from text that happened to com
 import copy
 import pickle
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
 from conftest import FakeContext, FakeStore, entry_node, value_node
 from lark import Tree
+from ruamel.yaml import YAML
 
 from access.config.config_dict import Config, ConfigBlockList, ConfigList, ConfigRecord
 from access.config.grammar_values import UnsupportedEntryError
@@ -189,6 +191,73 @@ class TestAddingAKey:
         assert store.asked("created_block_style") == [store.refs["blk"].entry_nodes[0]]
         assert inner.fallback_style.indent == "  "
         assert inner.asked("add_path") == [(("x",), 1)]
+
+
+def read_by_ruamel(text: str) -> Any:
+    """Return the value of ``v`` as a round-trip ruamel.yaml load reads *text*."""
+    yaml = YAML()
+    yaml.preserve_quotes = True
+    return yaml.load(text)["v"]
+
+
+class TestValuesOfSubclassesOfBuiltins:
+    """A value of a subclass of a builtin, as ruamel.yaml reads them, is that builtin."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [("v: 1.5", 1.5), ('v: "s"', "s"), ("v: 0x1f", 31), ("v: &x true", True)],
+        ids=["ScalarFloat", "DoubleQuotedScalarString", "HexInt", "ScalarBoolean"],
+    )
+    def test_an_update_writes_and_holds_the_builtin(self, store, text: str, expected: Any) -> None:
+        """Test that the store is given, and the dict holds, a value of the builtin type."""
+        value = read_by_ruamel(text)
+        assert type(value) is not type(expected)
+        config = Config(store)
+
+        config["a"] = value
+
+        ((_, written),) = store.asked("replace")
+        assert type(written) is type(expected) and written == expected
+        assert type(config["a"]) is type(expected)
+
+    def test_an_anchored_boolean_is_a_bool_not_an_int(self) -> None:
+        """Test that a new key given an anchored ``true`` is written as a logical.
+
+        ``ScalarBoolean`` is an ``int``: taken for one, it would be written as ``1``.
+        """
+        store = FakeStore({}, added={"z": ref("key_value", "z")})
+        config = Config(store)
+
+        config["z"] = read_by_ruamel("v: &x true")
+
+        ((_, written),) = store.asked("add_path")
+        assert written is True
+
+    def test_lists_and_dicts_are_made_plain_throughout(self, store) -> None:
+        """Test that the elements of a list, and the values of a new block, are builtins."""
+        inner = FakeStore({}, added={"x": ref("key_value", "x")})
+        store._added["blk"] = ref("key_block", "blk")
+        store.child = lambda reference, index=0: inner  # type: ignore[method-assign]
+        config = Config(store)
+
+        config["b"] = read_by_ruamel("v: [1.5, 2.5]")
+        config["blk"] = read_by_ruamel("v: {x: 3.5}")
+
+        ((_, elements),) = store.asked("replace")
+        assert [type(element) for element in elements] == [float, float]
+        ((_, value),) = inner.asked("add_path")
+        assert type(value) is float
+
+    def test_a_record_is_made_plain(self) -> None:
+        """Test that the values of a record reach the store as builtins."""
+        store = FakeStore({}, added={"r": records_ref("r", "x=1")})
+        config = Config(store)
+
+        config["r"] = [read_by_ruamel('v: {value: "fixed", surface_value: 1.0e-6}')]
+
+        ((_, record, _),) = store.asked("add_path")
+        assert record == {"value": "fixed", "surface_value": 1e-6}
+        assert [type(item) for item in record.values()] == [str, float]
 
 
 class TestAddingBelowABlockWithNoBody:

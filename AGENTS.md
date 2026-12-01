@@ -401,7 +401,11 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   `EntryRef` per key — the entry node, the value-type nodes, and the `block` node where there is
   one — and mutates those nodes in place on assignment. `Config` never touches a `Tree`: it
   normalises the key, decides update or addition, and wraps what the store reports into a
-  `ConfigList` or a nested `Config`. Do not let either side reach across.
+  `ConfigList` or a nested `Config`. Do not let either side reach across. A value is made plain
+  on its way in (`_plain` in `config_dict`): a subclass of a builtin, such as ruamel.yaml's
+  `ScalarFloat`, becomes the builtin, and its `ScalarBoolean`, an `int`, a `bool`. Below that,
+  every value-type check is an exact `type(...) is`, which is what keeps a `bool` out of an
+  integer, so a subclass would otherwise be refused.
 - Editing is restricted, but adding keys, resizing lists, renaming keys and giving a valueless
   key a value are supported. Assigning to a
   **new** key adds an entry — a scalar, a list of two or more values, `None` where the grammar

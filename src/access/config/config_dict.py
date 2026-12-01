@@ -41,6 +41,8 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, SupportsIndex
 
+from ruamel.yaml.scalarbool import ScalarBoolean
+
 from access.config.grammar_contract import KEY_BLOCK, KEY_LIST, KEY_VALUE
 from access.config.grammar_values import UnsupportedEntryError
 from access.config.tree_reader import entry_value
@@ -218,8 +220,26 @@ class ConfigRecord(dict):
 
 
 def _plain(value: Any) -> Any:
-    """Return *value* as plain data: a record as a ``dict``, anything else as it is."""
-    return dict(value) if isinstance(value, ConfigRecord) else value
+    """Return *value* as plain data, a list or a dict item by item.
+
+    A record is a ``dict``, and a value of a subclass of ``bool``, ``int``, ``float`` or
+    ``str`` is that builtin: ruamel.yaml reads every float as a ``ScalarFloat``, a quoted
+    string as a ``str`` subclass, and an anchored boolean as a ``ScalarBoolean``, an ``int``
+    that stands for a ``bool``.
+    """
+    if isinstance(value, ScalarBoolean):
+        return bool(value)
+    if isinstance(value, dict):
+        return {key: _plain(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_plain(item) for item in value]
+    if isinstance(value, str):
+        return str.__str__(value)
+    if isinstance(value, int) and not isinstance(value, bool):
+        return int(value)
+    if isinstance(value, float):
+        return float(value)
+    return value
 
 
 def _held(values: Iterable[Any]) -> list[Any]:
@@ -338,6 +358,10 @@ class Config(dict):
         A key written without a value takes a scalar where it stands: its line is kept,
         and the value is written into it.
 
+        A value of a subclass of ``bool``, ``int``, ``float`` or ``str`` is written, and
+        held, as that builtin, so that a value read by ``YAMLParser``, which reads every
+        float as a ruamel.yaml ``ScalarFloat``, can be assigned as it is.
+
         Args:
             key (str): The key to assign to. For a new key, the name is written into the
                 file as given, while the dict entry uses the normalised form.
@@ -354,6 +378,7 @@ class Config(dict):
         """
         raw_key = key
         key = self._store.ctx.normalise_key(key)
+        value = _plain(value)
 
         if key not in self:
             self._add(key, raw_key, value)
@@ -367,8 +392,6 @@ class Config(dict):
         elif isinstance(value, dict):
             raise SyntaxError("Trying to assign a new value to an entire block")
         else:
-            if isinstance(value, list):
-                value = [_plain(item) for item in value]
             self._store.replace(key, value)
             if isinstance(value, list):
                 # Update the list already stored rather than making a new one, so that a
@@ -389,7 +412,7 @@ class Config(dict):
         # A list of dicts is a list of records, which the file writes one entry per record.
         records = isinstance(value, list) and len(value) > 0 and all(isinstance(item, dict) for item in value)
         anchor, path = self._nearest_addable()
-        first = _plain(value[0]) if records else value
+        first = value[0] if records else value
         keys, ref, written, rest = anchor._write_path([*path, raw_key], first, KEY_VALUE if records else None)
         if len(keys) == 1:
             dict.__setitem__(self, key, self._wrap(key, ref))

@@ -55,8 +55,12 @@ is spelled in the same way: `T` becomes `F`, and `.false.` becomes `.true.`. A n
 exponent letter when it has one, so a `d` stays a `d`.
 
 The new value has to be of the same type as the old one. The type is checked exactly: an `int` is
-not a `float`, a `bool` is not an `int`, and a NumPy number is not a Python one. A value of another
-type raises `TypeError`. For example, we try to give an integer a `float`:
+not a `float`, a `bool` is not an `int`, and a NumPy integer is not a Python one. A value of another
+type raises `TypeError`. A value of a subclass of `bool`, `int`, `float` or `str` counts as that
+type, and is written and held as it. The values ruamel.yaml reads are such subclasses: a float from a
+YAML file read by `YAMLParser` is a `ScalarFloat`, a quoted string a `str` subclass, and an anchored
+boolean a `ScalarBoolean`, which is taken for the `bool` it stands for. So a value read from a YAML
+file can be assigned as it is. For example, we try to give an integer a `float`:
 
 ```python
 try:
