@@ -408,6 +408,10 @@ class Config(dict):
         A key written without a value takes a scalar where it stands: its line is kept,
         and the value is written into it.
 
+        A value of another type than the key's, a list for a scalar or the reverse included,
+        is written where the old one was if the parser was made to take it
+        (``ConfigParser``'s *type_changes*); by default it raises ``TypeError``.
+
         A value of a subclass of ``bool``, ``int``, ``float`` or ``str`` is written, and
         held, as that builtin, so that a value read by ``YAMLParser``, which reads every
         float as a ruamel.yaml ``ScalarFloat``, can be assigned as it is. An ``int`` given
@@ -420,12 +424,15 @@ class Config(dict):
             value (Any): The new value.
 
         Raises:
-            TypeError: If the new value's type does not match the existing one, or -- as
-                ``UnsupportedEntryError`` -- if the format cannot express the new value, or
-                cannot write it into the line of a key that has none.
+            TypeError: If the new value's type does not match the existing one and the
+                parser does not take the change, or -- as ``UnsupportedEntryError`` -- if
+                the format cannot express the new value, or cannot write it into the line
+                of a key that has none or where the old value was.
             ValueError: If a list would have fewer than two elements, or could not change
                 length, or a new key name is unusable, or a key without a value is assigned
-                more than once in the file.
+                more than once in the file, or a value whose type changes is assigned more
+                than once or written with array qualifiers, skipped positions or a repeat
+                count.
             SyntaxError: If a ``dict`` is assigned to a key that already exists.
         """
         raw_key = key
@@ -446,12 +453,14 @@ class Config(dict):
         else:
             value = _widened(value, dict.__getitem__(self, key))
             self._store.replace(key, value)
-            if isinstance(value, list):
+            stored = dict.get(self, key)
+            if isinstance(value, list) and isinstance(stored, ConfigList):
                 # Update the list already stored rather than making a new one, so that a
                 # caller holding it sees what the file now holds.
-                stored = dict.get(self, key)
-                assert isinstance(stored, ConfigList)
                 stored._hold(value)
+            elif isinstance(value, list):
+                # A scalar the file now writes as a list, as the parser may let it.
+                stored = self._wrap(key, self._store.refs[key])
             else:
                 stored = value
             super().__setitem__(key, stored)

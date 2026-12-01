@@ -376,6 +376,21 @@ class TestEditing:
 
         assert str(config) == OM2
 
+    def test_a_value_of_another_type_taken_by_the_parser(self) -> None:
+        """Test a bare assignment given another type, written bare where it stands.
+
+        A new method would be ``"restart_file", "5"``, which the line cannot hold.
+        """
+        typed = FieldTableParser(type_changes="any")
+        config = typed.parse(OM2)
+        temp = config["prog_tracers"]["ocean_mod"]["temp"]
+
+        temp["restart_file"] = 5
+        temp["ppm_hlimiter"] = "x"
+
+        expected = OM2.replace("ocean_temp_salt.res.nc", "5", 1).replace("ppm_hlimiter = 3", "ppm_hlimiter = x", 1)
+        assert_written(typed, config, expected)
+
 
 class TestAddingAMethod:
     """A key added to an entry, written like the methods around it."""

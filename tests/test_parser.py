@@ -21,7 +21,7 @@ import pickle
 from pathlib import Path
 
 import pytest
-from conftest import CANONICAL, CHAIN_CANONICAL, PARSERS, TOY_GRAMMAR, run_in_ascii_locale
+from conftest import CANONICAL, CHAIN_CANONICAL, PARSERS, TOY_GRAMMAR, Parser, run_in_ascii_locale
 from lark.exceptions import UnexpectedInput
 
 from access.config.config_dict import Config
@@ -68,6 +68,45 @@ def test_parser_declares_defaults() -> None:
     ctx = parser.parse("a=1")._store.ctx
     assert ctx.entry_templates == {}
     assert ctx.key_case == "keep"
+    assert ctx.type_changes == "refuse"
+
+
+def test_a_parser_refuses_a_value_of_another_type_by_default(parser) -> None:
+    """Test that, unless the parser was made to take one, a change of type raises."""
+    config = parser.parse("a=1 b=2,3")
+
+    with pytest.raises(TypeError, match="change the type"):
+        config["a"] = [1, 2]
+
+    assert str(config) == "a=1 b=2,3"
+
+
+@pytest.mark.parametrize("type_changes", ["shape", "any"])
+def test_a_parser_made_to_take_a_list_for_a_scalar(type_changes: str) -> None:
+    """Test that the entry is rewritten where it stands, and read back as the list."""
+    config = Parser(type_changes=type_changes).parse("a=1 b=2,3")
+
+    config["a"] = [1, 2]
+    config["b"] = 4
+
+    assert str(config) == "a=1,2 b=4"
+    assert dict(Parser().parse(str(config))) == dict(config) == {"a": [1, 2], "b": 4}
+
+
+def test_a_parser_made_to_take_any_type(parser) -> None:
+    """Test ``"any"`` against ``"shape"``, which keeps the type of the values."""
+    shaped, taking = Parser(type_changes="shape").parse("a=1"), Parser(type_changes="any").parse("a=1")
+
+    with pytest.raises(TypeError):
+        shaped["a"] = ["x", "y"]
+    taking["a"] = ["x", "y"]
+
+    assert str(taking) == 'a="x","y"'
+
+
+def test_a_type_changes_policy_that_does_not_exist() -> None:
+    with pytest.raises(ValueError, match="type_changes must be 'refuse', 'shape' or 'any', not 'sometimes'"):
+        Parser(type_changes="sometimes")
 
 
 def test_parser_returns_the_class_it_declares() -> None:

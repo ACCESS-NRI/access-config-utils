@@ -115,6 +115,27 @@ class TestUpdatingAnExistingKey:
         assert config["d"] is None
         assert store.asked("replace") == []
 
+    def test_a_scalar_the_store_writes_as_a_list_is_held_as_one(self, store) -> None:
+        """Test a scalar given a list, which a parser taking type changes writes as one."""
+        nodes = (value_node(text="7"), value_node(text="8"))
+        listed = EntryRef("key_list", (entry_node("key_list", "a", *nodes),), nodes)
+        config = Config(store)
+
+        with patch.object(store, "replace", side_effect=lambda key, value: store.refs.__setitem__(key, listed)):
+            config["a"] = [7, 8]
+
+        assert isinstance(config["a"], ConfigList)
+        assert config["a"] == [7, 8]
+        assert config["a"]._key == "a"
+
+    def test_a_list_the_store_writes_as_a_scalar_is_held_as_the_scalar(self, store) -> None:
+        config = Config(store)
+
+        config["b"] = 5
+
+        assert config["b"] == 5
+        assert store.asked("replace") == [("b", 5)]
+
     def test_a_valueless_entry_gains_a_value(self, store) -> None:
         """Test that ``d =`` becomes ``d = 1`` through the store, where it stands."""
         config = Config(store)

@@ -79,8 +79,40 @@ This prints:
 Trying to change value type
 ```
 
-If you do want to give a key a value of another type, delete the key and assign it again. It is then
-written as a new entry, at the end of its block.
+If you do want to give a key a value of another type, make the parser take it, with its
+`type_changes` argument. The new value is then written where the old one was: the rest of the line
+and its comment stay, and a value of the old one's type keeps its notation, such as its quotes. With `type_changes="shape"`, a scalar can become a list and a list a scalar, as long as the
+values keep the one type that the old ones have. With `type_changes="any"`, a value of any type can
+take the place of any other. The default, `"refuse"`, raises `TypeError` as above. Here we make a
+scalar a list and a list a scalar:
+
+```python
+config = FortranNMLParser(type_changes="shape").parse(Path("ice_in").read_text())
+setup = config["setup_nml"]
+setup["dumpfreq"] = ["y", "m"]
+setup["histfreq"] = "m"
+print(str(config))
+```
+
+This prints:
+
+```text
+&setup_nml
+  conserv_check = .false.
+  diagfreq = 960
+  dumpfreq = "y", "m"
+  histfreq = "m"
+  npt = 35040
+/
+```
+
+Under `"shape"`, `setup["npt"] = "x"` still raises `TypeError`, because a string is not an integer.
+Whatever the policy, an entry that says more than its values cannot change its type, because new
+text would drop what it says: an entry assigned more than once, or one written with array
+qualifiers, skipped positions or a repeat count, raises `ValueError`. A block and a list of field
+table records never change their type, and raise `TypeError`. To give any of those a value of
+another type, delete the key and assign it again. It is then written as a new entry, at the end of
+its block.
 
 A value of a subclass of `bool`, `int`, `float` or `str` counts as that type, and is written and held
 as it. The values ruamel.yaml reads are such subclasses: a float from a YAML file read by
@@ -155,8 +187,9 @@ holding the same values. `copy.deepcopy` and `pickle` give plain dicts and lists
 
 - A list keeps at least two elements, because a single value is a scalar. Removing elements so that
   fewer than two are left raises `ValueError`.
-- A list cannot become a scalar, and a scalar cannot become a list. This is a change of type, and it
-  raises `TypeError`. Delete the key and assign it again instead.
+- A list cannot become a scalar, and a scalar cannot become a list, unless the parser was made to
+  take a change of type, as [Changing a value](#changing-a-value) describes. Otherwise it raises
+  `TypeError`.
 - A list whose elements all have the same type keeps that type. Adding an element of another type
   raises `TypeError`. A list of mixed types, such as a Fortran derived type written as a list of its
   components, still accepts an element of any type.
@@ -357,7 +390,8 @@ The first of the two elements could have been changed, but the second could not,
 
 | Edit | Raises |
 |---|---|
-| Giving a value another type, a list in place of a scalar, or a scalar in place of a list; adding an element of another type to a list whose elements all have one type | `TypeError` |
+| Giving a value another type, a list in place of a scalar, or a scalar in place of a list; adding an element of another type to a list whose elements all have one type; unless the parser takes it (`type_changes`) | `TypeError` |
+| Changing the type of a value assigned more than once, or written with qualifiers, skipped positions or a repeat count | `ValueError` |
 | Assigning `None` to a key that has a value, or a list to a key that has none | `TypeError` |
 | Giving a value to a key without a value that the file assigns more than once | `ValueError` |
 | Giving a value to a key without a value whose line it cannot be written into | `UnsupportedEntryError` |

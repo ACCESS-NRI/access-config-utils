@@ -53,7 +53,8 @@ An assignment to a key that the configuration has first normalises the key, as t
 keys. It then asks the store to `replace` the value. The store writes the new value into the token
 of the value node, through the handler of the rule of that node. The handler checks the type,
 exactly, and writes the value in the notation of the token it replaces: its quotes, its spelling of
-a logical, the exponent of a real and how its mantissa ends. Nothing else in the tree changes, so nothing else in the text does.
+a logical, the exponent of a real and how its mantissa ends. Nothing else in the tree changes, so
+nothing else in the text does.
 
 A list of the same length is written in the same way, one element at a time. A list of another
 length is written afresh around the elements that stay. `config_resize` first checks that a new
@@ -61,6 +62,15 @@ element has the type of the old ones, when they all have the same type. It then 
 for the candidate texts of the new list, given which old position each new element stands for, and
 keeps the first candidate that parses back as the list requested. Every value is checked before any
 node changes, so a write that fails changes nothing.
+
+A value of another type, a list for a scalar or the reverse included, is refused with `TypeError`,
+unless the parser was made with `type_changes` to take it. The store then asks `config_resize` to
+rewrite the entry where it stands, as it does for a key without a value: the line is kept up to the
+first value and from the last, and the values between are the text of a new entry of the format for
+the key. A value that the rule of the old first value can write is written by that rule instead: in
+the old value's notation if it has the old value's type, and as a new value of that rule if not, so
+that it fits the line. The candidate has to parse back as the value requested, and the entry keeps
+its node.
 
 Two more edits rewrite an entry where it stands, and are checked in the same way. A value assigned
 to a key that has none is written into the line of that key by `config_resize`, which keeps the

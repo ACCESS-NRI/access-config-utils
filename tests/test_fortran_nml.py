@@ -1292,6 +1292,54 @@ class TestAddingADerivedTypeComponent:
         assert dict(parser.parse(str(config))) == dict(config)
 
 
+class TestChangingTheTypeOfAValue:
+    """A value of another type, written where the old one was by a parser taking it."""
+
+    @pytest.mark.parametrize(
+        ("before", "value", "after"),
+        [
+            ("fields_in = 'single'   ! the input field", ["a,b", "c"], "fields_in = 'a,b', 'c'   ! the input field"),
+            ("fields_in = 'a', 'b'   ! the input field", "001", "fields_in = '001'   ! the input field"),
+            ("x = 1.0D-06", [2e-6, 3e-6], "x = 2.0D-06, 3.0D-06"),
+        ],
+        ids=["scalar-to-list", "list-to-scalar", "notation-kept"],
+    )
+    def test_the_entry_keeps_its_place_its_comment_and_its_notation(self, before, value, after) -> None:
+        """Test a character variable switched between a scalar and a list.
+
+        The experiment generator does this, and deleted and added the entry again to do it.
+        """
+        typed = FortranNMLParser(type_changes="shape")
+        config = typed.parse(f"&grp\n  {before}\n  other = 1\n/\n")
+        key = before.split("=")[0].strip()
+
+        config["grp"][key] = value
+
+        assert str(config) == f"&grp\n  {after}\n  other = 1\n/\n"
+        assert typed.parse(str(config))["grp"][key] == value
+
+    def test_another_entry_on_the_line_stays(self) -> None:
+        config = FortranNMLParser(type_changes="any").parse("&grp\n  x = 1, y = 2  ! two\n/\n")
+
+        config["grp"]["x"] = ["p", "q"]
+
+        assert str(config) == '&grp\n  x = "p", "q", y = 2  ! two\n/\n'
+
+    @pytest.mark.parametrize(
+        ("text", "reason"),
+        [("v(3:4) = 1.0, 2.0", "array qualifiers"), ("v = 3*1.0", "repeat count")],
+        ids=["qualified", "repeated"],
+    )
+    def test_values_the_new_text_would_lose(self, text, reason) -> None:
+        """Test that what says more than the values do is refused rather than dropped."""
+        config = FortranNMLParser(type_changes="any").parse(f"&grp\n  {text}\n/\n")
+
+        with pytest.raises(ValueError, match=f"Cannot change the type of 'V': .*{reason}"):
+            config["grp"]["v"] = "x"
+
+        assert str(config) == f"&grp\n  {text}\n/\n"
+
+
 class TestResizingAList:
     """A list that grows or shrinks, laid out around the elements that stay."""
 

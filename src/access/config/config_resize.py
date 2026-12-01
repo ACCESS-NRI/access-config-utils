@@ -1,7 +1,8 @@
 # Copyright 2025 ACCESS-NRI and contributors. See the top-level COPYRIGHT file for details.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Rewriting an entry where it stands: a list of another length, a value where none was.
+"""Rewriting an entry where it stands: a list of another length, a value where none was, a
+value of another type.
 
 Writing an element of a list changes one token, but a list that grows or shrinks needs
 values, and the text between them, that the file does not have. As with adding a key, the
@@ -21,6 +22,11 @@ line, stay good.
 A valueless entry given a value (``fill_entry``) is rewritten the same way. Its line is kept
 as it is, comments included, and the value goes after the punctuation that follows the key,
 parted from it as a new entry of the format parts them.
+
+So is an entry given a value of another type (``retype_entry``), a list for a scalar or the
+reverse included. The line is kept up to its first value and from its last, and what lies
+between is the values of a new entry of the format for the key: the format's own way of
+writing them, which nothing in the old values could show.
 """
 
 from __future__ import annotations
@@ -34,7 +40,7 @@ from lark import Token, Tree
 from lark.exceptions import UnexpectedInput
 
 from access.config.config_insert import entry_matches, iter_valid_entries
-from access.config.grammar_contract import KEY_VALUE, REPEAT_RULE
+from access.config.grammar_contract import KEY_LIST, KEY_VALUE, REPEAT_RULE
 from access.config.grammar_values import (
     VALUE_TYPE_HANDLER_REGISTRY,
     UnsupportedEntryError,
@@ -77,7 +83,7 @@ def resize_entry(
     """
     if len(values) < 2:
         raise ValueError(f"A list needs at least two elements: '{key}'")
-    entry = _resizable_entry(ref, key)
+    entry = _resizable_entry(ref, key, "the length")
     container, line, path = locate_entry(entry, ctx.lark.options.start)
     text = ListText.from_marked(
         _marked_text(ctx, container, line, path, blank=False),
@@ -93,8 +99,11 @@ def resize_entry(
     raise UnsupportedEntryError(f"No layout of '{key}' with {len(values)} elements reads back as the list requested")
 
 
-def _resizable_entry(ref: EntryRef, key: str) -> Tree:
-    """Return the entry node writing *ref*'s values one per node, or raise ValueError."""
+def _resizable_entry(ref: EntryRef, key: str, change: str) -> Tree:
+    """Return the entry node writing *ref*'s values one per node, or raise ValueError.
+
+    *change* names what cannot be changed otherwise, for the message.
+    """
     reason = None
     if len(ref.entry_nodes) != 1:
         reason = "the file assigns it more than once"
@@ -105,7 +114,7 @@ def _resizable_entry(ref: EntryRef, key: str) -> Tree:
     elif any(node.data == REPEAT_RULE for node in ref.value_nodes if node is not None):
         reason = "it is written with a repeat count"
     if reason is not None:
-        raise ValueError(f"Cannot change the length of '{key}': {reason}; delete it and assign it again")
+        raise ValueError(f"Cannot change {change} of '{key}': {reason}; delete it and assign it again")
     return ref.entry_nodes[0]
 
 
@@ -270,3 +279,67 @@ def _filled_texts(head: str, rest: str, between: str, value_text: str) -> list[s
     if trimmed == tail or trimmed[:1] not in ("", "\r", "\n"):
         return [filled + tail]
     return [filled + trimmed, filled + tail]
+
+
+def retype_entry(ref: EntryRef, ctx: ParseContext, key: str, value: Any, style: EntryStyle) -> EntryRef:
+    """Write *value*, of another type than *ref*'s, into its entry, where it stands.
+
+    A scalar may become a list and a list a scalar. *ref* is a ``key_value`` or ``key_list``
+    entry, and the reference returned has the category and value nodes of the rewritten one.
+    *key* is the normalised key a candidate has to read back as, and *style* how the entries
+    around it are written, which a new entry would copy.
+
+    Raises:
+        ValueError: If the entry's values are not written one per node in a single entry.
+        UnsupportedEntryError: If the format has no way to write the value there.
+    """
+    entry = _resizable_entry(ref, key, "the type")
+    container, line, path = locate_entry(entry, ctx.lark.options.start)
+    raw_key = str(key_token(entry))
+    marked = _marked_text(ctx, container, line, path, blank=False)
+    head = marked.partition(VALUE_MARKER.format(0))[0]
+    tail = marked.rpartition(VALUE_MARKER.format(len(ref.value_nodes) - 1))[2]
+
+    # A new entry for the key shows how the format writes the values, and what it puts
+    # between them. Only that is taken from it: the rest of the line stays the entry's.
+    category = KEY_LIST if isinstance(value, list) else KEY_VALUE
+    values = value if isinstance(value, list) else [value]
+    first = ref.value_nodes[0]
+    assert first is not None
+    for snippet, _, refs in iter_valid_entries(str(container.data), ctx, [raw_key], value, style, category):
+        candidate = head + _values_text(snippet, raw_key, refs[key], values, first) + tail
+        fresh = _read_candidate(ctx, container, line, path, candidate, key, value)
+        if fresh is not None:
+            replace_entry_contents(entry, fresh)
+            values = tuple(child for child in entry.children if is_value_node(child))
+            return replace(ref, category=category, value_nodes=values)
+    raise UnsupportedEntryError(
+        f"This format cannot write {value!r} into '{key}' where it stands; delete it and assign it again"
+    )
+
+
+def _values_text(snippet: str, raw_key: str, fresh: EntryRef, values: list[Any], old: Tree) -> str:
+    """Return the text of the new entry *snippet* from its first value to its last.
+
+    A value the rule of *old*, the first value it replaces, can write is written by that
+    rule: in the notation of *old* if it is of its type, as a new value of the rule if not.
+    """
+    handler = VALUE_TYPE_HANDLER_REGISTRY[str(old.data)]
+    old_text = str(old.children[0])
+    old_type = type(handler.from_token(old_text))
+    pieces: list[str] = []
+    end = snippet.find(raw_key) + len(raw_key)
+    for node, value in zip(fresh.value_nodes, values, strict=True):
+        assert node is not None
+        token = str(node.children[0])
+        start = snippet.index(token, end)
+        if pieces:
+            pieces.append(snippet[end:start])
+        if not handler.type_check(value):
+            pieces.append(token)
+        elif type(value) is old_type:
+            pieces.append(handler.to_token(value, old_text))
+        else:
+            pieces.append(handler.to_new_token(value))
+        end = start + len(token)
+    return "".join(pieces)

@@ -71,7 +71,8 @@ src/access/config/
                         layout_candidates (text only, no tree)
   config_insert.py      insert_entry: synthesise, validate, splice
   config_resize.py      An entry rewritten where it stands: resize_entry (a list of another
-                        length), fill_entry (a value where there was none)
+                        length), fill_entry (a value where there was none), retype_entry (a
+                        value of another type)
   config_store.py       ConfigStore: the tree behind one container, kept in step
   config_dict.py        Config (dict subclass), ConfigList and ConfigRecord (read only)
   parser.py             ConfigParser (ABC)
@@ -417,7 +418,8 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   has a `key_null` rule, a `dict` to create a block and fill it, or a list of dicts for records.
   What still fails: changing a value's type raises `TypeError` (a value to `None`, and `None` to
   a list or a dict, included) — except an `int` given for a `float`, or to a list of floats only,
-  which `Config` widens to a `float` first (`_widened`) — as does a new element of a list
+  which `Config` widens to a `float` first (`_widened`), and a change the parser was made to take
+  (`ConfigParser(type_changes=...)`, below) — as does a new element of a list
   whose elements all have one type, unless it has that type too (a mixed list, such as a Fortran
   derived type assigned as a list of its components, takes any); a list shorter than two
   elements (one, for records), or one written with a repeat count, array qualifiers, skipped
@@ -439,6 +441,18 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   entry of a key assigned more than once, and refuses what has no key of its own: a gathered
   array, collected records, a chain. `Config.rename` refills the dict so its order stays the
   file's, and points a held `ConfigList` or block at the new key.
+- **A value of another type is the caller's to allow, and is written where it stands too.**
+  `ConfigParser(type_changes=...)` is `"refuse"` (the default, today's `TypeError`), `"shape"`
+  (a scalar ↔ a list whose values keep the one type of the old ones) or `"any"`; it travels on
+  `ParseContext.type_changes`, so the cached grammar is shared still. `ConfigStore.replace` tries
+  the in-place write, and only on a `TypeError` that is not an `UnsupportedEntryError` asks
+  `_takes`, which never takes a block, a `key_null` or records. `retype_entry` keeps the line up
+  to the first value and from the last, refuses what `_resizable_entry` refuses (assigned twice,
+  qualifiers, unset positions, a repeat count: text the new values would drop), and takes the
+  values' text from a new entry of the format, except that a value the old first value's rule
+  can write is written by it: in the old notation if it has the old type (`'x'` keeps its
+  quotes), as a new value of that rule if not (a field table's bare `restart_file = 5`).
+  `Config.__setitem__` wraps a scalar that became a list afresh.
 - **Indexed Fortran assignments are gathered into one list.** `v(1) = 1` and `v(2) = 2` are the
   two-element `V`; `EntryRef.values` holds what such an array reads as, and each element is
   edited through the node that wrote it. A position no entry writes, or a skipped one
