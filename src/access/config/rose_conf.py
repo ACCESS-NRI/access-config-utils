@@ -25,7 +25,8 @@ It is a modified INI format. This grammar follows what ``ConfigLoader.load`` in
 - ``!`` or ``!!`` before a key or a section name marks it ignored, by the user or by a
   program.
 - A section written twice holds the settings of both, and a key written twice keeps its last
-  value.
+  value. This holds whatever the marks of each header or key: the one written last says
+  whether Rose uses the section or the key.
 
 Every value is text. Rose gives a setting no type, and the same text means different
 things in different sections: ``[jinja2:suite.rc]`` holds Jinja2 expressions, a
@@ -39,7 +40,10 @@ for one it uses, and a new key copied from an ignored neighbour does not take on
 The cost is that a file holding both ``KEY=`` and ``!KEY=`` reads as two keys, where Rose
 reads one, in the state written last. ``RoseConfig``, which the parser returns, is the dict
 with the methods that read and change that state: ``active`` gives what Rose uses, and
-``enable`` and ``ignore`` rewrite the marks of a key where it stands.
+``enable`` and ``ignore`` rewrite the marks of a key where it stands. A section written as
+both ``[NAME]`` and ``[!NAME]`` is two keys too, each holding the settings of its own
+blocks. The ``active`` of either reads the settings of them all, as Rose does, and its
+``enable`` and ``ignore`` change a setting in whichever block writes it last.
 
 Four things Rose reads are refused: the empty header ``[]``, which takes Rose back to the
 settings of no section, a header with blanks before it, blanks inside the brackets, and a
@@ -68,10 +72,11 @@ class RoseConfig(Config):
         """Return the name of *key* without its marks, and the keys that write that name.
 
         There is more than one when the file writes the name in several states. They are in
-        the order they are last written in, so the last is the one Rose reads.
+        the order they are last written in, across every block of a section's name, so the
+        last is the one Rose reads.
         """
         name = key.lstrip("!")
-        return name, [held for held, _ in self.file_order() if held.lstrip("!") == name]
+        return name, [held for held, _ in self._merged().file_order() if held.lstrip("!") == name]
 
     def active(self) -> dict[str, Any]:
         """Return the settings and sections that Rose uses, under their names.
@@ -80,18 +85,64 @@ class RoseConfig(Config):
         state is in the state written last, as Rose reads it. A section is returned as it
         is, and says what Rose uses of it through its own ``active``.
 
+        Rose reads every block the file writes under a section's name as one section, in
+        the state of the header written last, whatever the marks of the others. The
+        ``active`` of a section reads them so too: it gives the settings of every block of
+        its name, in the order of the file, and a setting written in more than one of them
+        is in the state and has the value it is written with last.
+
         Returns:
             dict[str, Any]: The value of each setting in use, and each section in use.
         """
-        last = {key.lstrip("!"): key for key, _ in self.file_order()}
-        return {name: self[key] for name, key in last.items() if name == key}
+        settings = self._merged()
+        last = {key.lstrip("!"): key for key, _ in settings.file_order()}
+        return {name: settings[key] for name, key in last.items() if name == key}
+
+    def _sections(self) -> tuple[Config, list[str]] | None:
+        """Return the configuration holding this section, and its sections of this name.
+
+        ``None`` where the name is written in one state only, and for a configuration that
+        is no section of the one holding it: that of a whole file, or a section deleted.
+        """
+        if self._parent is None:
+            return None
+        parent, key = self._parent
+        if dict.get(parent, key) is not self:
+            return None
+        name = key.lstrip("!")
+        keys = [held for held, value in dict.items(parent) if held.lstrip("!") == name and isinstance(value, Config)]
+        return (parent, keys) if len(keys) > 1 else None
+
+    def _merged(self) -> RoseConfig:
+        """Return the section as Rose reads it, with the blocks of its name in other states.
+
+        That is this configuration itself where there are none (``_sections``).
+        """
+        sections = self._sections()
+        if sections is None:
+            return self
+        parent, keys = sections
+        return type(self)(parent._store.merged_child(keys))
+
+    def _holder(self, written: list[str]) -> Config:
+        """Return the section of this name whose blocks write the last of *written* last.
+
+        That is this one where it is the only section of its name, or *written* is empty.
+        """
+        sections = self._sections()
+        if sections is None or not written:
+            return self
+        parent, keys = sections
+        return dict.__getitem__(parent, parent._store.block_writing_last(keys, written[-1]))
 
     def enable(self, key: str, value: str | None = None) -> None:
         """Make a setting or a section one that Rose uses, where it stands.
 
         An ignored one loses its marks and keeps its place, its value and its comments. A
         name the file writes in more than one state is left written once, where it was
-        written last.
+        written last. In a section whose name is written in more than one state, that is in
+        whichever of its blocks the setting is written last, as ``active`` reads them, and a
+        setting none of them writes is added to this one.
 
         Args:
             key (str): The name, with or without marks.
@@ -112,15 +163,18 @@ class RoseConfig(Config):
         if not written and value is None:
             raise KeyError(key)
         self._check_one_state(written, name)
+        holder = self._holder(written)
         if value is not None:
-            self[written[-1] if written else name] = value
-        self._keep_last(written, name)
+            holder[written[-1] if written else name] = value
+        self._keep_last(written, name, holder)
 
     def ignore(self, key: str, mark: str = "!") -> None:
         """Make a setting or a section one that Rose ignores, where it stands.
 
         It keeps its place, its value and its comments. A name the file writes in more than
-        one state is left written once, where it was written last.
+        one state is left written once, where it was written last. In a section whose name
+        is written in more than one state, that is in whichever of its blocks the setting is
+        written last, as ``active`` reads them.
 
         Args:
             key (str): The name, with or without marks.
@@ -138,22 +192,25 @@ class RoseConfig(Config):
         if not written:
             raise KeyError(key)
         self._check_one_state(written, name)
-        self._keep_last(written, mark + name)
+        self._keep_last(written, mark + name, self._holder(written))
 
     def _check_one_state(self, written: list[str], name: str) -> None:
         """Refuse a section written in more than one state: settling it would delete one."""
-        if len(written) > 1 and any(isinstance(self[held], Config) for held in written):
+        if len(written) > 1 and any(isinstance(self.get(held), Config) for held in written):
             raise ValueError(f"The section '{name}' is written in more than one state: {written}")
 
-    def _keep_last(self, written: list[str], key: str) -> None:
-        """Leave the last of the keys *written* for a name, renamed to *key*.
+    def _keep_last(self, written: list[str], key: str, holder: Config) -> None:
+        """Leave the last of the keys *written* for a name, in *holder*, renamed to *key*.
 
-        The earlier ones are settings Rose reads over, and are deleted.
+        The others, in every section of this one's name, are what Rose reads over, and go.
         """
-        for earlier in written[:-1]:
-            del self[earlier]
+        sections = self._sections()
+        for section in [self] if sections is None else [dict.__getitem__(sections[0], k) for k in sections[1]]:
+            for earlier in written:
+                if earlier in section and (section is not holder or earlier != written[-1]):
+                    del section[earlier]
         if written and written[-1] != key:
-            self.rename(written[-1], key)
+            holder.rename(written[-1], key)
 
 
 class RoseConfParser(ConfigParser):

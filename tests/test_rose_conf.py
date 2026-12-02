@@ -19,10 +19,13 @@ next header, and the marks of an ignored setting are part of its key. The sample
 up, in the shape of the files of a Unified Model suite.
 """
 
+from unittest.mock import patch
+
 import pytest
 from conftest import TEXT_VALUES, assert_canonical_entry, canonical_rows
 from lark.exceptions import UnexpectedInput
 
+from access.config.config_store import ConfigStore
 from access.config.grammar_values import UnsupportedEntryError
 from access.config.rose_conf import RoseConfig, RoseConfParser
 
@@ -793,6 +796,85 @@ class TestActive:
         """Test that the file is read as Rose reads it: a later line replaces an earlier."""
         assert parser.parse(text).active() == active
 
+    @pytest.mark.parametrize(
+        ("text", "active"),
+        [
+            ("[!s]\nA=1\n\n[s]\nB=2\n", {"s": {"A": "1", "B": "2"}}),
+            ("[s]\nA=1\n\n[!s]\nB=2\n\n[s]\nC=3\n", {"s": {"A": "1", "B": "2", "C": "3"}}),
+            ("[s]\nA=1\n\n[!s]\nB=2\n", {}),
+        ],
+        ids=["ignored-used", "used-ignored-used", "used-ignored"],
+    )
+    def test_a_section_in_both_states_holds_the_settings_of_all_its_blocks(self, parser, text, active) -> None:
+        """Test that the settings under an ignored header count once a later one is in use.
+
+        Rose's ``ConfigLoader.load`` keys a section by its name without marks, so a header
+        written again gives the one section its state and goes on adding to it.
+        """
+        config = parser.parse(text)
+
+        assert {name: section.active() for name, section in config.active().items()} == active
+        assert str(config) == text
+
+    @pytest.mark.parametrize(
+        ("text", "active"),
+        [
+            ("[s]\nA=1\nB=1\n\n[!s]\nA=2\n!B=2\n\n[s]\nC=3\n", {"A": "2", "C": "3"}),
+            ("[!s]\n!A=1\n\n[s]\nA=2\n", {"A": "2"}),
+            ("[!s]\nA=1\n\n[s]\nA=2\n\n[!s]\nA=3\n\n[s]\nB=4\n", {"A": "3", "B": "4"}),
+        ],
+        ids=["ignored-later", "used-later", "interleaved"],
+    )
+    def test_a_setting_in_several_blocks_is_as_it_is_written_last(self, parser, text, active) -> None:
+        """Test that the order of the file decides, not the order of the sections' keys.
+
+        Each of ``s`` and ``!s`` merges its own blocks, so either read after the other would
+        give ``A`` the value of a block that is not the last to write it.
+        """
+        config = parser.parse(text)
+
+        assert config["s"].active() == active
+        assert config["!s"].active() == active
+
+    def test_a_section_in_both_states_is_returned_as_the_section_in_use(self, parser) -> None:
+        """Test that a new setting given through what ``active`` returns goes under it."""
+        config = parser.parse("[!s]\nA=1\n\n[s]\nB=2\n")
+
+        assert config.active()["s"] is config["s"]
+        config.active()["s"].enable("C", "6")
+
+        assert str(config) == "[!s]\nA=1\n\n[s]\nB=2\nC=6\n"
+        assert config["s"].active() == {"A": "1", "B": "2", "C": "6"}
+
+    def test_an_assignment_changes_a_setting_where_its_own_section_writes_it(self, parser) -> None:
+        """Test that a later block of the other state still wins over an assigned value.
+
+        As Rose reads it. ``enable`` is what writes a value where Rose reads it.
+        """
+        config = parser.parse("[s]\nA=1\n\n[!s]\nA=9\n\n[s]\nB=2\n")
+
+        config.active()["s"]["A"] = "5"
+
+        assert str(config) == "[s]\nA=5\n\n[!s]\nA=9\n\n[s]\nB=2\n"
+        assert config["s"].active() == {"A": "9", "B": "2"}
+
+    def test_a_section_deleted_reads_only_its_own_blocks(self, parser) -> None:
+        """Test that a section held after its deletion reads none of the other blocks."""
+        config = parser.parse("[s]\nA=1\n[!s]\nB=2\n[!!s]\nC=3\n")
+        held = config["!s"]
+
+        del config["!s"]
+
+        assert held.active() == {"B": "2"}
+
+    def test_a_setting_of_the_name_of_a_section_is_not_read_with_it(self, parser) -> None:
+        """Test that only sections are read as blocks of a section's name."""
+        config = parser.parse("!s=1\n\n[s]\nA=1\n")
+
+        with patch.object(ConfigStore, "merged_child") as merged_child:
+            assert config["s"].active() == {"A": "1"}
+        merged_child.assert_not_called()
+
 
 class TestEnable:
     """Making a setting or a section one that Rose uses."""
@@ -888,6 +970,31 @@ class TestEnable:
 
         assert str(config) == "A=1\nA=3\n"
 
+    @pytest.mark.parametrize(
+        ("text", "section", "written"),
+        [
+            ("[s]\nA=2\n\n[!s]\n!A=1\n\n[s]\nB=3\n", "s", "[s]\n\n[!s]\nA=7\n\n[s]\nB=3\n"),
+            ("[s]\nA=2\n\n[!s]\n!A=1\n\n[s]\nB=3\n", "!s", "[s]\n\n[!s]\nA=7\n\n[s]\nB=3\n"),
+            ("[s]\nA=1\n\n[!s]\nA=2\n\n[s]\nA=3\n", "!s", "[s]\nA=1\n\n[!s]\n\n[s]\nA=7\n"),
+            ("[!s]\nA=1\n\n[s]\nB=3\n", "s", "[!s]\nA=7\n\n[s]\nB=3\n"),
+        ],
+        ids=["in-another-section", "in-this-section", "in-another-block-of-this-key", "only-in-another-section"],
+    )
+    def test_a_section_in_both_states_is_changed_where_rose_reads_the_setting(
+        self, parser, text, section, written
+    ) -> None:
+        """Test that the setting is changed in the block that writes it last, of any state.
+
+        The lines Rose reads over go from every block of the name, so ``active`` reads the
+        value given.
+        """
+        config = parser.parse(text)
+
+        config[section].enable("A", "7")
+
+        assert str(config) == written
+        assert config["s"].active()["A"] == "7"
+
 
 class TestIgnore:
     """Making a setting or a section one that Rose ignores."""
@@ -926,6 +1033,23 @@ class TestIgnore:
         with pytest.raises(ValueError, match="'!' or '!!'"):
             config.ignore("jinja2:suite.rc", "#")
         assert str(config) == SUITE
+
+    @pytest.mark.parametrize(
+        ("text", "written"),
+        [
+            ("[s]\n!A=2\n\n[!s]\nA=1\n\n[s]\nB=3\n", "[s]\n\n[!s]\n!A=1\n\n[s]\nB=3\n"),
+            ("[!s]\nA=1\nB=2\n\n[s]\nC=3\n", "[!s]\n!A=1\nB=2\n\n[s]\nC=3\n"),
+        ],
+        ids=["in-another-section", "only-in-another-section"],
+    )
+    def test_a_section_in_both_states_is_changed_where_rose_reads_the_setting(self, parser, text, written) -> None:
+        """Test that a setting ``active`` lists is ignored in the block writing it last."""
+        config = parser.parse(text)
+
+        config.active()["s"].ignore("A")
+
+        assert str(config) == written
+        assert "A" not in config["s"].active()
 
     def test_a_section_written_in_more_than_one_state_is_refused(self, parser) -> None:
         """Test that the settings of a section are not deleted to settle its state."""

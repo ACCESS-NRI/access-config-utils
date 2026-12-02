@@ -15,6 +15,8 @@ nothing about ``dict``; ``Config`` knows nothing about ``Tree``.
 
 A block gets a store of its own, made by ``child``, which is also where the created-block
 whitespace is handed down. That is the only reason a store knows about its neighbours.
+``merged_child`` makes one store of the blocks of several keys, for a format that reads them
+as one, as Rose reads a section whose header is written both with and without ignore marks.
 
 Every *key* a method takes is a normalised one, the form ``refs`` is keyed by. ``add_path``
 is the exception: it takes the path as the caller wrote it, which is what the text of the
@@ -98,6 +100,39 @@ class ConfigStore:
         as separate records; it is zero for every other block, which has exactly one.
         """
         return ConfigStore(ref.block_nodes[index], self.ctx, addable=ref.addable)
+
+    def merged_child(self, keys: Sequence[str]) -> ConfigStore:
+        """Return a store reading the blocks of several keys held by this container as one.
+
+        *keys* are keys of ``key_block`` entries. Their blocks are read in the order the
+        file writes them, as the reader merges the blocks of one key, so a key written in
+        more than one of them reads as it is written last. The node read is not in the parse
+        tree, so nothing can be added to the store.
+        """
+        written = {id(entry) for key in keys for entry in self.refs[key].entry_nodes}
+        bodies = [
+            child
+            for entry in self.tree.iter_subtrees_topdown()
+            if id(entry) in written
+            for child in entry.children
+            if isinstance(child, Tree) and str(child.data) in self.ctx.block_rules
+        ]
+        merged = Tree(bodies[-1].data, [child for body in bodies for child in body.children])
+        return ConfigStore(merged, self.ctx, addable=False)
+
+    def block_writing_last(self, keys: Sequence[str], entry_key: str) -> str:
+        """Return which of the ``key_block`` keys *keys* writes *entry_key* last.
+
+        *entry_key* is a key of the store ``merged_child`` returns for *keys*, so the entry
+        that store reads for it is in the blocks of the key returned.
+        """
+        last = self.merged_child(keys).refs[entry_key].entry_nodes[-1]
+        return next(
+            key
+            for key in keys
+            for entry in self.refs[key].entry_nodes
+            if any(node is last for node in entry.iter_subtrees_topdown())
+        )
 
     def replace(self, key: str, value: Any, origins: Sequence[int | None] | None = None) -> None:
         """Write a new value into an entry that already exists.
