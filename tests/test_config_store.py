@@ -630,6 +630,29 @@ def parsed(ctx: ParseContext, text: str) -> ConfigStore:
     return ConfigStore(tree, ctx)
 
 
+class TestMergedChild:
+    """The blocks of several keys, read as one."""
+
+    def test_the_blocks_are_read_in_the_order_of_the_file(self, ctx) -> None:
+        """Test that a key in several blocks reads as it is written last.
+
+        ``c`` is written twice, and merged by the reader, so the order of the keys alone
+        would read its ``x`` after the one of ``d`` written between its two blocks.
+        """
+        store = parsed(ctx, "c<\nx = 1\ny = 1\n>\nd<\nx = 2\n>\nc<\nz = 3\n>\n")
+
+        merged = store.merged_child(["d", "c"])
+
+        assert {key: entry_value(ref) for key, ref in merged.refs.items()} == {"x": 2, "y": 1, "z": 3}
+        assert merged.file_order() == [("y", None), ("x", None), ("z", None)]
+
+    def test_nothing_can_be_added(self, ctx) -> None:
+        """Test that the store says its node is not one a new entry could go into."""
+        store = parsed(ctx, "c<\nx = 1\n>\nd<\nx = 2\n>\n")
+
+        assert not store.merged_child(["c", "d"]).addable
+
+
 class TestFillingAValuelessEntry:
     """Handing a scalar for an entry with no value to the rewrite, with a style to copy."""
 

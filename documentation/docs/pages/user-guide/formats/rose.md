@@ -157,6 +157,30 @@ setting written once, where it was written last, and delete the lines that Rose 
 section written in more than one state is refused with `ValueError`, because deleting one of them
 would delete its settings.
 
+A section whose header is written in more than one state, such as `[!namelist:nlsizes]` and then
+`[namelist:nlsizes]`, is read as two sections too. Each of them holds the settings of its own
+blocks. Rose reads every block of the name as one section, in the state of the header written last.
+This means that `active` leaves the section out when that header is ignored, and otherwise gives the
+section of that header. The `active` of either section gives the settings of all the blocks, in the
+order of the file. A setting written in more than one of them has the value and the state it is
+written with last. Here the second block ignores a setting of the first:
+
+```python
+sizes = parser.parse(
+    "[!namelist:nlsizes]\nglobal_row_length=192\nmodel_levels=85\n\n"
+    "[namelist:nlsizes]\nglobal_rows=144\n!model_levels=70\n"
+)
+print(sizes.active()["namelist:nlsizes"].active())
+```
+
+This prints the settings in use of both blocks:
+
+```text
+{'global_row_length': '192', 'global_rows': '144'}
+```
+
+`enable` and `ignore` still change only the settings of the section they are called on.
+
 ## Editing
 
 A new setting of a section is written after the last setting of that section. A new setting of no

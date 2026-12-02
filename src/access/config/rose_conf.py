@@ -25,7 +25,8 @@ It is a modified INI format. This grammar follows what ``ConfigLoader.load`` in
 - ``!`` or ``!!`` before a key or a section name marks it ignored, by the user or by a
   program.
 - A section written twice holds the settings of both, and a key written twice keeps its last
-  value.
+  value. This holds whatever the marks of each header or key: the one written last says
+  whether Rose uses the section or the key.
 
 Every value is text. Rose gives a setting no type, and the same text means different
 things in different sections: ``[jinja2:suite.rc]`` holds Jinja2 expressions, a
@@ -39,7 +40,9 @@ for one it uses, and a new key copied from an ignored neighbour does not take on
 The cost is that a file holding both ``KEY=`` and ``!KEY=`` reads as two keys, where Rose
 reads one, in the state written last. ``RoseConfig``, which the parser returns, is the dict
 with the methods that read and change that state: ``active`` gives what Rose uses, and
-``enable`` and ``ignore`` rewrite the marks of a key where it stands.
+``enable`` and ``ignore`` rewrite the marks of a key where it stands. A section written as
+both ``[NAME]`` and ``[!NAME]`` is two keys too, each holding the settings of its own
+blocks, and the ``active`` of either reads the settings of them all, as Rose does.
 
 Four things Rose reads are refused: the empty header ``[]``, which takes Rose back to the
 settings of no section, a header with blanks before it, blanks inside the brackets, and a
@@ -80,11 +83,30 @@ class RoseConfig(Config):
         state is in the state written last, as Rose reads it. A section is returned as it
         is, and says what Rose uses of it through its own ``active``.
 
+        Rose reads every block the file writes under a section's name as one section, in
+        the state of the header written last, whatever the marks of the others. The
+        ``active`` of a section reads them so too: it gives the settings of every block of
+        its name, in the order of the file, and a setting written in more than one of them
+        is in the state and has the value it is written with last.
+
         Returns:
             dict[str, Any]: The value of each setting in use, and each section in use.
         """
-        last = {key.lstrip("!"): key for key, _ in self.file_order()}
-        return {name: self[key] for name, key in last.items() if name == key}
+        settings = self._merged()
+        last = {key.lstrip("!"): key for key, _ in settings.file_order()}
+        return {name: settings[key] for name, key in last.items() if name == key}
+
+    def _merged(self) -> RoseConfig:
+        """Return the section as Rose reads it, with the blocks of its name in other states.
+
+        That is this configuration itself where the file writes its name in one state only,
+        and for the configuration of a whole file.
+        """
+        if self._parent is None:
+            return self
+        parent, key = self._parent
+        keys = [held for held in parent if held.lstrip("!") == key.lstrip("!")]
+        return self if len(keys) == 1 else type(self)(parent._store.merged_child(keys))
 
     def enable(self, key: str, value: str | None = None) -> None:
         """Make a setting or a section one that Rose uses, where it stands.

@@ -793,6 +793,58 @@ class TestActive:
         """Test that the file is read as Rose reads it: a later line replaces an earlier."""
         assert parser.parse(text).active() == active
 
+    @pytest.mark.parametrize(
+        ("text", "active"),
+        [
+            ("[!s]\nA=1\n\n[s]\nB=2\n", {"s": {"A": "1", "B": "2"}}),
+            ("[s]\nA=1\n\n[!s]\nB=2\n\n[s]\nC=3\n", {"s": {"A": "1", "B": "2", "C": "3"}}),
+            ("[s]\nA=1\n\n[!s]\nB=2\n", {}),
+        ],
+        ids=["ignored-used", "used-ignored-used", "used-ignored"],
+    )
+    def test_a_section_in_both_states_holds_the_settings_of_all_its_blocks(self, parser, text, active) -> None:
+        """Test that the settings under an ignored header count once a later one is in use.
+
+        Rose's ``ConfigLoader.load`` keys a section by its name without marks, so a header
+        written again gives the one section its state and goes on adding to it.
+        """
+        config = parser.parse(text)
+
+        assert {name: section.active() for name, section in config.active().items()} == active
+        assert str(config) == text
+
+    @pytest.mark.parametrize(
+        ("text", "active"),
+        [
+            ("[s]\nA=1\nB=1\n\n[!s]\nA=2\n!B=2\n\n[s]\nC=3\n", {"A": "2", "C": "3"}),
+            ("[!s]\n!A=1\n\n[s]\nA=2\n", {"A": "2"}),
+            ("[!s]\nA=1\n\n[s]\nA=2\n\n[!s]\nA=3\n\n[s]\nB=4\n", {"A": "3", "B": "4"}),
+        ],
+        ids=["ignored-later", "used-later", "interleaved"],
+    )
+    def test_a_setting_in_several_blocks_is_as_it_is_written_last(self, parser, text, active) -> None:
+        """Test that the order of the file decides, not the order of the sections' keys.
+
+        Each of ``s`` and ``!s`` merges its own blocks, so either read after the other would
+        give ``A`` the value of a block that is not the last to write it.
+        """
+        config = parser.parse(text)
+
+        assert config["s"].active() == active
+        assert config["!s"].active() == active
+
+    def test_a_section_in_both_states_is_returned_as_the_section_in_use(self, parser) -> None:
+        """Test that a setting added through what ``active`` returns goes under its header.
+
+        That is the header written last, so Rose reads the new value over the earlier one.
+        """
+        config = parser.parse("[!s]\nA=1\n\n[s]\nB=2\n")
+
+        config.active()["s"].enable("A", "5")
+
+        assert str(config) == "[!s]\nA=1\n\n[s]\nB=2\nA=5\n"
+        assert config["s"].active() == {"A": "5", "B": "2"}
+
 
 class TestEnable:
     """Making a setting or a section one that Rose uses."""
