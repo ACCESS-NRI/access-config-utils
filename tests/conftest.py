@@ -19,6 +19,7 @@ grammar will do. It is deliberately unlike any real format: it exercises every v
 once, every entry category, and three rules aliased to the wrong category.
 """
 
+import contextlib
 import errno
 import os
 import stat
@@ -494,6 +495,79 @@ class SavesAtomically:
 
         assert link.is_symlink()
         assert target.read_bytes() == text.encode()
+
+    def test_a_symbolic_link_not_followed_is_replaced_by_the_file(
+        self, written: tuple[Any, str], tmp_path: Path
+    ) -> None:
+        """Test that the link becomes a file with the text, and its target is left alone.
+
+        The experiment generator commits what it edits, so the edit has to land in the link.
+        """
+        config, text = written
+        (tmp_path / "shared").mkdir()
+        (tmp_path / "repo").mkdir()
+        target, link = tmp_path / "shared" / "config", tmp_path / "repo" / "config"
+        target.write_text("old\n")
+        target.chmod(0o640)
+        link.symlink_to(target)
+
+        config.save(link, follow_symlinks=False)
+
+        assert not link.is_symlink()
+        assert link.read_bytes() == text.encode()
+        assert stat.S_IMODE(link.stat().st_mode) == 0o640
+        assert target.read_text() == "old\n"
+        assert list((tmp_path / "repo").iterdir()) == [link]
+
+    def test_a_path_that_is_no_link_is_saved_alike_whether_links_are_followed_or_not(
+        self, written: tuple[Any, str], tmp_path: Path
+    ) -> None:
+        """Test a relative path that is no link: replaced, or written over in place."""
+        config, text = written
+        target = tmp_path / "old"
+        target.write_text("old\n")
+        inode = target.stat().st_ino
+
+        with contextlib.chdir(tmp_path):
+            with patch("tempfile.mkstemp", side_effect=PermissionError(errno.EACCES, "Permission denied")):
+                config.save("old", follow_symlinks=False)
+            assert (target.read_bytes(), target.stat().st_ino) == (text.encode(), inode)
+
+            target.write_text("old\n")
+            config.save("old", follow_symlinks=False)
+
+        assert target.read_bytes() == text.encode()
+        assert target.stat().st_ino != inode
+        assert list(tmp_path.iterdir()) == [target]
+
+    def test_a_link_not_followed_in_a_directory_taking_no_new_file_is_refused(
+        self, written: tuple[Any, str], tmp_path: Path
+    ) -> None:
+        """Test that the file it points to is not written over instead, through the link."""
+        config, _ = written
+        target, link = tmp_path / "target", tmp_path / "link"
+        target.write_text("old\n")
+        link.symlink_to(target)
+
+        with (
+            patch("tempfile.mkstemp", side_effect=PermissionError(errno.EACCES, "Permission denied")),
+            pytest.raises(PermissionError),
+        ):
+            config.save(link, follow_symlinks=False)
+
+        assert link.is_symlink()
+        assert target.read_text() == "old\n"
+
+    def test_a_link_not_followed_to_no_regular_file_is_written_into(self, written: tuple[Any, str]) -> None:
+        """Test a link to a pipe's write end, as ``/dev/stdout`` is: it is written into."""
+        config, text = written
+        read_end, write_end = os.pipe()
+        try:
+            config.save(f"/proc/self/fd/{write_end}", follow_symlinks=False)
+            os.close(write_end)
+            assert os.read(read_end, 1 << 16) == text.encode()
+        finally:
+            os.close(read_end)
 
     def test_a_failed_write_leaves_the_file_as_it_was(self, written: tuple[Any, str], tmp_path: Path) -> None:
         """Test a disk that fills during the write: the old text stays, and no copy."""

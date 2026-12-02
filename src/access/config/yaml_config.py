@@ -234,7 +234,7 @@ def _dump(data: CommentedMap, yaml: YAML | None) -> str:
     return output.getvalue()
 
 
-def _write_file(path: str | os.PathLike[str], text: str) -> None:
+def _write_file(path: str | os.PathLike[str], text: str, follow_symlinks: bool) -> None:
     """Write *text* as UTF-8 to the file at *path*, as ``save`` says."""
     data = text.encode("utf-8")
     target = Path(path).resolve()
@@ -247,9 +247,14 @@ def _write_file(path: str | os.PathLike[str], text: str) -> None:
     if not os.access(target, os.W_OK):
         # Replacing a file takes leave of its directory only; writing it, of the file.
         raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(path))
+    # What is replaced: the file a link at *path* points to, or else the link itself.
+    place = target if follow_symlinks else Path(path).parent.resolve() / Path(path).name
     try:
-        handle, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
+        handle, name = tempfile.mkstemp(dir=place.parent, prefix=f".{place.name}.")
     except PermissionError:
+        if place != target:
+            # Writing over the file in place would write through the link.
+            raise
         target.write_bytes(data)
         return
     temporary = Path(name)
@@ -259,7 +264,7 @@ def _write_file(path: str | os.PathLike[str], text: str) -> None:
             stream.flush()
             os.fsync(stream.fileno())
         temporary.chmod(stat.S_IMODE(target.stat().st_mode))
-        temporary.replace(target)
+        temporary.replace(place)
     finally:
         # Gone once it has taken the old file's place: still there only after a failure.
         temporary.unlink(missing_ok=True)
@@ -303,7 +308,7 @@ class YAMLConfig(CommentedMap):
         patched = _patch(self._text, before, dumped)
         return patched if patched is not None and _reads_as(patched, self) else dumped
 
-    def save(self, path: str | os.PathLike[str]) -> None:
+    def save(self, path: str | os.PathLike[str], *, follow_symlinks: bool = True) -> None:
         """Write the configuration to the file at *path*, as ``str`` gives it.
 
         The path is always given: a configuration does not remember the file it was read
@@ -313,20 +318,26 @@ class YAMLConfig(CommentedMap):
         whole or not at all: the text is written to a new file beside it, given its mode
         and flushed to the disk, which then takes its place, so that a failed write, as on
         a full disk, leaves the file as it was. A symbolic link is followed, and the file it
-        points to replaced. A file the caller may not write is refused, as writing it would
-        be. Other hard links to the file go on holding the old text, and the new file
-        belongs to whoever saves it. A path that is no regular file, such as
-        ``/dev/stdout``, and a file in a directory where no new file can be made, are
-        written over in place instead.
+        points to replaced, unless *follow_symlinks* is false: the link itself is then
+        replaced by the new file, and the file it pointed to left as it was. A file the
+        caller may not write is refused, as writing it would be. Other hard links to the
+        file go on holding the old text, and the new file belongs to whoever saves it. A
+        path that is no regular file, such as ``/dev/stdout``, and a file in a directory
+        where no new file can be made, are written over in place instead; a link that is
+        not followed, in such a directory, is refused.
 
         Args:
             path (str | os.PathLike[str]): The file to write, replaced if it exists.
+            follow_symlinks (bool): Whether a symbolic link at *path* is followed, and the
+                file it points to replaced, or replaced itself. A configuration kept in a
+                repository may need the second: the edit then stays in the repository,
+                rather than reaching a file outside it that others share.
 
         Raises:
             OSError: If the file cannot be written.
         """
         # Written out first, so that a configuration that cannot be leaves the file alone.
-        _write_file(path, str(self))
+        _write_file(path, str(self), follow_symlinks)
 
     def copy_attributes(self, t: Any, memo: Any = None) -> Any:
         """Override method so that a copy is written back out like the original."""

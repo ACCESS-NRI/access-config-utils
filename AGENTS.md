@@ -399,7 +399,10 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   the caller may not write raises `PermissionError`, since a rename needs leave of the directory
   only; otherwise the text goes to a `mkstemp` file beside the target, given its mode and
   `fsync`ed, which `replace`s it, the path resolved first so a link stays a link, and only a
-  directory that takes no new file (`PermissionError`) gets an in-place write.
+  directory that takes no new file (`PermissionError`) gets an in-place write. With
+  `follow_symlinks=False` what is replaced is the link itself (the path with only its directory
+  resolved), and that directory taking no new file is a `PermissionError` rather than a write
+  through the link.
   Both are written three times (`ConfigParser`/`Config`, and the YAML and JSON pairs, with
   `SavesAtomically` in `conftest.py` testing each `save`) because those two modules import
   nothing from the package. `run_in_ascii_locale` in `conftest.py` runs a check

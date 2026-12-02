@@ -142,12 +142,15 @@ endings is written back with them.
 original, with the permissions of the original, makes sure it is on the disk, and then moves the new
 file over it, so that a write that fails, on a full disk for instance, leaves the original as it was.
 A file that already holds the text is not written at all, and keeps its modification time. A
-symbolic link is followed, and the file it points to is replaced. A file that you may not write is
-refused with `PermissionError`, as writing over it would be. Because the file is replaced rather
-than written over, other hard links to it go on holding the old text, and the new file belongs to
-whoever saves it. A path that is not a regular file, such as `/dev/stdout`, and a file in a
-directory where you cannot create a file, are written over in place instead. Here we change the time
-step and write the file back:
+symbolic link is followed, and the file it points to is replaced. With `follow_symlinks=False`, the
+link itself is replaced by the new file instead, and the file it pointed to is left as it was: use it
+for a configuration kept in a repository, so that the edit stays in the repository rather than
+reaching a file outside it that others share. A file that you may not write is refused with
+`PermissionError`, as writing over it would be. Because the file is replaced rather than written
+over, other hard links to it go on holding the old text, and the new file belongs to whoever saves
+it. A path that is not a regular file, such as `/dev/stdout`, and a file in a directory where you
+cannot create a file, are written over in place instead, except that a link that is not followed is
+refused there. Here we change the time step and write the file back:
 
 ```python
 path = Path("MOM_input")
