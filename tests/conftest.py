@@ -540,6 +540,23 @@ class SavesAtomically:
         assert target.stat().st_ino != inode
         assert list(tmp_path.iterdir()) == [target]
 
+    def test_an_atomic_save_in_a_directory_taking_no_new_file_is_refused(
+        self, written: tuple[Any, str], tmp_path: Path
+    ) -> None:
+        """Test that the file is left as it was, rather than written over in place."""
+        config, _ = written
+        target = tmp_path / "old"
+        target.write_text("old\n")
+        inode = target.stat().st_ino
+
+        with (
+            patch("tempfile.mkstemp", side_effect=PermissionError(errno.EACCES, "Permission denied")),
+            pytest.raises(PermissionError),
+        ):
+            config.save(target, atomic=True)
+
+        assert (target.read_text(), target.stat().st_ino) == ("old\n", inode)
+
     def test_a_link_not_followed_in_a_directory_taking_no_new_file_is_refused(
         self, written: tuple[Any, str], tmp_path: Path
     ) -> None:

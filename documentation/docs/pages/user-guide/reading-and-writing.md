@@ -150,7 +150,9 @@ reaching a file outside it that others share. A file that you may not write is r
 over, other hard links to it go on holding the old text, and the new file belongs to whoever saves
 it. A path that is not a regular file, such as `/dev/stdout`, and a file in a directory where you
 cannot create a file, are written over in place instead, except that a link that is not followed is
-refused there. Here we change the time step and write the file back:
+refused there. With `atomic=True`, such a file is refused with `PermissionError` too, so that it is
+never written over in place, where a write that fails would leave it cut short. Here we change the
+time step and write the file back:
 
 ```python
 path = Path("MOM_input")

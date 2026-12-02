@@ -272,7 +272,7 @@ def _held(values: Iterable[Any]) -> list[Any]:
     return [ConfigRecord(value) if isinstance(value, dict) else value for value in values]
 
 
-def _write_file(path: str | os.PathLike[str], text: str, follow_symlinks: bool) -> None:
+def _write_file(path: str | os.PathLike[str], text: str, follow_symlinks: bool, atomic: bool) -> None:
     """Write *text* as UTF-8 to the file at *path*, as ``save`` says."""
     data = text.encode("utf-8")
     target = Path(path).resolve()
@@ -290,8 +290,8 @@ def _write_file(path: str | os.PathLike[str], text: str, follow_symlinks: bool) 
     try:
         handle, name = tempfile.mkstemp(dir=place.parent, prefix=f".{place.name}.")
     except PermissionError:
-        if place != target:
-            # Writing over the file in place would write through the link.
+        if atomic or place != target:
+            # Writing over the file in place is not atomic, and would write through a link.
             raise
         target.write_bytes(data)
         return
@@ -758,7 +758,7 @@ class Config(dict):
         """Override method to write the configuration back out as text."""
         return self._store.render()
 
-    def save(self, path: str | os.PathLike[str], *, follow_symlinks: bool = True) -> None:
+    def save(self, path: str | os.PathLike[str], *, follow_symlinks: bool = True, atomic: bool = False) -> None:
         """Write the configuration to the file at *path*, as ``str`` gives it.
 
         The path is always given: a configuration does not remember the file it was read
@@ -774,7 +774,7 @@ class Config(dict):
         file go on holding the old text, and the new file belongs to whoever saves it. A
         path that is no regular file, such as ``/dev/stdout``, and a file in a directory
         where no new file can be made, are written over in place instead; a link that is
-        not followed, in such a directory, is refused.
+        not followed, or a file when *atomic* is true, is refused in such a directory.
 
         Args:
             path (str | os.PathLike[str]): The file to write, replaced if it exists.
@@ -782,12 +782,15 @@ class Config(dict):
                 file it points to replaced, or replaced itself. A configuration kept in a
                 repository may need the second: the edit then stays in the repository,
                 rather than reaching a file outside it that others share.
+            atomic (bool): Whether a file that cannot be replaced whole, because no new file
+                can be made in its directory, is refused rather than written over in place,
+                which a failed write can leave cut short.
 
         Raises:
             OSError: If the file cannot be written.
         """
         # Written out first, so that a configuration that cannot be leaves the file alone.
-        _write_file(path, str(self), follow_symlinks)
+        _write_file(path, str(self), follow_symlinks, atomic)
 
     def __reduce_ex__(self, protocol: SupportsIndex) -> tuple[Any, ...]:
         """Copy and pickle as a plain dict: the parse tree is not data."""
