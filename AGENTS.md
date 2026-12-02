@@ -393,10 +393,13 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   `separator: ","` in `fortran_nml.py`.
 - `load` and `save` are `parse` and `str` on a file read and written as UTF-8, with no newline
   translation, so neither the locale's encoding nor its line endings come into it. `load` adds a
-  note naming the file to whatever `parse` raises. `save` goes through `_write_file`: nothing is
-  written where the file already holds the text; otherwise the text goes to a `mkstemp` file
-  beside the target, given its mode, which `replace`s it, the path resolved first so a link stays
-  a link, and only a directory that takes no new file (`PermissionError`) gets an in-place write.
+  note naming the file to whatever `parse` raises. `save` goes through `_write_file`: a path that
+  is no regular file once resolved (a new one, `/dev/stdout`, a FIFO) is written in place, never
+  read; nothing is written where a readable file already holds the text; a file `os.access` says
+  the caller may not write raises `PermissionError`, since a rename needs leave of the directory
+  only; otherwise the text goes to a `mkstemp` file beside the target, given its mode and
+  `fsync`ed, which `replace`s it, the path resolved first so a link stays a link, and only a
+  directory that takes no new file (`PermissionError`) gets an in-place write.
   Both are written three times (`ConfigParser`/`Config`, and the YAML and JSON pairs, with
   `SavesAtomically` in `conftest.py` testing each `save`) because those two modules import
   nothing from the package. `run_in_ascii_locale` in `conftest.py` runs a check
@@ -446,13 +449,16 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   (a scalar ↔ a list whose values keep the one type of the old ones) or `"any"`; it travels on
   `ParseContext.type_changes`, so the cached grammar is shared still. `ConfigStore.replace` tries
   the in-place write, and only on a `TypeError` that is not an `UnsupportedEntryError` asks
-  `_takes`, which never takes a block, a `key_null` or records. `retype_entry` keeps the line up
-  to the first value and from the last, refuses what `_resizable_entry` refuses (assigned twice,
-  qualifiers, unset positions, a repeat count: text the new values would drop), and takes the
+  `_takes`, which never takes a block, a `key_null` or records, and under `"shape"` leaves a
+  skipped position's `None` out of the old types. `retype_entry` keeps the line up to the first
+  value and from the last, refuses a list shorter than two, what `_resizable_entry` refuses
+  (assigned twice, qualifiers, unset positions, a repeat count) and values written over several
+  lines (text the new values would drop: line breaks and their comments), and takes the
   values' text from a new entry of the format, except that a value the old first value's rule
   can write is written by it: in the old notation if it has the old type (`'x'` keeps its
   quotes), as a new value of that rule if not (a field table's bare `restart_file = 5`).
-  `Config.__setitem__` wraps a scalar that became a list afresh.
+  `Config.__setitem__` wraps a scalar that became a list afresh, and detaches the `ConfigList` of
+  a list that became a scalar (`_detach`), so a caller holding it cannot write a list back.
 - **Indexed Fortran assignments are gathered into one list.** `v(1) = 1` and `v(2) = 2` are the
   two-element `V`; `EntryRef.values` holds what such an array reads as, and each element is
   edited through the node that wrote it. A position no entry writes, or a skipped one

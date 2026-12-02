@@ -204,6 +204,9 @@ class TestFloatNotation:
             pytest.param(1e-6, "0.0", "1e-6", id="exponent-python-adds-unpadded"),
             pytest.param(1e16, "0.0", "1e16", id="positive-exponent-python-adds"),
             pytest.param(1e-6, "1+5", "1e-6", id="bare-exponent-is-no-exponent"),
+            pytest.param(1.5, "nan", "1.5", id="over-nan"),
+            pytest.param(2e-6, "Infinity", "2e-6", id="over-infinity"),
+            pytest.param(1800.0, "-inf", "1800.0", id="over-negative-infinity"),
         ],
     )
     def test_writes_in_the_notation_of_the_token(self, value, token, expected) -> None:

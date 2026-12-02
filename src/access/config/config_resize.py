@@ -290,15 +290,24 @@ def retype_entry(ref: EntryRef, ctx: ParseContext, key: str, value: Any, style: 
     around it are written, which a new entry would copy.
 
     Raises:
-        ValueError: If the entry's values are not written one per node in a single entry.
+        ValueError: If a list of fewer than two values is asked for, or the entry's values
+            are not written one per node in a single entry, on a single line.
         UnsupportedEntryError: If the format has no way to write the value there.
     """
+    if isinstance(value, list) and len(value) < 2:
+        raise ValueError(f"A list needs at least two elements: '{key}'")
     entry = _resizable_entry(ref, key, "the type")
     container, line, path = locate_entry(entry, ctx.lark.options.start)
     raw_key = str(key_token(entry))
     marked = _marked_text(ctx, container, line, path, blank=False)
     head = marked.partition(VALUE_MARKER.format(0))[0]
     tail = marked.rpartition(VALUE_MARKER.format(len(ref.value_nodes) - 1))[2]
+    if "\n" in marked[len(head) : len(marked) - len(tail)]:
+        # The line breaks between the values, and the comments they end, are not values.
+        raise ValueError(
+            f"Cannot change the type of '{key}': its values are written over several lines; "
+            "delete it and assign it again"
+        )
 
     # A new entry for the key shows how the format writes the values, and what it puts
     # between them. Only that is taken from it: the rest of the line stays the entry's.

@@ -534,6 +534,24 @@ class TestRetype:
             retype_entry(store.refs["a"], retype_ctx, "a", "x", EntryStyle())
         assert store.render() == "a = 1, 2"
 
+    def test_a_list_written_over_several_lines(self, ctx) -> None:
+        """Test that the line breaks between the values, and comments, are not dropped."""
+        text = "a = 1,  # one\n  2  # two\n"
+        store = store_of(ctx, text)
+
+        with pytest.raises(ValueError, match="Cannot change the type of 'a': .*several lines"):
+            retype_entry(store.refs["a"], ctx, "a", ["x", "y"], EntryStyle())
+        assert store.render() == text.rstrip("\n")
+
+    @pytest.mark.parametrize("value", [[], ["x"]], ids=["empty", "one"])
+    def test_a_list_of_fewer_than_two_values(self, retype_ctx, value) -> None:
+        """Test that a single value is a scalar, as it is for a list that changes length."""
+        store = store_of(retype_ctx, "a = 1\n")
+
+        with pytest.raises(ValueError, match="at least two elements"):
+            retype_entry(store.refs["a"], retype_ctx, "a", value, EntryStyle())
+        assert store.render() == "a = 1"
+
     def test_a_value_the_format_cannot_write(self, retype_ctx) -> None:
         store = store_of(retype_ctx, "a = 1\n")
 

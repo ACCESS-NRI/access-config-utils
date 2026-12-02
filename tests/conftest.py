@@ -24,6 +24,7 @@ import os
 import stat
 import subprocess
 import sys
+import threading
 from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -511,6 +512,83 @@ class SavesAtomically:
 
         assert target.read_text() == "old\n"
         assert list(tmp_path.iterdir()) == [target]
+
+    def test_the_new_file_is_on_the_disk_before_it_takes_the_old_ones_place(
+        self, written: tuple[Any, str], tmp_path: Path
+    ) -> None:
+        """Test that the data is synced, so a crash after the rename cannot cut it short."""
+        config, _ = written
+        target = tmp_path / "old"
+        target.write_text("old\n")
+
+        with patch("os.fsync", wraps=os.fsync) as fsync:
+            config.save(target)
+
+        fsync.assert_called_once()
+
+    def test_a_file_the_caller_may_not_write_is_refused(self, written: tuple[Any, str], tmp_path: Path) -> None:
+        """Test a read-only file, which replacing it through its directory gets round."""
+        config, _ = written
+        target = tmp_path / "old"
+        target.write_text("old\n")
+
+        with (
+            patch("os.access", side_effect=lambda _, mode: mode != os.W_OK),
+            pytest.raises(PermissionError),
+        ):
+            config.save(target)
+
+        assert target.read_text() == "old\n"
+        assert list(tmp_path.iterdir()) == [target]
+
+    def test_a_file_the_caller_may_not_read_is_replaced(self, written: tuple[Any, str], tmp_path: Path) -> None:
+        """Test a write-only file: it is not read to see whether it holds the text."""
+        config, text = written
+        target = tmp_path / "same"
+        target.write_bytes(text.encode())
+        inode = target.stat().st_ino
+
+        with patch("os.access", side_effect=lambda _, mode: mode != os.R_OK):
+            config.save(target)
+
+        assert target.read_bytes() == text.encode()
+        assert target.stat().st_ino != inode
+
+    def test_a_path_that_is_no_regular_file_is_written_into(self, written: tuple[Any, str]) -> None:
+        """Test the write end of a pipe, which ``/dev/stdout`` is when output is piped.
+
+        Resolved, its link names ``pipe:[...]``, which is not a path that exists.
+        """
+        config, text = written
+        read_end, write_end = os.pipe()
+        try:
+            config.save(f"/proc/self/fd/{write_end}")
+            os.close(write_end)
+            assert os.read(read_end, 1 << 16) == text.encode()
+        finally:
+            os.close(read_end)
+
+    def test_a_fifo_is_written_into_rather_than_read_or_replaced(
+        self, written: tuple[Any, str], tmp_path: Path
+    ) -> None:
+        """Test a path that exists but is no regular file, as a terminal or a FIFO is.
+
+        Reading it to compare would wait for a writer; replacing it would remove it.
+        """
+        config, text = written
+        fifo = tmp_path / "fifo"
+        os.mkfifo(fifo)
+        received: list[bytes] = []
+        reader = threading.Thread(target=lambda: received.append(fifo.read_bytes()), daemon=True)
+        saver = threading.Thread(target=config.save, args=(fifo,), daemon=True)
+
+        reader.start()
+        saver.start()
+        saver.join(timeout=10)
+        reader.join(timeout=10)
+
+        assert received == [text.encode()]
+        assert stat.S_ISFIFO(fifo.stat().st_mode)
 
     def test_a_file_in_a_directory_taking_no_new_file_is_written_over(
         self, written: tuple[Any, str], tmp_path: Path

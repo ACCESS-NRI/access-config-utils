@@ -29,6 +29,7 @@ after the last element of an object or an array, which some readers tolerate.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -321,19 +322,18 @@ def _check_types(value: Any, where: str = "") -> None:
 
 
 def _write_file(path: str | os.PathLike[str], text: str) -> None:
-    """Write *text* as UTF-8 to the file at *path*, replacing it whole or not at all.
-
-    The text goes to a new file beside the old one, given its mode, which then takes its
-    place: a failed write leaves the old file as it was. A file already holding the text is
-    left alone, and one in a directory that takes no new file is written over in place.
-    """
+    """Write *text* as UTF-8 to the file at *path*, as ``save`` says."""
     data = text.encode("utf-8")
     target = Path(path).resolve()
-    if not target.exists():
-        target.write_bytes(data)
+    if not target.is_file():
+        # Nothing to replace: a new file, or no regular file at all, as /dev/stdout is.
+        Path(path).write_bytes(data)
         return
-    if target.read_bytes() == data:
+    if os.access(target, os.R_OK) and target.read_bytes() == data:
         return
+    if not os.access(target, os.W_OK):
+        # Replacing a file takes leave of its directory only; writing it, of the file.
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(path))
     try:
         handle, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
     except PermissionError:
@@ -343,6 +343,8 @@ def _write_file(path: str | os.PathLike[str], text: str) -> None:
     try:
         with os.fdopen(handle, "wb") as stream:
             stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
         temporary.chmod(stat.S_IMODE(target.stat().st_mode))
         temporary.replace(target)
     finally:
@@ -393,11 +395,13 @@ class JSONConfig(dict):
         from. The text is written as UTF-8, with the line endings the configuration holds.
 
         A file that already holds the text is not written at all. Any other is replaced
-        whole or not at all: the text is written to a new file beside it, given its mode,
-        which then takes its place, so that a failed write, as on a full disk, leaves the
-        file as it was. A symbolic link is followed, and the file it points to replaced.
-        Other hard links to the file go on holding the old text, and the new file belongs
-        to whoever saves it. In a directory where no new file can be made, the file is
+        whole or not at all: the text is written to a new file beside it, given its mode
+        and flushed to the disk, which then takes its place, so that a failed write, as on
+        a full disk, leaves the file as it was. A symbolic link is followed, and the file it
+        points to replaced. A file the caller may not write is refused, as writing it would
+        be. Other hard links to the file go on holding the old text, and the new file
+        belongs to whoever saves it. A path that is no regular file, such as
+        ``/dev/stdout``, and a file in a directory where no new file can be made, are
         written over in place instead.
 
         Args:

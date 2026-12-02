@@ -102,29 +102,27 @@ def _exponent_letter(token_text: str) -> str:
 
 
 # A real as a format writes one: its mantissa, then its exponent letter, sign and digits. A
-# bare exponent (``1+5``) has no letter, and reads here as no exponent at all.
+# bare exponent (``1+5``) has no letter, and reads here as no exponent at all; a word such
+# as ``nan`` or ``Infinity`` holds no real, and has no notation to keep.
+#
+# A real written over another takes only its digits from the value, the fewest that read
+# back as it (``repr``'s), and the rest of its notation from the token. One with an exponent
+# keeps the letter and its case, a "+" before the exponent, the exponent's width and a bare
+# point: over ``1.e-6``, 2e-6 is ``2.e-6``, over ``1.0D-06`` ``2.0D-06``, and over ``1.0d0``
+# 2.5 is ``2.5d0``. One with none has the value as Python writes it, a bare point kept
+# (``900.`` over ``1800.``) and an exponent Python adds written unpadded (``1e-6``).
 _REAL = re.compile(r"(\d+\.?\d*|\.\d+)(?:([dDeE])([+-]?)(\d+))?")
 
 
 def _float_to_str(value: float, token_text: str) -> str:
-    """Write a float in the notation of the first real in *token_text*.
+    """Write a float in the notation of the first real in *token_text*, as said above.
 
-    The digits are the fewest that read back as the value, as Python's ``repr`` has them;
-    only their notation is the token's. A token with an exponent keeps its letter and that
-    letter's case, a ``+`` before the exponent, the number of the exponent's digits, and a
-    mantissa ending in a bare point: over ``1.e-6``, 2e-6 is ``2.e-6``, over ``1.0D-06``
-    ``2.0D-06``, and over ``1.0d0`` 2.5 is ``2.5d0``. A token with none has the value as
-    Python writes it, a bare point kept (``900.`` over ``1800.``) and an exponent Python
-    adds written unpadded (``1e-6``, not ``1e-06``).
-
-    Raise ``UnsupportedEntryError`` for an infinity or a NaN, which Python writes as bare
-    words no supported format reads back.
+    Raise ``UnsupportedEntryError`` for an infinity or a NaN, which no format reads back.
     """
     if not math.isfinite(value):
         raise UnsupportedEntryError(f"{value!r} cannot be represented in a configuration file")
     style = _REAL.search(token_text)
-    assert style is not None
-    mantissa, letter, plus, width = style.groups()
+    mantissa, letter, plus, width = style.groups() if style else ("", None, "", "")
     if letter is None:
         text = repr(value)
         if "e" in text:

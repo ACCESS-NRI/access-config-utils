@@ -885,6 +885,22 @@ class TestEditingAValue:
         assert str(config) == f"&L\n  {text}\n/\n"
         assert config["L"]["X"] == before
 
+    def test_file_order_has_each_occurrence_of_a_group_written_twice(self, parser) -> None:
+        """Test a group held as a ``ConfigBlockList``, each occurrence in its place."""
+        config = parser.parse("&a\n  x = 1\n/\n&b\n  y = 2\n/\n&a\n  x = 3\n/\n")
+
+        assert config.file_order() == [("A", 0), ("B", None), ("A", 1)]
+        assert config["A"][0]["X"] == 1
+
+    def test_a_finite_value_over_a_nan_or_an_infinity(self, parser) -> None:
+        """Test a real written over ``nan``, which holds no notation to keep."""
+        config = parser.parse("&L\n  x = nan\n  y = 1.0, Infinity, 2.0\n/\n")
+
+        config["L"]["X"] = 1.5
+        config["L"]["Y"][1] = 3.0
+
+        assert str(config) == "&L\n  x = 1.5\n  y = 1.0, 3.0, 2.0\n/\n"
+
     def test_one_list_element_leaves_the_others_as_written(self, parser) -> None:
         """Test that writing one element does not rewrite the notation of the rest."""
         config = parser.parse("&L\n  x = 1.0d0, 2.0D0, 1.5e3, 1e-5\n/\n")

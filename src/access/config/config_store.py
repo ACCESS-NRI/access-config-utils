@@ -168,7 +168,8 @@ class ConfigStore:
         if ref.category not in (KEY_VALUE, KEY_LIST) or ref.collected:
             return False
         if self.ctx.type_changes == "shape":
-            return len(_types(value)) == 1 and _types(value) == _types(entry_value(ref))
+            # A position the file skips has no type, so the old values' types leave it out.
+            return len(_types(value)) == 1 and _types(value) == _types(entry_value(ref)) - {type(None)}
         return self.ctx.type_changes == "any"
 
     def _style_at(self, ref: EntryRef) -> EntryStyle:
@@ -411,15 +412,16 @@ class ConfigStore:
     def file_order(self) -> list[tuple[str, int | None]]:
         """Return a ``(key, index)`` per entry, in the order the file writes the entries.
 
-        A key whose records the file writes one entry each has a pair per record, with the
-        record's index in the key's list. Any other key has one, with ``None``, at the last
-        entry that writes it. ``refs`` has the keys in the order they are first written,
-        which is another order where the file writes a key's entries apart.
+        A key read as separate items, an entry each -- records, or the occurrences of a
+        block the format keeps apart -- has a pair per item, with its index. Any other key
+        has one, with ``None``, at the last entry that writes it. ``refs`` has the keys in
+        the order they are first written, which is another order where the file writes a
+        key's entries apart.
         """
         position = {id(node): at for at, node in enumerate(self.tree.iter_subtrees_topdown())}
         order: dict[int, tuple[str, int | None]] = {}
         for key, ref in self.refs.items():
-            if ref.collected:
+            if ref.collected or len(ref.block_nodes) > 1:
                 for index, node in enumerate(ref.entry_nodes):
                     order[position[id(node)]] = (key, index)
             else:

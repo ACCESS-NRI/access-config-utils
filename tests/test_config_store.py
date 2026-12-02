@@ -787,6 +787,18 @@ class TestTypeChanges:
         retype.assert_not_called()
 
     @pytest.mark.parametrize("type_changes", ["shape", "any"])
+    def test_a_skipped_position_is_refused_alike_under_both(self, type_changes: str) -> None:
+        """Test that a position the file skips, having no type, does not decide the policy.
+
+        Both policies then refuse the change for the same reason, the positions left unset.
+        """
+        store = taking(type_changes, "b = 3,4\n")
+        store.refs["b"] = replace(store.refs["b"], value_nodes=(store.refs["b"].value_nodes[0], None))
+
+        with pytest.raises(ValueError, match="leaves positions unset"):
+            store.replace("b", 5)
+
+    @pytest.mark.parametrize("type_changes", ["shape", "any"])
     def test_a_list_of_mixed_types_changes_shape_only_under_any(self, type_changes: str) -> None:
         """Test that ``"shape"`` takes no list whose values are not all of one type."""
         store = taking(type_changes, "m = 'x', 2\n")
@@ -818,6 +830,17 @@ class TestFileOrder:
 
         assert list(store.refs) == ["a", "b", "c"]
         assert store.file_order() == [("b", None), ("a", None), ("c", None)]
+
+    @pytest.mark.parametrize(
+        ("repeated_blocks", "order"),
+        [("separate", [("c", 0), ("b", None), ("c", 1)]), ("merge", [("b", None), ("c", None)])],
+    )
+    def test_a_block_written_twice(self, repeated_blocks: str, order: list) -> None:
+        """Test each occurrence a format keeps apart in its place, a merge at the last."""
+        ctx = ParseContext(compile_grammar(GRAMMAR), {}, repeated_blocks=repeated_blocks)
+        store = parsed(ctx, "c<\nx = 1\n>\nb = 2\nc<\nx = 3\n>\n")
+
+        assert store.file_order() == order
 
     def test_each_record_is_where_the_file_writes_it(self, ctx) -> None:
         """Test records of one key with another key between them, as a field table has."""

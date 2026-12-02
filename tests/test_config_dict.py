@@ -129,11 +129,16 @@ class TestUpdatingAnExistingKey:
         assert config["a"]._key == "a"
 
     def test_a_list_the_store_writes_as_a_scalar_is_held_as_the_scalar(self, store) -> None:
+        """Test that a list a caller still holds no longer writes: it would write a list."""
         config = Config(store)
+        held = config["b"]
 
         config["b"] = 5
 
         assert config["b"] == 5
+        with pytest.raises(TypeError, match="no longer holds a list"):
+            held.append(3)
+        assert held == [1, 2]
         assert store.asked("replace") == [("b", 5)]
 
     def test_a_valueless_entry_gains_a_value(self, store) -> None:

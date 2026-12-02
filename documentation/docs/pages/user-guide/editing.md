@@ -108,11 +108,15 @@ This prints:
 
 Under `"shape"`, `setup["npt"] = "x"` still raises `TypeError`, because a string is not an integer.
 Whatever the policy, an entry that says more than its values cannot change its type, because new
-text would drop what it says: an entry assigned more than once, or one written with array
-qualifiers, skipped positions or a repeat count, raises `ValueError`. A block and a list of field
-table records never change their type, and raise `TypeError`. To give any of those a value of
-another type, delete the key and assign it again. It is then written as a new entry, at the end of
-its block.
+text would drop what it says: an entry assigned more than once, one written with array qualifiers,
+skipped positions or a repeat count, and a list written over several lines, with the comments that
+end them, raise `ValueError`. So does a list of fewer than two values, which is a scalar. A block and
+a list of field table records never change their type, and raise `TypeError`. To give any of those a
+value of another type, delete the key and assign it again. It is then written as a new entry, at the
+end of its block.
+
+A list that you hold stops standing for its key once the key holds a scalar: writing through it then
+raises `TypeError`, as it would otherwise make the key a list again.
 
 A value of a subclass of `bool`, `int`, `float` or `str` counts as that type, and is written and held
 as it. The values ruamel.yaml reads are such subclasses: a float from a YAML file read by
@@ -391,7 +395,8 @@ The first of the two elements could have been changed, but the second could not,
 | Edit | Raises |
 |---|---|
 | Giving a value another type, a list in place of a scalar, or a scalar in place of a list; adding an element of another type to a list whose elements all have one type; unless the parser takes it (`type_changes`) | `TypeError` |
-| Changing the type of a value assigned more than once, or written with qualifiers, skipped positions or a repeat count | `ValueError` |
+| Changing the type of a value assigned more than once, or written with qualifiers, skipped positions, a repeat count or over several lines; giving a scalar a list of fewer than two values | `ValueError` |
+| Writing through a list held from before its key became a scalar | `TypeError` |
 | Assigning `None` to a key that has a value, or a list to a key that has none | `TypeError` |
 | Giving a value to a key without a value that the file assigns more than once | `ValueError` |
 | Giving a value to a key without a value whose line it cannot be written into | `UnsupportedEntryError` |

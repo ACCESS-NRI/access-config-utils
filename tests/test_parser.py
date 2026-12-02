@@ -104,6 +104,20 @@ def test_a_parser_made_to_take_any_type(parser) -> None:
     assert str(taking) == 'a="x","y"'
 
 
+def test_a_subclass_that_does_not_call_the_constructor_refuses_type_changes() -> None:
+    """Test a parser of a caller's own, made before ``ConfigParser`` had a constructor."""
+
+    class Own(Parser):
+        def __init__(self, verbose: bool = False) -> None:
+            self.verbose = verbose
+
+    config = Own().parse("a=1")
+
+    assert config._store.ctx.type_changes == "refuse"
+    with pytest.raises(TypeError):
+        config["a"] = [1, 2]
+
+
 def test_a_type_changes_policy_that_does_not_exist() -> None:
     with pytest.raises(ValueError, match="type_changes must be 'refuse', 'shape' or 'any', not 'sometimes'"):
         Parser(type_changes="sometimes")

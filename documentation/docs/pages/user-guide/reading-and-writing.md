@@ -139,12 +139,14 @@ whatever the locale, and leave the line endings of the file as they are, so a fi
 endings is written back with them.
 
 `save` replaces the file whole or not at all. It writes the text to a new file next to the
-original, with the permissions of the original, and then moves the new file over it, so that a write
-that fails, on a full disk for instance, leaves the original as it was. A file that already holds the
-text is not written at all, and keeps its modification time. A symbolic link is followed, and the
-file it points to is replaced. Because the file is replaced rather than written over, other hard
-links to it go on holding the old text, and the new file belongs to whoever saves it. In a directory
-where you cannot create a file, `save` writes over the file in place instead. Here we change the time
+original, with the permissions of the original, makes sure it is on the disk, and then moves the new
+file over it, so that a write that fails, on a full disk for instance, leaves the original as it was.
+A file that already holds the text is not written at all, and keeps its modification time. A
+symbolic link is followed, and the file it points to is replaced. A file that you may not write is
+refused with `PermissionError`, as writing over it would be. Because the file is replaced rather
+than written over, other hard links to it go on holding the old text, and the new file belongs to
+whoever saves it. A path that is not a regular file, such as `/dev/stdout`, and a file in a
+directory where you cannot create a file, are written over in place instead. Here we change the time
 step and write the file back:
 
 ```python

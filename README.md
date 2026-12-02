@@ -155,8 +155,8 @@ parameterD = 1,
 ```
 
 A few caveats on the dict and list behaviour:
-- A list keeps at least two elements, since a single value is a scalar, and a scalar does not
-  become a list or the other way round.
+- A list keeps at least two elements, since a single value is a scalar. A scalar does not
+  become a list, or the other way round, unless the parser takes a change of type (below).
 - A list whose elements are all of one type keeps them so: a new element of another type raises
   `TypeError`.
 - A value of another type raises `TypeError`, unless the parser was made to take it:

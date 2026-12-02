@@ -36,6 +36,7 @@ normalisation and the tree update.
 
 from __future__ import annotations
 
+import errno
 import os
 import stat
 import tempfile
@@ -89,7 +90,7 @@ class ConfigList(list):
     """
 
     _store: ConfigStore  # The store holding the list's entry.
-    _key: str  # The key the list is stored under in that store.
+    _key: str | None  # The key the list is stored under in that store; None once it is not.
 
     def __init__(self, data: list[Any], store: ConfigStore, key: str) -> None:
         super().__init__()
@@ -103,9 +104,15 @@ class ConfigList(list):
         *origins* is, for a list of a different length, the position of the old element each
         new one stands in for (``None`` for a new one); ``None`` for the same length.
         """
+        if self._key is None:
+            raise TypeError("The key this list was read from no longer holds a list")
         plain = _widened([_plain(value) for value in values], list(self))
         self._store.replace(self._key, plain, origins)
         self._hold(plain)
+
+    def _detach(self) -> None:
+        """Stand for no entry, as the key no longer holds a list: a write then raises."""
+        self._key = None
 
     def _hold(self, values: list[Any]) -> None:
         """Hold *values*, which the file already does, in place of what the list held."""
@@ -223,13 +230,12 @@ class ConfigRecord(dict):
 
 
 def _plain(value: Any) -> Any:
-    """Return *value* as plain data, a list or a dict item by item.
+    """Return *value* as plain data: a record a ``dict``, a builtin's subclass the builtin.
 
-    A record is a ``dict``, and a value of a subclass of ``bool``, ``int``, ``float`` or
-    ``str`` is that builtin: ruamel.yaml reads every float as a ``ScalarFloat``, a quoted
-    string as a ``str`` subclass, and an anchored boolean as a ``ScalarBoolean``, an ``int``
-    that stands for a ``bool``.
+    A list or a dict is made plain item by item.
     """
+    # ruamel.yaml reads every float as a ScalarFloat, a quoted string as a str subclass, and
+    # an anchored boolean as a ScalarBoolean, an int that stands for a bool.
     if isinstance(value, ScalarBoolean):
         return bool(value)
     if isinstance(value, dict):
@@ -248,9 +254,8 @@ def _plain(value: Any) -> Any:
 def _widened(value: Any, current: Any) -> Any:
     """Return *value* with each ``int`` in it a ``float``, if *current* holds only floats.
 
-    A whole number given for a real is that real, as YAML gives ``1800`` for the
-    ``dt = 1800.0`` of a namelist. An ``int`` beyond 2**53, which a float may not hold
-    exactly, is left as it is, to be refused.
+    As YAML gives ``1800`` for ``dt = 1800.0``. An ``int`` beyond 2**53, which a float may
+    not hold exactly, is left as it is, to be refused.
     """
     held = current if isinstance(current, list) else [current]
     if any(type(item) is not float for item in held):
@@ -268,19 +273,18 @@ def _held(values: Iterable[Any]) -> list[Any]:
 
 
 def _write_file(path: str | os.PathLike[str], text: str) -> None:
-    """Write *text* as UTF-8 to the file at *path*, replacing it whole or not at all.
-
-    The text goes to a new file beside the old one, given its mode, which then takes its
-    place: a failed write leaves the old file as it was. A file already holding the text is
-    left alone, and one in a directory that takes no new file is written over in place.
-    """
+    """Write *text* as UTF-8 to the file at *path*, as ``save`` says."""
     data = text.encode("utf-8")
     target = Path(path).resolve()
-    if not target.exists():
-        target.write_bytes(data)
+    if not target.is_file():
+        # Nothing to replace: a new file, or no regular file at all, as /dev/stdout is.
+        Path(path).write_bytes(data)
         return
-    if target.read_bytes() == data:
+    if os.access(target, os.R_OK) and target.read_bytes() == data:
         return
+    if not os.access(target, os.W_OK):
+        # Replacing a file takes leave of its directory only; writing it, of the file.
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(path))
     try:
         handle, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
     except PermissionError:
@@ -290,6 +294,8 @@ def _write_file(path: str | os.PathLike[str], text: str) -> None:
     try:
         with os.fdopen(handle, "wb") as stream:
             stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
         temporary.chmod(stat.S_IMODE(target.stat().st_mode))
         temporary.replace(target)
     finally:
@@ -462,6 +468,10 @@ class Config(dict):
                 # A scalar the file now writes as a list, as the parser may let it.
                 stored = self._wrap(key, self._store.refs[key])
             else:
+                if isinstance(stored, ConfigList):
+                    # A list the file now writes as a scalar: a caller holding it may not
+                    # write through it, or the file would hold a list again.
+                    stored._detach()
                 stored = value
             super().__setitem__(key, stored)
 
@@ -603,13 +613,15 @@ class Config(dict):
         The dict holds a key where the file first writes it, with all its values. A file
         can write a key's entries apart, though: the records of a field table method, an
         entry each, may have other methods between them, and a Fortran namelist may assign
-        a variable twice. This gives one ``(key, index)`` per entry, in the order of the
-        file:
+        a variable twice. This gives the entries in the order of the file, as
+        ``(key, index)`` pairs:
 
-        - a key whose records the file writes one entry each has a pair per record, with
-          the record's index in the list under the key;
-        - any other key has one pair, with ``None``, at the last entry that writes it, which
-          is the one whose value the dict holds.
+        - a key the dict holds as a list of items, an entry each, has a pair per item, with
+          its index in that list: the records of a field table method, or the occurrences
+          of a Fortran group written more than once, a ``ConfigBlockList``;
+        - any other key has one pair, with ``None``, at the last entry that writes it, also
+          where its value comes from several: a variable assigned twice, an array gathered
+          from indexed entries, or a block merged from several.
 
         Returns:
             list[tuple[str, int | None]]: Each entry's key, as the dict holds it, and record
@@ -748,11 +760,13 @@ class Config(dict):
         from. The text is written as UTF-8, with the line endings the configuration holds.
 
         A file that already holds the text is not written at all. Any other is replaced
-        whole or not at all: the text is written to a new file beside it, given its mode,
-        which then takes its place, so that a failed write, as on a full disk, leaves the
-        file as it was. A symbolic link is followed, and the file it points to replaced.
-        Other hard links to the file go on holding the old text, and the new file belongs
-        to whoever saves it. In a directory where no new file can be made, the file is
+        whole or not at all: the text is written to a new file beside it, given its mode
+        and flushed to the disk, which then takes its place, so that a failed write, as on
+        a full disk, leaves the file as it was. A symbolic link is followed, and the file it
+        points to replaced. A file the caller may not write is refused, as writing it would
+        be. Other hard links to the file go on holding the old text, and the new file
+        belongs to whoever saves it. A path that is no regular file, such as
+        ``/dev/stdout``, and a file in a directory where no new file can be made, are
         written over in place instead.
 
         Args:

@@ -61,6 +61,9 @@ class ConfigParser(ABC):
         ValueError: If *type_changes* is none of the three.
     """
 
+    # Set by ``__init__``; a default too, for a subclass whose own does not call it.
+    _type_changes: str = "refuse"
+
     def __init__(self, *, type_changes: str = "refuse") -> None:
         if type_changes not in ("refuse", "shape", "any"):
             raise ValueError(f"type_changes must be 'refuse', 'shape' or 'any', not {type_changes!r}")
