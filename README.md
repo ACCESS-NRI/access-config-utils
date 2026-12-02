@@ -155,10 +155,14 @@ parameterD = 1,
 ```
 
 A few caveats on the dict and list behaviour:
-- A list keeps at least two elements, since a single value is a scalar, and a scalar does not
-  become a list or the other way round.
+- A list keeps at least two elements, since a single value is a scalar. A scalar does not
+  become a list, or the other way round, unless the parser takes a change of type (below).
 - A list whose elements are all of one type keeps them so: a new element of another type raises
   `TypeError`.
+- A value of another type raises `TypeError`, unless the parser was made to take it:
+  `FortranNMLParser(type_changes="shape")` lets a scalar become a list and a list a scalar of the
+  same type, and `type_changes="any"` lets any value take the place of any other. The new value is
+  written where the old one was, the rest of its line kept.
 - A list written with repeat counts (`3*1.0`), array qualifiers (`x(2) = …`) or skipped
   positions, or assigned more than once, can have its elements changed but not its length:
   delete the key and assign it again instead. The elements a repeat count stands for can only
@@ -200,7 +204,7 @@ This prints:
 ```text
 "TRACER", "atmos_mod", "sphum"
     "longname", "specific humidity"
-    "profile_type", "fixed", "surface_value=1e-05" /
+    "profile_type", "fixed", "surface_value=1.e-5" /
 "TRACER", "atmos_mod", "liq_wat"
     "longname", "cloud liquid specific humidity" /
 ```

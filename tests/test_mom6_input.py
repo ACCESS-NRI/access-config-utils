@@ -298,6 +298,16 @@ class TestEditingAValue:
         assert str(config) == "A = 4,5,6\n"
         assert dict(parser.parse(str(config))) == dict(config)
 
+    def test_a_whole_number_given_for_a_real_is_a_real(self, parser) -> None:
+        """Test ``DT = 900.0`` given ``10``, as a YAML file gives a time step."""
+        config = parser.parse("DT = 900.0                      !   [s]\nDTS = 1.0, 2.0\n")
+
+        config["DT"] = 10
+        config["DTS"] = [3, 4, 5]
+
+        assert str(config) == "DT = 10.0                      !   [s]\nDTS = 3.0, 4.0, 5.0\n"
+        assert (config["DT"], config["DTS"]) == (10.0, [3.0, 4.0, 5.0])
+
 
 class TestResizingAList:
     """A list that grows or shrinks."""

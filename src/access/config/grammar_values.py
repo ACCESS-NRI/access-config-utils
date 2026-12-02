@@ -26,6 +26,7 @@ import math
 import re
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -100,19 +101,53 @@ def _exponent_letter(token_text: str) -> str:
     return f"{token_text[:offset]}e{token_text[offset:]}"
 
 
-def _float_to_str(value: float, token_text: str) -> str:
-    """Convert a float to a string using the exponent notation of the original token.
+# A real as a format writes one: its mantissa, then its exponent letter, sign and digits. A
+# bare exponent (``1+5``) has no letter, and reads here as no exponent at all; a word such
+# as ``nan`` or ``Infinity`` holds no real, and has no notation to keep.
+#
+# A real written over another takes only its digits from the value, the fewest that read
+# back as it (``repr``'s), and the rest of its notation from the token. One with an exponent
+# keeps the letter and its case, a "+" before the exponent, the exponent's width and a bare
+# point: over ``1.e-6``, 2e-6 is ``2.e-6``, over ``1.0D-06`` ``2.0D-06``, and over ``1.0d0``
+# 2.5 is ``2.5d0``. One with none has the value as Python writes it, a bare point kept
+# (``900.`` over ``1800.``) and an exponent Python adds written unpadded (``1e-6``).
+_REAL = re.compile(r"(\d+\.?\d*|\.\d+)(?:([dDeE])([+-]?)(\d+))?")
 
-    The exponent letter, as in ``1.0d10``, is kept. Raise ``UnsupportedEntryError`` for an
-    infinity or a NaN, which Python writes as bare words no supported format reads back.
+
+def _float_to_str(value: float, token_text: str) -> str:
+    """Write a float in the notation of the first real in *token_text*, as said above.
+
+    Raise ``UnsupportedEntryError`` for an infinity or a NaN, which no format reads back.
     """
     if not math.isfinite(value):
         raise UnsupportedEntryError(f"{value!r} cannot be represented in a configuration file")
-    for c in token_text:
-        if c in ["D", "d", "E", "e"]:
-            return str(value).replace("e", c)
+    style = _REAL.search(token_text)
+    mantissa, letter, plus, width = style.groups() if style else ("", None, "", "")
+    if letter is None:
+        text = repr(value)
+        if "e" in text:
+            significand, power = text.split("e")
+            return f"{significand}e{int(power)}"
+        return text[:-1] if mantissa.endswith(".") and text.endswith(".0") else text
+
+    negative, digits, exponent = Decimal(repr(value)).as_tuple()
+    assert isinstance(exponent, int)
+    # Trailing zeros are dropped here, as Decimal.normalize would round to the precision of
+    # the global decimal context, which a caller may have lowered.
+    while len(digits) > 1 and digits[-1] == 0:
+        digits, exponent = digits[:-1], exponent + 1
+    power = exponent + len(digits) - 1 if any(digits) else 0
+    first, rest = str(digits[0]), "".join(str(digit) for digit in digits[1:])
+    if rest:
+        significand = f"{first}.{rest}"
+    elif "." not in mantissa:
+        significand = first
+    elif mantissa.endswith("."):
+        significand = f"{first}."
     else:
-        return str(value)
+        significand = f"{first}.0"
+    sign = "-" if power < 0 else "+" if plus == "+" else ""
+    return f"{'-' * negative}{significand}{letter}{sign}{abs(power):0{len(width)}d}"
 
 
 def _is_trimmed(value: Any, banned: str) -> bool:
@@ -121,8 +156,9 @@ def _is_trimmed(value: Any, banned: str) -> bool:
 
 
 def _complex_to_str(value: complex, token_text: str) -> str:
-    """Convert a complex to a string, each part in the notation of the original token."""
-    return "(" + _float_to_str(value.real, token_text) + ", " + _float_to_str(value.imag, token_text) + ")"
+    """Convert a complex to a string, each part in the notation of its part of the token."""
+    real, _, imag = token_text.partition(",")
+    return "(" + _float_to_str(value.real, real) + ", " + _float_to_str(value.imag, imag) + ")"
 
 
 def _is_bool(value: Any) -> bool:

@@ -21,7 +21,8 @@ import pickle
 from pathlib import Path
 
 import pytest
-from conftest import CANONICAL, CHAIN_CANONICAL, PARSERS, TOY_GRAMMAR, run_in_ascii_locale
+from conftest import CANONICAL, CHAIN_CANONICAL, PARSERS, TOY_GRAMMAR, Parser, run_in_ascii_locale
+from lark.exceptions import UnexpectedInput
 
 from access.config.config_dict import Config
 from access.config.grammar_values import UnsupportedEntryError
@@ -67,6 +68,59 @@ def test_parser_declares_defaults() -> None:
     ctx = parser.parse("a=1")._store.ctx
     assert ctx.entry_templates == {}
     assert ctx.key_case == "keep"
+    assert ctx.type_changes == "refuse"
+
+
+def test_a_parser_refuses_a_value_of_another_type_by_default(parser) -> None:
+    """Test that, unless the parser was made to take one, a change of type raises."""
+    config = parser.parse("a=1 b=2,3")
+
+    with pytest.raises(TypeError, match="change the type"):
+        config["a"] = [1, 2]
+
+    assert str(config) == "a=1 b=2,3"
+
+
+@pytest.mark.parametrize("type_changes", ["shape", "any"])
+def test_a_parser_made_to_take_a_list_for_a_scalar(type_changes: str) -> None:
+    """Test that the entry is rewritten where it stands, and read back as the list."""
+    config = Parser(type_changes=type_changes).parse("a=1 b=2,3")
+
+    config["a"] = [1, 2]
+    config["b"] = 4
+
+    assert str(config) == "a=1,2 b=4"
+    assert dict(Parser().parse(str(config))) == dict(config) == {"a": [1, 2], "b": 4}
+
+
+def test_a_parser_made_to_take_any_type(parser) -> None:
+    """Test ``"any"`` against ``"shape"``, which keeps the type of the values."""
+    shaped, taking = Parser(type_changes="shape").parse("a=1"), Parser(type_changes="any").parse("a=1")
+
+    with pytest.raises(TypeError):
+        shaped["a"] = ["x", "y"]
+    taking["a"] = ["x", "y"]
+
+    assert str(taking) == 'a="x","y"'
+
+
+def test_a_subclass_that_does_not_call_the_constructor_refuses_type_changes() -> None:
+    """Test a parser of a caller's own, made before ``ConfigParser`` had a constructor."""
+
+    class Own(Parser):
+        def __init__(self, verbose: bool = False) -> None:
+            self.verbose = verbose
+
+    config = Own().parse("a=1")
+
+    assert config._store.ctx.type_changes == "refuse"
+    with pytest.raises(TypeError):
+        config["a"] = [1, 2]
+
+
+def test_a_type_changes_policy_that_does_not_exist() -> None:
+    with pytest.raises(ValueError, match="type_changes must be 'refuse', 'shape' or 'any', not 'sometimes'"):
+        Parser(type_changes="sometimes")
 
 
 def test_parser_returns_the_class_it_declares() -> None:
@@ -138,6 +192,20 @@ def test_load_a_missing_file(parser, tmp_path: Path) -> None:
         parser.load(tmp_path / "missing.cfg")
 
 
+def test_load_names_the_file_it_cannot_parse(parser, tmp_path: Path) -> None:
+    """Test that the parser's own error is raised, with a note naming the file.
+
+    Lark says where in the text it stopped, but not which file the text came from.
+    """
+    source = tmp_path / "broken.cfg"
+    source.write_text("=1\n")
+
+    with pytest.raises(UnexpectedInput) as raised:
+        parser.load(source)
+
+    assert raised.value.__notes__ == [f"while reading {source}"]
+
+
 def test_config_type_logical(parser):
     """Test transformation and sanity checks of logical values"""
     config = parser.parse("a=.True. b=.FALSE.")
@@ -187,7 +255,7 @@ def test_config_type_float(parser):
     config["a"] = 10.0e20
     config["b"] = 2e-10
     config["c"] = -20.0
-    assert str(config) == "a=1e+21 b=2E-10 c=-20.0"
+    assert str(config) == "a=1.0e21 b=2.0E-10 c=-20.0"
 
     with pytest.raises(TypeError):
         config["a"] = "z"
@@ -201,7 +269,7 @@ def test_config_type_double(parser):
 
     config["a"] = 10.0e20
     config["b"] = -4.0e-20
-    assert str(config) == "a=1d+21 b=-4D-20"
+    assert str(config) == "a=1.0d21 b=-4.0D-20"
 
     with pytest.raises(TypeError):
         config["a"] = "z"
@@ -215,7 +283,7 @@ def test_config_type_complex(parser):
 
     config["a"] = 1.0e20 + 1.0j
     config["b"] = -2.0 + 1.0e-20j
-    assert (str(config)) == "a=(1e+20, 1.0)b=(-2.0, 1E-20)"
+    assert (str(config)) == "a=(1.0e20, 1.0)b=(-2.0, 1.0E-20)"
 
     with pytest.raises(TypeError):
         config["a"] = "z"
@@ -229,7 +297,7 @@ def test_config_type_double_complex(parser):
 
     config["a"] = 1.0e20 + 1.0j
     config["b"] = -2.0 + 1.0e-20j
-    assert (str(config)) == "a=(1d+20, 1.0)b=(-2.0, 1D-20)"
+    assert (str(config)) == "a=(1.0d20, 1.0)b=(-2.0, 1.0D-20)"
 
     with pytest.raises(TypeError):
         config["a"] = "z"

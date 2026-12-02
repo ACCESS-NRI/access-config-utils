@@ -7,7 +7,7 @@ from io import StringIO
 from pathlib import Path
 
 import pytest
-from conftest import run_in_ascii_locale
+from conftest import SavesAtomically, run_in_ascii_locale
 from ruamel.yaml import YAML, CommentedMap
 
 from access.config.yaml_config import DEFAULT_INDENT, YAMLConfig, YAMLParser, guess_indent
@@ -455,6 +455,26 @@ def test_load_a_missing_file(parser, tmp_path: Path) -> None:
     """Test that a file that is not there raises as opening it does."""
     with pytest.raises(FileNotFoundError):
         parser.load(tmp_path / "missing.yaml")
+
+
+def test_load_names_the_file_it_cannot_parse(parser, tmp_path: Path) -> None:
+    """Test that the parser's own error is raised, with a note naming the file."""
+    source = tmp_path / "list.yaml"
+    source.write_text("- 1\n")
+
+    with pytest.raises(TypeError, match="must be a mapping") as raised:
+        parser.load(source)
+
+    assert raised.value.__notes__ == [f"while reading {source}"]
+
+
+class TestSave(SavesAtomically):
+    @pytest.fixture
+    def written(self, parser) -> tuple[YAMLConfig, str]:
+        """Return a configuration changed since it was read, and the text it writes."""
+        config = parser.parse("project: x77\nncpus: 48\n")
+        config["ncpus"] = 96
+        return config, "project: x77\nncpus: 96\n"
 
 
 def test_load_and_save_use_utf_8_whatever_the_locale(tmp_path: Path) -> None:

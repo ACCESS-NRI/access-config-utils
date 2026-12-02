@@ -19,11 +19,17 @@ grammar will do. It is deliberately unlike any real format: it exercises every v
 once, every entry category, and three rules aliased to the wrong category.
 """
 
+import contextlib
+import errno
 import os
+import stat
 import subprocess
 import sys
+import threading
 from collections.abc import Collection, Mapping, Sequence
+from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock, patch
 
 import pytest
 from lark import Token, Tree
@@ -421,6 +427,11 @@ class FakeStore:
             self.refs = self._reread
         return self.refs
 
+    def file_order(self) -> list[tuple[str, int | None]]:
+        """Return a pair per key, in the order the references are held."""
+        self.calls.append(("file_order", None))
+        return [(key, None) for key in self.refs]
+
     def render(self) -> str:
         """Return the canned text."""
         self.calls.append(("render", None))
@@ -429,6 +440,261 @@ class FakeStore:
     def asked(self, name: str) -> list[Any]:
         """Return the arguments of every call to *name*, in order."""
         return [args for called, args in self.calls if called == name]
+
+
+class SavesAtomically:
+    """What ``save`` does with the file it writes, the same for every configuration class.
+
+    ``save`` is written three times, so a test file subclasses this, giving the fixture
+    ``written``: a configuration, and the text it writes.
+    """
+
+    def test_a_new_file(self, written: tuple[Any, str], tmp_path: Path) -> None:
+        """Test that a file that is not there yet is written."""
+        config, text = written
+
+        config.save(tmp_path / "new")
+
+        assert (tmp_path / "new").read_bytes() == text.encode()
+
+    def test_a_file_already_holding_the_text_is_not_written(self, written: tuple[Any, str], tmp_path: Path) -> None:
+        """Test that the file, its time included, is left alone."""
+        config, text = written
+        target = tmp_path / "same"
+        target.write_bytes(text.encode())
+        os.utime(target, ns=(0, 0))
+        inode = target.stat().st_ino
+
+        config.save(target)
+
+        assert (target.stat().st_ino, target.stat().st_mtime_ns) == (inode, 0)
+
+    def test_a_file_is_replaced_and_keeps_its_mode(self, written: tuple[Any, str], tmp_path: Path) -> None:
+        """Test that a new file with the old one's mode takes its place, leaving no copy."""
+        config, text = written
+        target = tmp_path / "old"
+        target.write_text("old\n")
+        target.chmod(0o640)
+        inode = target.stat().st_ino
+
+        config.save(target)
+
+        assert target.read_bytes() == text.encode()
+        assert stat.S_IMODE(target.stat().st_mode) == 0o640
+        assert target.stat().st_ino != inode
+        assert list(tmp_path.iterdir()) == [target]
+
+    def test_a_symbolic_link_stays_one(self, written: tuple[Any, str], tmp_path: Path) -> None:
+        """Test that the file a link points to is replaced, not the link."""
+        config, text = written
+        target, link = tmp_path / "target", tmp_path / "link"
+        target.write_text("old\n")
+        link.symlink_to(target)
+
+        config.save(link)
+
+        assert link.is_symlink()
+        assert target.read_bytes() == text.encode()
+
+    def test_a_symbolic_link_not_followed_is_replaced_by_the_file(
+        self, written: tuple[Any, str], tmp_path: Path
+    ) -> None:
+        """Test that the link becomes a file with the text, and its target is left alone.
+
+        The experiment generator commits what it edits, so the edit has to land in the link.
+        """
+        config, text = written
+        (tmp_path / "shared").mkdir()
+        (tmp_path / "repo").mkdir()
+        target, link = tmp_path / "shared" / "config", tmp_path / "repo" / "config"
+        target.write_text("old\n")
+        target.chmod(0o640)
+        link.symlink_to(target)
+
+        config.save(link, follow_symlinks=False)
+
+        assert not link.is_symlink()
+        assert link.read_bytes() == text.encode()
+        assert stat.S_IMODE(link.stat().st_mode) == 0o640
+        assert target.read_text() == "old\n"
+        assert list((tmp_path / "repo").iterdir()) == [link]
+
+    def test_a_path_that_is_no_link_is_saved_alike_whether_links_are_followed_or_not(
+        self, written: tuple[Any, str], tmp_path: Path
+    ) -> None:
+        """Test a relative path that is no link: replaced, or written over in place."""
+        config, text = written
+        target = tmp_path / "old"
+        target.write_text("old\n")
+        inode = target.stat().st_ino
+
+        with contextlib.chdir(tmp_path):
+            with patch("tempfile.mkstemp", side_effect=PermissionError(errno.EACCES, "Permission denied")):
+                config.save("old", follow_symlinks=False)
+            assert (target.read_bytes(), target.stat().st_ino) == (text.encode(), inode)
+
+            target.write_text("old\n")
+            config.save("old", follow_symlinks=False)
+
+        assert target.read_bytes() == text.encode()
+        assert target.stat().st_ino != inode
+        assert list(tmp_path.iterdir()) == [target]
+
+    def test_an_atomic_save_in_a_directory_taking_no_new_file_is_refused(
+        self, written: tuple[Any, str], tmp_path: Path
+    ) -> None:
+        """Test that the file is left as it was, rather than written over in place."""
+        config, _ = written
+        target = tmp_path / "old"
+        target.write_text("old\n")
+        inode = target.stat().st_ino
+
+        with (
+            patch("tempfile.mkstemp", side_effect=PermissionError(errno.EACCES, "Permission denied")),
+            pytest.raises(PermissionError),
+        ):
+            config.save(target, atomic=True)
+
+        assert (target.read_text(), target.stat().st_ino) == ("old\n", inode)
+
+    def test_a_link_not_followed_in_a_directory_taking_no_new_file_is_refused(
+        self, written: tuple[Any, str], tmp_path: Path
+    ) -> None:
+        """Test that the file it points to is not written over instead, through the link."""
+        config, _ = written
+        target, link = tmp_path / "target", tmp_path / "link"
+        target.write_text("old\n")
+        link.symlink_to(target)
+
+        with (
+            patch("tempfile.mkstemp", side_effect=PermissionError(errno.EACCES, "Permission denied")),
+            pytest.raises(PermissionError),
+        ):
+            config.save(link, follow_symlinks=False)
+
+        assert link.is_symlink()
+        assert target.read_text() == "old\n"
+
+    def test_a_link_not_followed_to_no_regular_file_is_written_into(self, written: tuple[Any, str]) -> None:
+        """Test a link to a pipe's write end, as ``/dev/stdout`` is: it is written into."""
+        config, text = written
+        read_end, write_end = os.pipe()
+        try:
+            config.save(f"/proc/self/fd/{write_end}", follow_symlinks=False)
+            os.close(write_end)
+            assert os.read(read_end, 1 << 16) == text.encode()
+        finally:
+            os.close(read_end)
+
+    def test_a_failed_write_leaves_the_file_as_it_was(self, written: tuple[Any, str], tmp_path: Path) -> None:
+        """Test a disk that fills during the write: the old text stays, and no copy."""
+        config, _ = written
+        target = tmp_path / "old"
+        target.write_text("old\n")
+
+        def full_disk(handle: int, mode: str) -> MagicMock:
+            os.close(handle)
+            stream = MagicMock()
+            stream.__enter__.return_value.write.side_effect = OSError(errno.ENOSPC, "No space left on device")
+            return stream
+
+        with patch("os.fdopen", side_effect=full_disk), pytest.raises(OSError, match="No space left"):
+            config.save(target)
+
+        assert target.read_text() == "old\n"
+        assert list(tmp_path.iterdir()) == [target]
+
+    def test_the_new_file_is_on_the_disk_before_it_takes_the_old_ones_place(
+        self, written: tuple[Any, str], tmp_path: Path
+    ) -> None:
+        """Test that the data is synced, so a crash after the rename cannot cut it short."""
+        config, _ = written
+        target = tmp_path / "old"
+        target.write_text("old\n")
+
+        with patch("os.fsync", wraps=os.fsync) as fsync:
+            config.save(target)
+
+        fsync.assert_called_once()
+
+    def test_a_file_the_caller_may_not_write_is_refused(self, written: tuple[Any, str], tmp_path: Path) -> None:
+        """Test a read-only file, which replacing it through its directory gets round."""
+        config, _ = written
+        target = tmp_path / "old"
+        target.write_text("old\n")
+
+        with (
+            patch("os.access", side_effect=lambda _, mode: mode != os.W_OK),
+            pytest.raises(PermissionError),
+        ):
+            config.save(target)
+
+        assert target.read_text() == "old\n"
+        assert list(tmp_path.iterdir()) == [target]
+
+    def test_a_file_the_caller_may_not_read_is_replaced(self, written: tuple[Any, str], tmp_path: Path) -> None:
+        """Test a write-only file: it is not read to see whether it holds the text."""
+        config, text = written
+        target = tmp_path / "same"
+        target.write_bytes(text.encode())
+        inode = target.stat().st_ino
+
+        with patch("os.access", side_effect=lambda _, mode: mode != os.R_OK):
+            config.save(target)
+
+        assert target.read_bytes() == text.encode()
+        assert target.stat().st_ino != inode
+
+    def test_a_path_that_is_no_regular_file_is_written_into(self, written: tuple[Any, str]) -> None:
+        """Test the write end of a pipe, which ``/dev/stdout`` is when output is piped.
+
+        Resolved, its link names ``pipe:[...]``, which is not a path that exists.
+        """
+        config, text = written
+        read_end, write_end = os.pipe()
+        try:
+            config.save(f"/proc/self/fd/{write_end}")
+            os.close(write_end)
+            assert os.read(read_end, 1 << 16) == text.encode()
+        finally:
+            os.close(read_end)
+
+    def test_a_fifo_is_written_into_rather_than_read_or_replaced(
+        self, written: tuple[Any, str], tmp_path: Path
+    ) -> None:
+        """Test a path that exists but is no regular file, as a terminal or a FIFO is.
+
+        Reading it to compare would wait for a writer; replacing it would remove it.
+        """
+        config, text = written
+        fifo = tmp_path / "fifo"
+        os.mkfifo(fifo)
+        received: list[bytes] = []
+        reader = threading.Thread(target=lambda: received.append(fifo.read_bytes()), daemon=True)
+        saver = threading.Thread(target=config.save, args=(fifo,), daemon=True)
+
+        reader.start()
+        saver.start()
+        saver.join(timeout=10)
+        reader.join(timeout=10)
+
+        assert received == [text.encode()]
+        assert stat.S_ISFIFO(fifo.stat().st_mode)
+
+    def test_a_file_in_a_directory_taking_no_new_file_is_written_over(
+        self, written: tuple[Any, str], tmp_path: Path
+    ) -> None:
+        """Test a file the user may write in a directory they may not: saved in place."""
+        config, text = written
+        target = tmp_path / "old"
+        target.write_text("old\n")
+        inode = target.stat().st_ino
+
+        with patch("tempfile.mkstemp", side_effect=PermissionError(errno.EACCES, "Permission denied")):
+            config.save(target)
+
+        assert target.read_bytes() == text.encode()
+        assert target.stat().st_ino == inode
 
 
 def run_in_ascii_locale(code: str, *args: str) -> subprocess.CompletedProcess:

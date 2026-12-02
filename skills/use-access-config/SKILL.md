@@ -44,7 +44,11 @@ config.save("input.nml")                           # the path is always given
 
 `parse(text)` and `str(config)` do the same for a text already in memory. Files are read and
 written as UTF-8. A file that was not edited is written back byte for byte; an edit changes only
-what it touches, and comments, spacing and line endings stay.
+what it touches, and comments, spacing and line endings stay. `save` replaces a file whole or not
+at all (a new file beside it, with its mode, moved over it; a link is followed, or with
+`follow_symlinks=False` replaced itself; `atomic=True` refuses rather than write over a file in
+place where no new file can be made beside it), and does not write a file that already holds the
+text. A parse error from `load` carries a note naming the file.
 
 The result is a `dict`: a `Config` for the grammar parsers (a block is a nested `Config`, a list
 a `ConfigList`), a `YAMLConfig` or a `JSONConfig` for the other two. Read with `[]`, `.get`, `in`.
@@ -55,12 +59,16 @@ Two shapes to expect:
 - A Fortran group written twice is a list of blocks (`ConfigBlockList`), not one block.
 - A field table method is a list of read-only records: replace one whole,
   `rows[1] = {**rows[1], "itable": 45}`.
+- The dict holds a key's entries together. `cfg.file_order()` gives the file's order instead, one
+  `(key, index)` per entry: records of one method with other methods between them come apart, each
+  with its index in the list.
 
 ### What an edit may do
 
 | Edit | How | If refused |
 |---|---|---|
 | Change a value, same type | `cfg[key] = value` | `TypeError` for another type |
+| Change a value's type, in place | make the parser with `type_changes="shape"` (scalar ↔ list, same type) or `"any"`, then assign | `TypeError` where the policy refuses it, or for a block or records; `ValueError` for a key assigned twice, or written with qualifiers, skipped positions, a repeat count or over several lines |
 | Change a list, any length | assign, `append`, slices, `del` | `ValueError` under two elements, or for a namelist list written with repeat counts, qualifiers or several assignments |
 | Add a key, a list, a block | `cfg[new] = value`, `cfg[new] = {...}` | `ValueError` for an unusable name, `UnsupportedEntryError` for a value the format cannot write |
 | Give a valueless key a value | `cfg[key] = value` | `TypeError` for a list or a dict; `ValueError` if the file assigns the key more than once; `UnsupportedEntryError` if the value cannot be written into its line |
@@ -68,8 +76,11 @@ Two shapes to expect:
 | Delete | `del cfg[key]`, `pop` | `KeyError` |
 | Replace an existing block | not possible: edit its entries, or delete and assign | `SyntaxError` |
 
-`UnsupportedEntryError` is a `TypeError`. A failed edit changes nothing. Types are exact: `1` is
-not `1.0`, and every Rose value is a `str` (`"4"`, not `4`). A file the format does not allow
+`UnsupportedEntryError` is a `TypeError`. A failed edit changes nothing. Types are exact: `1.0` is
+not `1`, and every Rose value is a `str` (`"4"`, not `4`). The one exception: an `int` given for a
+`float`, or to a list of floats, is written and held as a `float` (`900` over `1800.0` is `900.0`). A subclass of a builtin counts as the
+builtin, so a value read by `YAMLParser` (a ruamel.yaml `ScalarFloat`, a quoted `str`, an anchored
+`ScalarBoolean`) can be assigned as it is. A file the format does not allow
 raises `lark.exceptions.UnexpectedInput` from `parse` and `load`.
 
 YAML and JSON are edited as the plain mappings they are, with none of these restrictions.

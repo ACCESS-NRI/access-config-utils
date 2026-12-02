@@ -71,7 +71,8 @@ src/access/config/
                         layout_candidates (text only, no tree)
   config_insert.py      insert_entry: synthesise, validate, splice
   config_resize.py      An entry rewritten where it stands: resize_entry (a list of another
-                        length), fill_entry (a value where there was none)
+                        length), fill_entry (a value where there was none), retype_entry (a
+                        value of another type)
   config_store.py       ConfigStore: the tree behind one container, kept in step
   config_dict.py        Config (dict subclass), ConfigList and ConfigRecord (read only)
   parser.py             ConfigParser (ABC)
@@ -390,10 +391,22 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   table entry could be written back in the top-level syntax, as a file that no longer parses.
   Keep the distinguishing punctuation in a rule of its own: `assign: "="` in `nuopc_config.py`,
   `separator: ","` in `fortran_nml.py`.
-- `load` and `save` are `parse` and `str` on a file opened with `encoding="utf-8"` and
-  `newline=""`, so neither the locale's encoding nor its line endings come into it; they are
-  written three times (`ConfigParser`/`Config`, and the YAML and JSON pairs) because those two
-  modules import nothing from the package. `run_in_ascii_locale` in `conftest.py` runs a check
+- `load` and `save` are `parse` and `str` on a file read and written as UTF-8, with no newline
+  translation, so neither the locale's encoding nor its line endings come into it. `load` adds a
+  note naming the file to whatever `parse` raises. `save` goes through `_write_file`: a path that
+  is no regular file once resolved (a new one, `/dev/stdout`, a FIFO) is written in place, never
+  read; nothing is written where a readable file already holds the text; a file `os.access` says
+  the caller may not write raises `PermissionError`, since a rename needs leave of the directory
+  only; otherwise the text goes to a `mkstemp` file beside the target, given its mode and
+  `fsync`ed, which `replace`s it, the path resolved first so a link stays a link, and only a
+  directory that takes no new file (`PermissionError`) gets an in-place write. With
+  `follow_symlinks=False` what is replaced is the link itself (the path with only its directory
+  resolved), and that directory taking no new file is a `PermissionError` rather than a write
+  through the link; with `atomic=True` it is a `PermissionError` for any file, which is then
+  never written over in place.
+  Both are written three times (`ConfigParser`/`Config`, and the YAML and JSON pairs, with
+  `SavesAtomically` in `conftest.py` testing each `save`) because those two modules import
+  nothing from the package. `run_in_ascii_locale` in `conftest.py` runs a check
   in a Python whose default encoding is ASCII: in-process, UTF-8 mode can hide the difference.
 - `ConfigParser.parse` appends a `"\n"` to the input before parsing (so grammars need not
   handle a missing final newline), and `Config.__str__` strips one trailing newline back off.
@@ -401,13 +414,19 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   `EntryRef` per key — the entry node, the value-type nodes, and the `block` node where there is
   one — and mutates those nodes in place on assignment. `Config` never touches a `Tree`: it
   normalises the key, decides update or addition, and wraps what the store reports into a
-  `ConfigList` or a nested `Config`. Do not let either side reach across.
+  `ConfigList` or a nested `Config`. Do not let either side reach across. A value is made plain
+  on its way in (`_plain` in `config_dict`): a subclass of a builtin, such as ruamel.yaml's
+  `ScalarFloat`, becomes the builtin, and its `ScalarBoolean`, an `int`, a `bool`. Below that,
+  every value-type check is an exact `type(...) is`, which is what keeps a `bool` out of an
+  integer, so a subclass would otherwise be refused.
 - Editing is restricted, but adding keys, resizing lists, renaming keys and giving a valueless
   key a value are supported. Assigning to a
   **new** key adds an entry — a scalar, a list of two or more values, `None` where the grammar
   has a `key_null` rule, a `dict` to create a block and fill it, or a list of dicts for records.
   What still fails: changing a value's type raises `TypeError` (a value to `None`, and `None` to
-  a list or a dict, included), as does a new element of a list
+  a list or a dict, included) — except an `int` given for a `float`, or to a list of floats only,
+  which `Config` widens to a `float` first (`_widened`), and a change the parser was made to take
+  (`ConfigParser(type_changes=...)`, below) — as does a new element of a list
   whose elements all have one type, unless it has that type too (a mixed list, such as a Fortran
   derived type assigned as a list of its components, takes any); a list shorter than two
   elements (one, for records), or one written with a repeat count, array qualifiers, skipped
@@ -429,6 +448,21 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   entry of a key assigned more than once, and refuses what has no key of its own: a gathered
   array, collected records, a chain. `Config.rename` refills the dict so its order stays the
   file's, and points a held `ConfigList` or block at the new key.
+- **A value of another type is the caller's to allow, and is written where it stands too.**
+  `ConfigParser(type_changes=...)` is `"refuse"` (the default, today's `TypeError`), `"shape"`
+  (a scalar ↔ a list whose values keep the one type of the old ones) or `"any"`; it travels on
+  `ParseContext.type_changes`, so the cached grammar is shared still. `ConfigStore.replace` tries
+  the in-place write, and only on a `TypeError` that is not an `UnsupportedEntryError` asks
+  `_takes`, which never takes a block, a `key_null` or records, and under `"shape"` leaves a
+  skipped position's `None` out of the old types. `retype_entry` keeps the line up to the first
+  value and from the last, refuses a list shorter than two, what `_resizable_entry` refuses
+  (assigned twice, qualifiers, unset positions, a repeat count) and values written over several
+  lines (text the new values would drop: line breaks and their comments), and takes the
+  values' text from a new entry of the format, except that a value the old first value's rule
+  can write is written by it: in the old notation if it has the old type (`'x'` keeps its
+  quotes), as a new value of that rule if not (a field table's bare `restart_file = 5`).
+  `Config.__setitem__` wraps a scalar that became a list afresh, and detaches the `ConfigList` of
+  a list that became a scalar (`_detach`), so a caller holding it cannot write a list back.
 - **Indexed Fortran assignments are gathered into one list.** `v(1) = 1` and `v(2) = 2` are the
   two-element `V`; `EntryRef.values` holds what such an array reads as, and each element is
   edited through the node that wrote it. A position no entry writes, or a skipped one
@@ -451,7 +485,7 @@ header in `__init__.py`. Structure is a review matter; line length is not.
 - **Rose's ignore marks stay in the key; `RoseConfig` is the API over them.** `!KEY` and `KEY`
   are two keys, so nothing ignored is mistaken for something in use. `active`, `enable` and
   `ignore` take a name with or without marks and go through `Config` only (`rename`, `del`,
-  assignment), plus `ConfigStore.last_written` for the order: `refs` and the dict are in the
+  assignment), plus `Config.file_order` for the order: `refs` and the dict are in the
   order keys are *first* written, and Rose reads a name in the state written *last*. A name in
   several states is left written once, where it was last; a section in several states is
   refused, since settling it would delete settings.
@@ -525,9 +559,10 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   them into fixed text, punctuation and all; `probe_entry_style` keeps one per
   `(depth, category)`, from the last entry on a line of its own above the insertion point. It is
   offered ahead of the declared template, and a value written with the same rule as the one
-  copied keeps its notation (quotes, logical spelling, exponent letter). Comments, array
-  qualifiers and block contents are left out, and a list broken after its first value is not
-  copied at all. The only other thing read from the file is the *indentation* of the entry above
+  copied keeps its notation (quotes, logical spelling, a real's exponent letter, sign and width,
+  and a bare point; `_float_to_str` takes the digits from `repr`, so the value reads back).
+  Comments, array qualifiers and block contents are left out, and a list broken after its first
+  value is not copied at all. The only other thing read from the file is the *indentation* of the entry above
   (`EntryStyle.indent`, `None` where there is none), never the spacing inside an entry.
 - **The candidates, in order**: the donor; the declared template with the indent of the entry
   above; the declared template with its own indent, the leading whitespace of the line holding

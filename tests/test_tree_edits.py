@@ -65,7 +65,7 @@ class TestUpdateNodeValue:
 
         update_node_value(node, 2e-20)
 
-        assert str(node.children[0]) == "2D-20"
+        assert str(node.children[0]) == "2.0D-20"
 
     def test_leaves_the_token_object_intact(self) -> None:
         """Test that a fresh ``Token`` is put in place rather than the old one mutated.

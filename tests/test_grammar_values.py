@@ -10,6 +10,7 @@ on parse, one on assignment, two only when a key is added -- so exercising a typ
 the parser leaves parts of its handler untouched.
 """
 
+import decimal
 import math
 from pathlib import Path
 
@@ -32,10 +33,10 @@ ROUND_TRIPS = [
     ("integer", "-42", -42, "-42"),
     ("float", "1.5", 1.5, "1.5"),
     ("float", "1.0e-2", 1.0e-2, "0.01"),
-    ("double", "1.0d-2", 1.0e-2, "0.01"),
-    ("double", "-2.0D2", -200.0, "-200.0"),
+    ("double", "1.0d-2", 1.0e-2, "1.0d-2"),
+    ("double", "-2.0D2", -200.0, "-2.0d2"),
     ("complex", "(1.0, -2.0)", 1.0 - 2.0j, "(1.0, -2.0)"),
-    ("double_complex", "(1.0d0, -2.0d0)", 1.0 - 2.0j, "(1.0, -2.0)"),
+    ("double_complex", "(1.0d0, -2.0d0)", 1.0 - 2.0j, "(1.0d0, -2.0d0)"),
     ("identifier", "a_word", "a_word", "a_word"),
     ("string", "'quoted'", "quoted", '"quoted"'),
     ("fortran_string", "'quoted'", "quoted", '"quoted"'),
@@ -43,14 +44,14 @@ ROUND_TRIPS = [
     ("rose_text", "'PT1H10M'", "'PT1H10M'", "'PT1H10M'"),
     ("path", "/dir/file.nc", Path("/dir/file.nc"), "/dir/file.nc"),
     ("inferred_string", '"kg/kg"', "kg/kg", '"kg/kg"'),
-    ("inferred_string", '"3.e-6"', 3.0e-6, '"3e-06"'),
+    ("inferred_string", '"3.e-6"', 3.0e-6, '"3e-6"'),
     ("inferred_text", "3", 3, "3"),
     ("inferred_text", ".true.", True, ".true."),
     (
         "named_assignments",
         '"fixed", "surface_value=1.e30"',
         {"value": "fixed", "surface_value": 1.0e30},
-        '"fixed", "surface_value=1e+30"',
+        '"fixed", "surface_value=1e30"',
     ),
 ]
 
@@ -181,11 +182,65 @@ class TestFortranStringQuoting:
 
 
 class TestFloatNotation:
-    """Preserving the exponent character a file already uses."""
+    """Preserving the notation of the real a value is written over."""
+
+    @pytest.mark.parametrize(
+        ("value", "token", "expected"),
+        [
+            pytest.param(1e-6, "3.e-6", "1.e-6", id="bare-point-and-exponent"),
+            pytest.param(2e-6, "1.0E-06", "2.0E-06", id="padded-exponent"),
+            pytest.param(2.5, "1.0d0", "2.5d0", id="exponent-the-value-does-not-need"),
+            pytest.param(1800.0, "0.0d0", "1.8d3", id="digits-moved-into-the-exponent"),
+            pytest.param(1e7, "1.0E+00", "1.0E+07", id="explicit-plus"),
+            pytest.param(-2.5e-7, "1.0E+00", "-2.5E-07", id="explicit-plus-and-a-negative-exponent"),
+            pytest.param(3.0, "1e5", "3e0", id="no-point"),
+            pytest.param(2.5e-6, "1e-6", "2.5e-6", id="no-point-but-a-fraction"),
+            pytest.param(1e-100, "1.0E-06", "1.0E-100", id="wider-than-the-padding"),
+            pytest.param(0.0, "1.0e0", "0.0e0", id="zero"),
+            pytest.param(-0.0, "1.0d0", "-0.0d0", id="negative-zero"),
+            pytest.param(900.0, "1800.", "900.", id="bare-point"),
+            pytest.param(0.25, "1800.", "0.25", id="bare-point-and-a-fraction"),
+            pytest.param(0.25, "0.5", "0.25", id="no-exponent"),
+            pytest.param(1e-20, "0.5", "1e-20", id="exponent-python-adds"),
+            pytest.param(1e-6, "0.0", "1e-6", id="exponent-python-adds-unpadded"),
+            pytest.param(1e16, "0.0", "1e16", id="positive-exponent-python-adds"),
+            pytest.param(1e-6, "1+5", "1e-6", id="bare-exponent-is-no-exponent"),
+            pytest.param(1.5, "nan", "1.5", id="over-nan"),
+            pytest.param(2e-6, "Infinity", "2e-6", id="over-infinity"),
+            pytest.param(1800.0, "-inf", "1800.0", id="over-negative-infinity"),
+        ],
+    )
+    def test_writes_in_the_notation_of_the_token(self, value, token, expected) -> None:
+        """Test each part of a real's notation that an edit keeps, and one it cannot."""
+        assert VALUE_TYPE_HANDLER_REGISTRY["float"].to_token(value, token) == expected
+
+    @pytest.mark.parametrize("token", ["3.e-6", "1.0E-06", "1.0d0", "1800.", "0.0", "1e5", "1.0E+00"])
+    def test_what_is_written_reads_back_as_the_value(self, token) -> None:
+        """Test that only the notation is the token's: the digits are the value's."""
+        handler = VALUE_TYPE_HANDLER_REGISTRY["double"]
+        for value in [0.1, 1 / 3, -123456.789, 6.02214076e23, 1e22, 5e-324, 1.7976931348623157e308]:
+            assert identical_values(handler.from_token(handler.to_token(value, token)), value)
+
+    def test_the_digits_do_not_depend_on_the_decimal_context(self) -> None:
+        """Test a caller that lowered the precision of the global decimal context.
+
+        ``Decimal.normalize`` rounds to it: 1.2345678901234567 was written ``1.2346e0``.
+        """
+        with decimal.localcontext() as context:
+            context.prec = 5
+            written = VALUE_TYPE_HANDLER_REGISTRY["float"].to_token(1.2345678901234567, "1.0e0")
+
+        assert written == "1.2345678901234567e0"
+
+    def test_each_part_of_a_complex_has_the_notation_of_that_part(self) -> None:
+        """Test ``(1.0e-2, -2.0)``, whose parts are written in two notations."""
+        written = VALUE_TYPE_HANDLER_REGISTRY["complex"].to_token(1e20 + 1j, "(1.0e-2, -2.0)")
+
+        assert written == "(1.0e20, 1.0)"
 
     @pytest.mark.parametrize(
         ("token", "expected"),
-        [("1.0e5", "1e-20"), ("1.0E5", "1E-20"), ("1.0d5", "1d-20"), ("1.0D5", "1D-20"), ("1.0", "1e-20")],
+        [("1.0e5", "1.0e-20"), ("1.0E5", "1.0E-20"), ("1.0d5", "1.0d-20"), ("1.0D5", "1.0D-20"), ("1.0", "1e-20")],
     )
     def test_uses_the_exponent_character_of_the_previous_token(self, token, expected) -> None:
         """Test that a Fortran ``D`` exponent survives an edit, ``e`` being the default."""
@@ -198,16 +253,12 @@ class TestFloatNotation:
         assert handler.from_token("1.0d3") == 1000.0
         assert handler.from_token("1.0D3") == 1000.0
 
-    def test_a_new_double_carries_its_marker_only_with_an_exponent(self) -> None:
-        """Test that the ``d`` seed shows up only where Python's own repr uses an exponent.
-
-        A value whose repr has no ``e`` comes out plain, which ``DOUBLE`` also parses.
-        """
+    def test_a_new_double_carries_its_marker(self) -> None:
+        """Test that a new double is written in the notation of its seed, ``0.0d0``."""
         handler = VALUE_TYPE_HANDLER_REGISTRY["double"]
 
-        assert handler.to_new_token(1e-20) == "1d-20"
-        assert handler.to_new_token(0.01) == "0.01"
-        # Either way it reads back as the value asked for, which is what insertion checks.
+        assert handler.to_new_token(1e-20) == "1.0d-20"
+        assert handler.to_new_token(0.01) == "1.0d-2"
         assert handler.from_token(handler.to_new_token(0.01)) == 0.01
 
     @pytest.mark.parametrize("rule", ["float", "double"])
@@ -293,8 +344,8 @@ class TestRewrite:
 
     def test_a_new_value_takes_the_notation_of_the_token_it_replaces(self) -> None:
         """Test that an edit does not restyle what it writes over."""
-        assert VALUE_TYPE_HANDLER_REGISTRY["double"].rewrite(2.5, "1.0d0") == "2.5"
-        assert VALUE_TYPE_HANDLER_REGISTRY["double"].rewrite(1e-20, "1.0d0") == "1d-20"
+        assert VALUE_TYPE_HANDLER_REGISTRY["double"].rewrite(2.5, "1.0d0") == "2.5d0"
+        assert VALUE_TYPE_HANDLER_REGISTRY["double"].rewrite(1e-20, "1.0d0") == "1.0d-20"
 
     def test_a_value_of_another_type_is_refused(self) -> None:
         """Test that the type is fixed by what the file already holds."""
@@ -441,7 +492,7 @@ class TestInferredTyping:
         [
             pytest.param(False, '"T"', '"F"', id="logical-letter"),
             pytest.param(False, '".TRUE."', '".FALSE."', id="logical-dotted"),
-            pytest.param(2.0e-6, '"1.E-6"', '"2E-06"', id="exponent-letter"),
+            pytest.param(2.0e-6, '"1.E-6"', '"2.E-6"', id="exponent-letter"),
             pytest.param(4, '"3"', '"4"', id="integer"),
             pytest.param("g", '"  kg/kg "', '"  g "', id="padding"),
             pytest.param("x", "\"'y'\"", "\"'x'\"", id="quoted-stays-quoted"),
@@ -553,7 +604,7 @@ class TestNamedAssignments:
         token = '"fixed", "a=1, 2,3, b = x, c=1.E-6"'
         record = {"value": "other", "a": [1, 5], "c": 2.0e-6, "d": "new"}
 
-        assert self.HANDLER.to_token(record, token) == '"other", "a=1, 5, c=2E-06, d=new"'
+        assert self.HANDLER.to_token(record, token) == '"other", "a=1, 5, c=2.E-6, d=new"'
 
     def test_a_parameter_changing_type_is_written_afresh(self) -> None:
         """Test that a record, a dict, may hold a parameter of another type than before."""
@@ -561,7 +612,7 @@ class TestNamedAssignments:
 
     def test_a_new_record(self) -> None:
         """Test the seed: a name and a control, parted as the field tables part them."""
-        assert self.HANDLER.to_new_token({"value": "fixed", "a": 3.0e-6, "b": "3"}) == '"fixed", "a=3e-06,b=\'3\'"'
+        assert self.HANDLER.to_new_token({"value": "fixed", "a": 3.0e-6, "b": "3"}) == '"fixed", "a=3e-6,b=\'3\'"'
 
     def test_only_a_record_collects(self) -> None:
         """Test that a record is the one value an entry holds one of several of."""

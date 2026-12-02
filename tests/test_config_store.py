@@ -28,7 +28,7 @@ from access.config.entry_style import EntryStyle
 from access.config.grammar_compiled import ParseContext, compile_grammar
 from access.config.grammar_values import UnsupportedEntryError
 from access.config.tree_navigation import AddParent
-from access.config.tree_reader import EntryRef
+from access.config.tree_reader import EntryRef, entry_value
 
 GRAMMAR = """
     start: line*
@@ -732,10 +732,119 @@ class TestRename:
             store.rename("a", "c")
 
 
-class TestLastWritten:
-    def test_the_keys_come_in_the_order_they_are_last_written(self, ctx) -> None:
+TEMPLATES = {("start", "key_value"): "{key} = {value}\n", ("start", "key_list"): "{key} = {value}, {value}\n"}
+
+
+def taking(type_changes: str, text: str) -> ConfigStore:
+    """Return a store over *text*, under a parser taking the *type_changes* it is told."""
+    return parsed(ParseContext(compile_grammar(GRAMMAR), TEMPLATES, type_changes=type_changes), text)
+
+
+class TestTypeChanges:
+    """A value of another type, taken or refused as the parser was made to."""
+
+    TEXT = "b = 3,4\na = 1\n"
+
+    @pytest.mark.parametrize(
+        ("key", "value", "line", "shape"),
+        [
+            pytest.param("a", [1, 2], "a = 1,2", True, id="scalar-to-list"),
+            pytest.param("b", 5, "b = 5", True, id="list-to-scalar"),
+            pytest.param("a", "x", 'a = "x"', False, id="scalar-of-another-type"),
+            pytest.param("a", ["x", "y"], 'a = "x","y"', False, id="scalar-to-list-of-another-type"),
+            pytest.param("b", ["x", "y"], 'b = "x", "y"', False, id="list-of-another-type"),
+        ],
+    )
+    @pytest.mark.parametrize("type_changes", ["refuse", "shape", "any"])
+    def test_each_policy(self, type_changes: str, key: str, value: object, line: str, shape: bool) -> None:
+        """Test what each policy takes, written as the entries above write theirs.
+
+        ``"shape"`` takes a list for a scalar and the reverse, where the type stays.
+        """
+        store = taking(type_changes, self.TEXT)
+        taken = type_changes == "any" or (type_changes == "shape" and shape)
+
+        if not taken:
+            with pytest.raises(TypeError, match="change"):
+                store.replace(key, value)
+            assert store.render() == self.TEXT.rstrip("\n")
+            return
+        store.replace(key, value)
+
+        assert line in store.render().splitlines()
+        assert store.refs[key].category == ("key_list" if isinstance(value, list) else "key_value")
+        assert entry_value(store.refs[key]) == value
+
+    def test_a_block_a_valueless_key_and_records_are_never_retyped(self) -> None:
+        """Test the entries holding no scalar or list of them, whatever the policy."""
+        store = taking("any", 'c<\nx = 1\n>\nr: "x", "a=1"\na = 1\n')
+        store.refs["a"] = replace(store.refs["a"], category="key_null")
+
+        with patch.object(config_store, "retype_entry") as retype:
+            for key, value in [("c", 5), ("r", [1, 2]), ("a", [1, 2])]:
+                with pytest.raises(TypeError):
+                    store.replace(key, value)
+        retype.assert_not_called()
+
+    @pytest.mark.parametrize("type_changes", ["shape", "any"])
+    def test_a_skipped_position_is_refused_alike_under_both(self, type_changes: str) -> None:
+        """Test that a position the file skips, having no type, does not decide the policy.
+
+        Both policies then refuse the change for the same reason, the positions left unset.
+        """
+        store = taking(type_changes, "b = 3,4\n")
+        store.refs["b"] = replace(store.refs["b"], value_nodes=(store.refs["b"].value_nodes[0], None))
+
+        with pytest.raises(ValueError, match="leaves positions unset"):
+            store.replace("b", 5)
+
+    @pytest.mark.parametrize("type_changes", ["shape", "any"])
+    def test_a_list_of_mixed_types_changes_shape_only_under_any(self, type_changes: str) -> None:
+        """Test that ``"shape"`` takes no list whose values are not all of one type."""
+        store = taking(type_changes, "m = 'x', 2\n")
+
+        if type_changes == "shape":
+            with pytest.raises(TypeError, match="change value type"):
+                store.replace("m", [2, "y"])
+            return
+        store.replace("m", [2, "y"])
+
+        assert store.render() == "m = 2, 'y'"
+
+    def test_a_value_the_format_cannot_write_is_not_a_change_of_type(self) -> None:
+        """Test that ``UnsupportedEntryError``, a ``TypeError``, is raised as it is."""
+        store = taking("any", "m = 'x', 2\n")
+
+        with (
+            patch.object(config_store, "retype_entry") as retype,
+            pytest.raises(UnsupportedEntryError, match="in the list"),
+        ):
+            store.replace("m", ["x", 2, object()])
+        retype.assert_not_called()
+
+
+class TestFileOrder:
+    def test_a_key_assigned_again_is_where_it_is_last_written(self, ctx) -> None:
         """Test that a key assigned again moves behind the keys written in between."""
         store = parsed(ctx, "a = 1\nb = 2\na = 3\nc = 4\n")
 
         assert list(store.refs) == ["a", "b", "c"]
-        assert store.last_written() == ["b", "a", "c"]
+        assert store.file_order() == [("b", None), ("a", None), ("c", None)]
+
+    @pytest.mark.parametrize(
+        ("repeated_blocks", "order"),
+        [("separate", [("c", 0), ("b", None), ("c", 1)]), ("merge", [("b", None), ("c", None)])],
+    )
+    def test_a_block_written_twice(self, repeated_blocks: str, order: list) -> None:
+        """Test each occurrence a format keeps apart in its place, a merge at the last."""
+        ctx = ParseContext(compile_grammar(GRAMMAR), {}, repeated_blocks=repeated_blocks)
+        store = parsed(ctx, "c<\nx = 1\n>\nb = 2\nc<\nx = 3\n>\n")
+
+        assert store.file_order() == order
+
+    def test_each_record_is_where_the_file_writes_it(self, ctx) -> None:
+        """Test records of one key with another key between them, as a field table has."""
+        store = parsed(ctx, 'r: "x", "a=1"\nb = 2\nr: "y", "a=2"\n')
+
+        assert list(store.refs) == ["r", "b"]
+        assert store.file_order() == [("r", 0), ("b", None), ("r", 1)]

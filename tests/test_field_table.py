@@ -20,6 +20,7 @@ configuration it was written from.
 import pytest
 from conftest import assert_canonical_entry, canonical_rows, chain_rows
 from lark.exceptions import UnexpectedInput
+from ruamel.yaml import YAML
 
 from access.config.config_dict import ConfigRecord
 from access.config.field_table import FieldTableParser
@@ -342,7 +343,20 @@ class TestEditing:
         config["tracer_packages"]["ocean_mod"]["ocean_age_tracer"]["const_init_tracer"] = False
         profile[0] = {**profile[0], "surface_value": 1.0e-5}
 
-        expected = OM2.replace(".true.", ".false.").replace("surface_value=3.e-6", "surface_value=1e-05")
+        expected = OM2.replace(".true.", ".false.").replace("surface_value=3.e-6", "surface_value=1.e-5")
+        assert_written(parser, config, expected)
+
+    def test_a_value_read_by_ruamel_yaml_is_written(self, parser) -> None:
+        """Test a parameter given as ruamel.yaml reads a float: a ``ScalarFloat``.
+
+        The experiment generator takes the methods it writes from a YAML file.
+        """
+        config = parser.parse(OM2)
+        profile = config["tracer"]["atmos_mod"]["sphum"]["profile_type"]
+
+        profile[0] = {**profile[0], "surface_value": YAML().load("v: 1.0e-5")["v"]}
+
+        expected = OM2.replace("surface_value=3.e-6", "surface_value=1.e-5")
         assert_written(parser, config, expected)
 
     def test_a_string_that_would_read_as_a_number_is_quoted(self, parser) -> None:
@@ -361,6 +375,21 @@ class TestEditing:
             config["prog_tracers"]["ocean_mod"]["temp"]["ppm_hlimiter"] = "x"
 
         assert str(config) == OM2
+
+    def test_a_value_of_another_type_taken_by_the_parser(self) -> None:
+        """Test a bare assignment given another type, written bare where it stands.
+
+        A new method would be ``"restart_file", "5"``, which the line cannot hold.
+        """
+        typed = FieldTableParser(type_changes="any")
+        config = typed.parse(OM2)
+        temp = config["prog_tracers"]["ocean_mod"]["temp"]
+
+        temp["restart_file"] = 5
+        temp["ppm_hlimiter"] = "x"
+
+        expected = OM2.replace("ocean_temp_salt.res.nc", "5", 1).replace("ppm_hlimiter = 3", "ppm_hlimiter = x", 1)
+        assert_written(typed, config, expected)
 
 
 class TestAddingAMethod:
@@ -543,6 +572,24 @@ class TestDeleting:
             expected = expected.replace(entry, "", 1)
         assert_written(parser, config, expected)
         assert "tracer" not in config
+
+
+def test_the_methods_of_a_field_in_the_order_the_file_writes_them(parser) -> None:
+    """Test records of one method with another method between them.
+
+    The dict holds the records together; the experiment generator edits methods by place.
+    """
+    table = parser.parse(
+        '"prog_tracers","ocean_mod","temp"\n'
+        '  "rayleigh", "A", "itable=1"\n'
+        "  restart_file = old.nc\n"
+        '  "rayleigh", "B", "itable=2"\n'
+        "/\n"
+    )
+    temp = table["prog_tracers"]["ocean_mod"]["temp"]
+
+    assert list(temp) == ["rayleigh", "restart_file"]
+    assert temp.file_order() == [("rayleigh", 0), ("restart_file", None), ("rayleigh", 1)]
 
 
 def test_a_whole_table_edited(parser) -> None:

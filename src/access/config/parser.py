@@ -41,7 +41,33 @@ class ConfigParser(ABC):
 
     This class is abstract to prevent instantiation, as it requires a grammar in order to
     work at all.
+
+    Whether a key that has a value takes one of another type is the caller's to say, when
+    making the parser, since it depends on what the values are for rather than on the
+    format. A value of another type is written where the old one was, the rest of the line
+    and its comment kept, and its values written as a new entry of the format would write
+    them. An entry assigned more than once, or written with array qualifiers, skipped
+    positions or a repeat count, cannot take one, and neither can a block nor a list of
+    records.
+
+    Args:
+        type_changes (str): Which values of another type a key takes. ``"refuse"``, the
+            default, takes none: they raise ``TypeError``. ``"shape"`` takes a list for a
+            scalar and a scalar for a list, where every value is of the one type the old
+            ones all are: ``'a'`` may become ``'a', 'b'``, and ``1, 2`` become ``3``.
+            ``"any"`` takes a scalar or a list of any type for any other.
+
+    Raises:
+        ValueError: If *type_changes* is none of the three.
     """
+
+    # Set by ``__init__``; a default too, for a subclass whose own does not call it.
+    _type_changes: str = "refuse"
+
+    def __init__(self, *, type_changes: str = "refuse") -> None:
+        if type_changes not in ("refuse", "shape", "any"):
+            raise ValueError(f"type_changes must be 'refuse', 'shape' or 'any', not {type_changes!r}")
+        self._type_changes = type_changes
 
     @property
     @abstractmethod
@@ -156,6 +182,7 @@ class ConfigParser(ABC):
             tuple(self.block_rules),
             self.repeated_blocks,
             self.key_case,
+            self._type_changes,
         )
 
         # Parse text. Here we add a newline character to simplify the writting of the
@@ -180,7 +207,13 @@ class ConfigParser(ABC):
             Config: The configuration, as ``parse`` returns it for the text of the file.
 
         Raises:
-            OSError: If the file cannot be read.
+            OSError: If the file cannot be read. Any error ``parse`` raises for its text is
+                raised as it is, with a note naming the file.
         """
         with Path(path).open(encoding="utf-8", newline="") as stream:
-            return self.parse(stream.read())
+            text = stream.read()
+        try:
+            return self.parse(text)
+        except Exception as error:
+            error.add_note(f"while reading {path}")
+            raise

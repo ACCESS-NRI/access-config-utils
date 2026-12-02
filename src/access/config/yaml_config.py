@@ -19,9 +19,12 @@ as that text with only the lines that changed replaced.
 from __future__ import annotations
 
 import difflib
+import errno
 import os
 import re
+import stat
 import sys
+import tempfile
 from io import StringIO
 from pathlib import Path
 from typing import Any
@@ -231,6 +234,42 @@ def _dump(data: CommentedMap, yaml: YAML | None) -> str:
     return output.getvalue()
 
 
+def _write_file(path: str | os.PathLike[str], text: str, follow_symlinks: bool, atomic: bool) -> None:
+    """Write *text* as UTF-8 to the file at *path*, as ``save`` says."""
+    data = text.encode("utf-8")
+    target = Path(path).resolve()
+    if not target.is_file():
+        # Nothing to replace: a new file, or no regular file at all, as /dev/stdout is.
+        Path(path).write_bytes(data)
+        return
+    if os.access(target, os.R_OK) and target.read_bytes() == data:
+        return
+    if not os.access(target, os.W_OK):
+        # Replacing a file takes leave of its directory only; writing it, of the file.
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(path))
+    # What is replaced: the file a link at *path* points to, or else the link itself.
+    place = target if follow_symlinks else Path(path).parent.resolve() / Path(path).name
+    try:
+        handle, name = tempfile.mkstemp(dir=place.parent, prefix=f".{place.name}.")
+    except PermissionError:
+        if atomic or place != target:
+            # Writing over the file in place is not atomic, and would write through a link.
+            raise
+        target.write_bytes(data)
+        return
+    temporary = Path(name)
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.chmod(stat.S_IMODE(target.stat().st_mode))
+        temporary.replace(place)
+    finally:
+        # Gone once it has taken the old file's place: still there only after a failure.
+        temporary.unlink(missing_ok=True)
+
+
 class YAMLConfig(CommentedMap):
     """Class to store a YAML configuration.
 
@@ -269,22 +308,39 @@ class YAMLConfig(CommentedMap):
         patched = _patch(self._text, before, dumped)
         return patched if patched is not None and _reads_as(patched, self) else dumped
 
-    def save(self, path: str | os.PathLike[str]) -> None:
+    def save(self, path: str | os.PathLike[str], *, follow_symlinks: bool = True, atomic: bool = False) -> None:
         """Write the configuration to the file at *path*, as ``str`` gives it.
 
         The path is always given: a configuration does not remember the file it was read
         from. The text is written as UTF-8, with the line endings the configuration holds.
 
+        A file that already holds the text is not written at all. Any other is replaced
+        whole or not at all: the text is written to a new file beside it, given its mode
+        and flushed to the disk, which then takes its place, so that a failed write, as on
+        a full disk, leaves the file as it was. A symbolic link is followed, and the file it
+        points to replaced, unless *follow_symlinks* is false: the link itself is then
+        replaced by the new file, and the file it pointed to left as it was. A file the
+        caller may not write is refused, as writing it would be. Other hard links to the
+        file go on holding the old text, and the new file belongs to whoever saves it. A
+        path that is no regular file, such as ``/dev/stdout``, and a file in a directory
+        where no new file can be made, are written over in place instead; a link that is
+        not followed, or a file when *atomic* is true, is refused in such a directory.
+
         Args:
             path (str | os.PathLike[str]): The file to write, replaced if it exists.
+            follow_symlinks (bool): Whether a symbolic link at *path* is followed, and the
+                file it points to replaced, or replaced itself. A configuration kept in a
+                repository may need the second: the edit then stays in the repository,
+                rather than reaching a file outside it that others share.
+            atomic (bool): Whether a file that cannot be replaced whole, because no new file
+                can be made in its directory, is refused rather than written over in place,
+                which a failed write can leave cut short.
 
         Raises:
             OSError: If the file cannot be written.
         """
         # Written out first, so that a configuration that cannot be leaves the file alone.
-        text = str(self)
-        with Path(path).open("w", encoding="utf-8", newline="") as stream:
-            stream.write(text)
+        _write_file(path, str(self), follow_symlinks, atomic)
 
     def copy_attributes(self, t: Any, memo: Any = None) -> Any:
         """Override method so that a copy is written back out like the original."""
@@ -339,7 +395,13 @@ class YAMLParser:
             YAMLConfig: The configuration, as ``parse`` returns it for the text of the file.
 
         Raises:
-            OSError: If the file cannot be read.
+            OSError: If the file cannot be read. Any error ``parse`` raises for its text is
+                raised as it is, with a note naming the file.
         """
         with Path(path).open(encoding="utf-8", newline="") as stream:
-            return self.parse(stream.read())
+            text = stream.read()
+        try:
+            return self.parse(text)
+        except Exception as error:
+            error.add_note(f"while reading {path}")
+            raise

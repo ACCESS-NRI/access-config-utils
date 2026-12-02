@@ -31,7 +31,7 @@ from lark import Tree
 from lark.exceptions import UnexpectedInput
 
 from access.config.config_insert import entry_category, insert_entry
-from access.config.config_resize import fill_entry, resize_entry
+from access.config.config_resize import fill_entry, resize_entry, retype_entry
 from access.config.entry_style import (
     EntryStyle,
     donor_template,
@@ -57,6 +57,11 @@ from access.config.tree_reader import EntryRef, entry_value, read_entries
 
 if TYPE_CHECKING:
     from access.config.grammar_compiled import ParseContext
+
+
+def _types(value: Any) -> set[type]:
+    """Return the types of a scalar, or of the elements of a list."""
+    return {type(item) for item in value} if isinstance(value, list) else {type(value)}
 
 
 class ConfigStore:
@@ -108,23 +113,35 @@ class ConfigStore:
         each new value stands in for, or ``None`` for a new one; where the caller does not
         know, it is worked out by aligning the two lists.
 
+        A value of another type, which the entry would refuse, is written where the old one
+        was instead, a list for a scalar or the reverse included, if the parser's
+        ``type_changes`` takes it (``_takes``).
+
         Raises:
             TypeError: If the new value's type does not match what the entry holds, a value
                 standing in for an old element is of another type, or a new element is not
-                of the type the old ones all have.
+                of the type the old ones all have, and ``type_changes`` does not take it.
             ValueError: If fewer than two values are asked for (none, for a list of
                 records), or the entry's values are not written one per node in a single
                 entry.
             UnsupportedEntryError: If the format cannot write the list asked for, or the
-                value asked for into an entry that has none.
+                value asked for into an entry that has none or where the old one was.
         """
         ref = self.refs[key]
         if ref.category == KEY_NULL and not isinstance(value, list):
-            # The value is spaced as the entries above it are, as a new entry would be.
-            upto = line_index(self.tree, ref.entry_nodes[0])
-            style = probe_entry_style(self.tree, self.ctx.reconstructor, upto=upto)
-            self.refs[key] = fill_entry(ref, self.ctx, key, value, style)
+            self.refs[key] = fill_entry(ref, self.ctx, key, value, self._style_at(ref))
             return
+        try:
+            self._write(ref, key, value, origins)
+        except UnsupportedEntryError:
+            raise
+        except TypeError:
+            if not self._takes(ref, value):
+                raise
+            self.refs[key] = retype_entry(ref, self.ctx, key, value, self._style_at(ref))
+
+    def _write(self, ref: EntryRef, key: str, value: Any, origins: Sequence[int | None] | None) -> None:
+        """Write *value*, of the kind and type *ref*'s entry holds; see ``replace``."""
         if ref.category != (KEY_LIST if isinstance(value, list) else KEY_VALUE):
             raise TypeError(f"Trying to change the type of variable '{key}'")
         if not isinstance(value, list):
@@ -141,6 +158,24 @@ class ConfigStore:
                 self._resize_records(key, value, origins)
             else:
                 self.refs[key] = resize_entry(ref, self.ctx, key, value, origins)
+
+    def _takes(self, ref: EntryRef, value: Any) -> bool:
+        """Report whether the parser's ``type_changes`` lets *ref*'s entry take *value*.
+
+        Only a scalar or a list that is not records can: ``"shape"`` where every value
+        is of the one type the old ones all are, ``"any"`` whatever the types.
+        """
+        if ref.category not in (KEY_VALUE, KEY_LIST) or ref.collected:
+            return False
+        if self.ctx.type_changes == "shape":
+            # A position the file skips has no type, so the old values' types leave it out.
+            return len(_types(value)) == 1 and _types(value) == _types(entry_value(ref)) - {type(None)}
+        return self.ctx.type_changes == "any"
+
+    def _style_at(self, ref: EntryRef) -> EntryStyle:
+        """Return how a new entry in place of *ref*'s is written: as those above it."""
+        upto = line_index(self.tree, ref.entry_nodes[0])
+        return probe_entry_style(self.tree, self.ctx.reconstructor, upto=upto)
 
     def _resize_records(self, key: str, values: Sequence[Any], origins: Sequence[int | None]) -> None:
         """Change how many records a key holds, an entry per record, all or nothing.
@@ -374,14 +409,24 @@ class ConfigStore:
             rewrite_key(entry, raw_key)
         self.refs = {new if name == key else name: held for name, held in self.refs.items()}
 
-    def last_written(self) -> list[str]:
-        """Return the keys in the order of the last entry that writes each of them.
+    def file_order(self) -> list[tuple[str, int | None]]:
+        """Return a ``(key, index)`` per entry, in the order the file writes the entries.
 
-        ``refs`` has them in the order they are first written, which is another order
-        where the file assigns a key more than once.
+        A key read as separate items, an entry each -- records, or the occurrences of a
+        block the format keeps apart -- has a pair per item, with its index. Any other key
+        has one, with ``None``, at the last entry that writes it. ``refs`` has the keys in
+        the order they are first written, which is another order where the file writes a
+        key's entries apart.
         """
         position = {id(node): at for at, node in enumerate(self.tree.iter_subtrees_topdown())}
-        return sorted(self.refs, key=lambda key: position[id(self.refs[key].entry_nodes[-1])])
+        order: dict[int, tuple[str, int | None]] = {}
+        for key, ref in self.refs.items():
+            if ref.collected or len(ref.block_nodes) > 1:
+                for index, node in enumerate(ref.entry_nodes):
+                    order[position[id(node)]] = (key, index)
+            else:
+                order[position[id(ref.entry_nodes[-1])]] = (key, None)
+        return [order[at] for at in sorted(order)]
 
     def reread(self, ref: EntryRef | None = None) -> dict[str, EntryRef]:
         """Read the entries of the container again, after the tree has changed below it.

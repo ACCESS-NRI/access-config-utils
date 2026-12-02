@@ -153,6 +153,8 @@ class ParseContext:
             ``ConfigParser.repeated_blocks``.
         key_case (str): The case keys are stored in: ``"keep"``, ``"upper"`` or
             ``"lower"``; see ``ConfigParser.key_case``.
+        type_changes (str): Which values of another type an entry takes, written where it
+            stands: ``"refuse"``, ``"shape"`` or ``"any"``; see ``ConfigParser``.
     """
 
     grammar: CompiledGrammar
@@ -160,6 +162,7 @@ class ParseContext:
     block_rules: tuple[str, ...] = (BLOCK_RULE,)
     repeated_blocks: str = "merge"
     key_case: str = "keep"
+    type_changes: str = "refuse"
 
     @property
     def lark(self) -> Lark:

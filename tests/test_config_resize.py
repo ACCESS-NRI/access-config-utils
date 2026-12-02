@@ -20,7 +20,7 @@ import pytest
 from lark import Tree
 
 from access.config import config_resize
-from access.config.config_resize import fill_entry, resize_entry
+from access.config.config_resize import fill_entry, resize_entry, retype_entry
 from access.config.config_store import ConfigStore
 from access.config.entry_style import EntryStyle, probe_entry_style
 from access.config.grammar_compiled import ParseContext, compile_grammar
@@ -403,3 +403,169 @@ class TestFill:
         entry, which is found out by trying the text without them first.
         """
         assert config_resize._filled_texts("a", rest, " = ", "5") == texts
+
+
+RETYPE_GRAMMAR = """
+    start: (line | empty_line)*
+    line: (scalar | listed) line_end
+    scalar: ws* key eq ws* value -> key_value
+    listed: ws* key eq ws* value (comma ws* value)+ -> key_list
+    eq: ws* "="
+    comma: ws* ","
+    ?value: integer | string
+    empty_line: line_end
+    line_end: (comment | ws*) NEWLINE
+
+    %import config.key
+    %import config.integer
+    %import config.string
+    %import config.comment
+    %import config.ws
+    %import config.NEWLINE
+"""
+
+
+INFERRED_GRAMMAR = """
+    start: (line | empty_line)*
+    line: (bare | bare_list | pair | pair_list) line_end
+    bare: ws* key eq ws* inferred_text -> key_value
+    bare_list: ws* key eq ws* inferred_text (comma ws* inferred_text)+ -> key_list
+    pair: ws* "\\"" key "\\"" comma ws* inferred_string -> key_value
+    pair_list: ws* "\\"" key "\\"" comma ws* inferred_string (comma ws* inferred_string)+ -> key_list
+    eq: ws* "="
+    comma: ws* ","
+    empty_line: line_end
+    line_end: ws* NEWLINE
+
+    %import config.key
+    %import config.inferred_string
+    %import config.inferred_text
+    %import config.ws
+    %import config.NEWLINE
+"""
+
+
+@pytest.fixture(scope="module")
+def retype_ctx() -> ParseContext:
+    """Return a context over a grammar of scalars and lists, declaring a new one of each."""
+    templates = {("start", "key_value"): "{key} = {value}\n", ("start", "key_list"): "{key} = {value}, {value}\n"}
+    return ParseContext(compile_grammar(RETYPE_GRAMMAR), templates)
+
+
+def retyped(ctx: ParseContext, text: str, value: object) -> ConfigStore:
+    """Return a store over *text* after ``a`` is given *value*, written as those above."""
+    store = store_of(ctx, text)
+    upto = store.refs["a"].entry_nodes[0]
+    style = probe_entry_style(store.tree, ctx.reconstructor, upto=store.tree.children.index(upto.parent))
+    store.refs["a"] = retype_entry(store.refs["a"], ctx, "a", value, style)
+    return store
+
+
+class TestRetype:
+    """An entry given a value of another type, on the line it has."""
+
+    @pytest.mark.parametrize(
+        ("text", "value", "written"),
+        [
+            ("a = 'x'  # why\nb = 1\n", ["y", "z"], "a = 'y', 'z'  # why\nb = 1"),
+            ("  a = 1, 2  # why\n", 3, "  a = 3  # why"),
+            ("a = 1, 2\n", ["x", "y", "z"], 'a = "x", "y", "z"'),
+            ("a = 1 # why\n", "x", 'a = "x" # why'),
+        ],
+        ids=["scalar-to-list", "list-to-scalar", "list-of-another-type", "scalar-of-another-type"],
+    )
+    def test_the_values_change_and_the_rest_of_the_line_stays(self, retype_ctx, text, value, written) -> None:
+        """Test that only the values are new: the indent, the spacing and the comment stay.
+
+        A value the old one's rule writes, as a string writes a string, keeps its quotes.
+        """
+        assert retyped(retype_ctx, text, value).render() == written
+
+    def test_a_value_the_old_rule_cannot_write_is_written_as_a_neighbour_writes_one(self, retype_ctx) -> None:
+        """Test that the quotes of a list above are copied, where an integer has none."""
+        store = retyped(retype_ctx, "b = 'p', 'q'\na = 1\n", ["x", "y"])
+
+        assert store.render() == "b = 'p', 'q'\na = 'x', 'y'"
+
+    def test_a_value_the_old_rule_writes_is_written_by_it(self) -> None:
+        """Test a bare value a new entry would quote, as a field table quotes one.
+
+        The template's ``"a", "5"`` would put a quoted value on a line that takes none.
+        """
+        templates = {("start", "key_value"): '"{key}", {value}\n', ("start", "key_list"): '"{key}", {value}, {value}\n'}
+        ctx = ParseContext(compile_grammar(INFERRED_GRAMMAR), templates)
+
+        assert retyped(ctx, "a = old\n", 5).render() == "a = 5"
+        assert retyped(ctx, "a = old\n", "new").render() == "a = new"
+        assert retyped(ctx, "a = old\n", [5, 6]).render() == "a = 5, 6"
+
+    def test_the_entry_becomes_one_of_the_new_kind_and_keeps_its_node(self, retype_ctx) -> None:
+        """Test that the reference is to the same node, now a ``key_list``."""
+        store = store_of(retype_ctx, "a = 1\n")
+        entry = store.refs["a"].entry_nodes[0]
+
+        ref = retype_entry(store.refs["a"], retype_ctx, "a", ["x", "y"], EntryStyle())
+
+        assert ref.category == "key_list"
+        assert ref.entry_nodes == (entry,)
+        assert entry.data == "key_list"
+        assert entry_value(ref) == ["x", "y"]
+        assert all(node.parent is entry for node in ref.value_nodes)
+
+    @pytest.mark.parametrize(
+        ("change", "reason"),
+        [
+            pytest.param(lambda ref: replace(ref, entry_nodes=ref.entry_nodes * 2), "more than once", id="twice"),
+            pytest.param(lambda ref: replace(ref, values=(1, 2)), "array qualifiers", id="qualified"),
+            pytest.param(lambda ref: replace(ref, value_nodes=(None, ref.value_nodes[1])), "unset", id="skipped"),
+            pytest.param(
+                lambda ref: replace(ref, value_nodes=(Tree("repeat", []), ref.value_nodes[1])),
+                "repeat count",
+                id="repeat",
+            ),
+        ],
+    )
+    def test_values_not_written_one_per_node(self, retype_ctx, change, reason) -> None:
+        """Test that what says more than the values, which new text drops, is refused."""
+        store = store_of(retype_ctx, "a = 1, 2\n")
+        store.refs["a"] = change(store.refs["a"])
+
+        with pytest.raises(ValueError, match=f"Cannot change the type of 'a': .*{reason}"):
+            retype_entry(store.refs["a"], retype_ctx, "a", "x", EntryStyle())
+        assert store.render() == "a = 1, 2"
+
+    def test_a_list_written_over_several_lines(self, ctx) -> None:
+        """Test that the line breaks between the values, and comments, are not dropped."""
+        text = "a = 1,  # one\n  2  # two\n"
+        store = store_of(ctx, text)
+
+        with pytest.raises(ValueError, match="Cannot change the type of 'a': .*several lines"):
+            retype_entry(store.refs["a"], ctx, "a", ["x", "y"], EntryStyle())
+        assert store.render() == text.rstrip("\n")
+
+    @pytest.mark.parametrize("value", [[], ["x"]], ids=["empty", "one"])
+    def test_a_list_of_fewer_than_two_values(self, retype_ctx, value) -> None:
+        """Test that a single value is a scalar, as it is for a list that changes length."""
+        store = store_of(retype_ctx, "a = 1\n")
+
+        with pytest.raises(ValueError, match="at least two elements"):
+            retype_entry(store.refs["a"], retype_ctx, "a", value, EntryStyle())
+        assert store.render() == "a = 1"
+
+    def test_a_value_the_format_cannot_write(self, retype_ctx) -> None:
+        store = store_of(retype_ctx, "a = 1\n")
+
+        with pytest.raises(UnsupportedEntryError, match="cannot write 1.5 into 'a' where it stands"):
+            retype_entry(store.refs["a"], retype_ctx, "a", 1.5, EntryStyle())
+        assert store.render() == "a = 1"
+
+    def test_a_candidate_that_does_not_read_back(self, retype_ctx) -> None:
+        """Test that a line that would not read as the value asked for is not written."""
+        store = store_of(retype_ctx, "a = 1\n")
+
+        with (
+            patch.object(config_resize, "_values_text", return_value="6"),
+            pytest.raises(UnsupportedEntryError, match="where it stands"),
+        ):
+            retype_entry(store.refs["a"], retype_ctx, "a", "x", EntryStyle())
+        assert store.render() == "a = 1"

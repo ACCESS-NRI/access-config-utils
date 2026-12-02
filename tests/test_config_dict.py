@@ -16,11 +16,13 @@ see that a call arrived, rather than inferring it from text that happened to com
 import copy
 import pickle
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
-from conftest import FakeContext, FakeStore, entry_node, value_node
+from conftest import FakeContext, FakeStore, SavesAtomically, entry_node, value_node
 from lark import Tree
+from ruamel.yaml import YAML
 
 from access.config.config_dict import Config, ConfigBlockList, ConfigList, ConfigRecord
 from access.config.grammar_values import UnsupportedEntryError
@@ -113,6 +115,32 @@ class TestUpdatingAnExistingKey:
         assert config["d"] is None
         assert store.asked("replace") == []
 
+    def test_a_scalar_the_store_writes_as_a_list_is_held_as_one(self, store) -> None:
+        """Test a scalar given a list, which a parser taking type changes writes as one."""
+        nodes = (value_node(text="7"), value_node(text="8"))
+        listed = EntryRef("key_list", (entry_node("key_list", "a", *nodes),), nodes)
+        config = Config(store)
+
+        with patch.object(store, "replace", side_effect=lambda key, value: store.refs.__setitem__(key, listed)):
+            config["a"] = [7, 8]
+
+        assert isinstance(config["a"], ConfigList)
+        assert config["a"] == [7, 8]
+        assert config["a"]._key == "a"
+
+    def test_a_list_the_store_writes_as_a_scalar_is_held_as_the_scalar(self, store) -> None:
+        """Test that a list a caller still holds no longer writes: it would write a list."""
+        config = Config(store)
+        held = config["b"]
+
+        config["b"] = 5
+
+        assert config["b"] == 5
+        with pytest.raises(TypeError, match="no longer holds a list"):
+            held.append(3)
+        assert held == [1, 2]
+        assert store.asked("replace") == [("b", 5)]
+
     def test_a_valueless_entry_gains_a_value(self, store) -> None:
         """Test that ``d =`` becomes ``d = 1`` through the store, where it stands."""
         config = Config(store)
@@ -189,6 +217,141 @@ class TestAddingAKey:
         assert store.asked("created_block_style") == [store.refs["blk"].entry_nodes[0]]
         assert inner.fallback_style.indent == "  "
         assert inner.asked("add_path") == [(("x",), 1)]
+
+
+def read_by_ruamel(text: str) -> Any:
+    """Return the value of ``v`` as a round-trip ruamel.yaml load reads *text*."""
+    yaml = YAML()
+    yaml.preserve_quotes = True
+    return yaml.load(text)["v"]
+
+
+class TestValuesOfSubclassesOfBuiltins:
+    """A value of a subclass of a builtin, as ruamel.yaml reads them, is that builtin."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [("v: 1.5", 1.5), ('v: "s"', "s"), ("v: 0x1f", 31), ("v: &x true", True)],
+        ids=["ScalarFloat", "DoubleQuotedScalarString", "HexInt", "ScalarBoolean"],
+    )
+    def test_an_update_writes_and_holds_the_builtin(self, store, text: str, expected: Any) -> None:
+        """Test that the store is given, and the dict holds, a value of the builtin type."""
+        value = read_by_ruamel(text)
+        assert type(value) is not type(expected)
+        config = Config(store)
+
+        config["a"] = value
+
+        ((_, written),) = store.asked("replace")
+        assert type(written) is type(expected) and written == expected
+        assert type(config["a"]) is type(expected)
+
+    def test_an_anchored_boolean_is_a_bool_not_an_int(self) -> None:
+        """Test that a new key given an anchored ``true`` is written as a logical.
+
+        ``ScalarBoolean`` is an ``int``: taken for one, it would be written as ``1``.
+        """
+        store = FakeStore({}, added={"z": ref("key_value", "z")})
+        config = Config(store)
+
+        config["z"] = read_by_ruamel("v: &x true")
+
+        ((_, written),) = store.asked("add_path")
+        assert written is True
+
+    def test_lists_and_dicts_are_made_plain_throughout(self, store) -> None:
+        """Test that the elements of a list, and the values of a new block, are builtins."""
+        inner = FakeStore({}, added={"x": ref("key_value", "x")})
+        store._added["blk"] = ref("key_block", "blk")
+        store.child = lambda reference, index=0: inner  # type: ignore[method-assign]
+        config = Config(store)
+
+        config["b"] = read_by_ruamel("v: [1.5, 2.5]")
+        config["blk"] = read_by_ruamel("v: {x: 3.5}")
+
+        ((_, elements),) = store.asked("replace")
+        assert [type(element) for element in elements] == [float, float]
+        ((_, value),) = inner.asked("add_path")
+        assert type(value) is float
+
+    def test_a_record_is_made_plain(self) -> None:
+        """Test that the values of a record reach the store as builtins."""
+        store = FakeStore({}, added={"r": records_ref("r", "x=1")})
+        config = Config(store)
+
+        config["r"] = [read_by_ruamel('v: {value: "fixed", surface_value: 1.0e-6}')]
+
+        ((_, record, _),) = store.asked("add_path")
+        assert record == {"value": "fixed", "surface_value": 1e-6}
+        assert [type(item) for item in record.values()] == [str, float]
+
+
+def floats_ref(category: str, key: str, *texts: str) -> EntryRef:
+    """Return a reference of *category* whose values are the floats *texts* spell."""
+    nodes = tuple(value_node("float", text) for text in texts)
+    return EntryRef(category, (entry_node(category, key, *nodes),), nodes)
+
+
+class TestAnIntForAFloat:
+    """An ``int`` given for a key that holds floats only is written as a ``float``."""
+
+    @pytest.fixture
+    def floats(self) -> FakeStore:
+        """Return a store holding a float, a list of floats and a list of mixed types."""
+        mixed = (value_node("float", "1.5"), value_node("integer", "2"))
+        return FakeStore(
+            {
+                "f": floats_ref("key_value", "f", "1800.0"),
+                "l": floats_ref("key_list", "l", "1.0", "2.0"),
+                "m": EntryRef("key_list", (entry_node("key_list", "m", *mixed),), mixed),
+            }
+        )
+
+    def test_a_scalar(self, floats) -> None:
+        """Test ``dt = 1800.0`` given ``900``, as YAML gives a whole number."""
+        config = Config(floats)
+
+        config["f"] = 900
+
+        assert floats.asked("replace") == [("f", 900.0)]
+        assert type(config["f"]) is float
+
+    @pytest.mark.parametrize(
+        ("change", "expected", "origins"),
+        [
+            pytest.param(lambda config: config.__setitem__("l", [3, 4]), [3.0, 4.0], None, id="assigned"),
+            pytest.param(lambda config: config["l"].__setitem__(0, 5), [5.0, 2.0], None, id="element"),
+            pytest.param(lambda config: config["l"].append(3), [1.0, 2.0, 3.0], [0, 1, None], id="append"),
+        ],
+    )
+    def test_a_list_of_floats(self, floats, change, expected, origins) -> None:
+        """Test that each ``int`` given to a list of floats only is a ``float``."""
+        config = Config(floats)
+
+        change(config)
+
+        ((_, written, *rest),) = floats.asked("replace")
+        assert written == expected and [type(value) for value in written] == [float] * len(expected)
+        assert rest == ([] if origins is None else [origins])
+        assert [type(value) for value in config["l"]] == [float] * len(expected)
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [
+            pytest.param("m", [3, 4], id="list-of-mixed-types"),
+            pytest.param("f", True, id="bool"),
+            pytest.param("f", 2**53 + 1, id="beyond-what-a-float-holds-exactly"),
+        ],
+    )
+    def test_what_stays_as_it_is(self, floats, key: str, value: Any) -> None:
+        """Test a mixed list, a ``bool`` and too big an ``int``: each is left as it is."""
+        config = Config(floats)
+
+        config[key] = value
+
+        ((asked, written),) = floats.asked("replace")
+        # repr tells 3 from 3.0, and True from 1, which == does not.
+        assert (asked, repr(written)) == (key, repr(value))
 
 
 class TestAddingBelowABlockWithNoBody:
@@ -522,6 +685,13 @@ def test_save_writes_what_the_store_renders(store, tmp_path: Path, as_path: type
     Config(store).save(as_path(target))
 
     assert target.read_bytes() == b"a = 1\r\nb = 2"
+
+
+class TestSave(SavesAtomically):
+    @pytest.fixture
+    def written(self) -> tuple[Config, str]:
+        """Return a configuration over a store that renders a line, and that line."""
+        return Config(FakeStore(text="a = 1\n")), "a = 1\n"
 
 
 def test_save_leaves_the_file_alone_when_rendering_fails(store, tmp_path: Path) -> None:
@@ -924,6 +1094,12 @@ class TestRename:
             config.rename("a", "z")
 
         assert list(config) == ["a", "b", "c", "d"]
+
+
+def test_file_order_is_what_the_store_reports(store) -> None:
+    """Test that the order of the entries is asked of the store, which owns the tree."""
+    assert Config(store).file_order() == [("a", None), ("b", None), ("c", None), ("d", None)]
+    assert store.asked("file_order") == [None]
 
 
 def test_a_block_of_a_subclass_is_of_that_subclass(store) -> None:

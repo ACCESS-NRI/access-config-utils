@@ -36,10 +36,15 @@ normalisation and the tree update.
 
 from __future__ import annotations
 
+import errno
 import os
+import stat
+import tempfile
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, SupportsIndex
+
+from ruamel.yaml.scalarbool import ScalarBoolean
 
 from access.config.grammar_contract import KEY_BLOCK, KEY_LIST, KEY_VALUE
 from access.config.grammar_values import UnsupportedEntryError
@@ -66,10 +71,11 @@ class ConfigList(list):
     Writing an element changes one token, in the notation it was written in. A list that
     grows or shrinks is laid out afresh around the elements that stay: those keep their
     text, comments included, and a new element is written like its neighbours, on their
-    line or on a line of its own, and has their type when they all have one. A list keeps at
-    least two elements, and one whose values are written with repeat counts, array
-    qualifiers or in more than one assignment can be rewritten but not resized. The elements
-    a repeat count stands for are rewritten only together, all alike.
+    line or on a line of its own, and has their type when they all have one; an ``int``
+    given to a list of floats only is written as a ``float``. A list keeps at least two
+    elements, and one whose values are written with repeat counts, array qualifiers or in
+    more than one assignment can be rewritten but not resized. The elements a repeat count
+    stands for are rewritten only together, all alike.
 
     A list of records, which the file writes one entry per record, keeps at least one
     instead, and hands each record out as a ``ConfigRecord``: a dict that is read only,
@@ -84,7 +90,7 @@ class ConfigList(list):
     """
 
     _store: ConfigStore  # The store holding the list's entry.
-    _key: str  # The key the list is stored under in that store.
+    _key: str | None  # The key the list is stored under in that store; None once it is not.
 
     def __init__(self, data: list[Any], store: ConfigStore, key: str) -> None:
         super().__init__()
@@ -98,9 +104,15 @@ class ConfigList(list):
         *origins* is, for a list of a different length, the position of the old element each
         new one stands in for (``None`` for a new one); ``None`` for the same length.
         """
-        plain = [_plain(value) for value in values]
+        if self._key is None:
+            raise TypeError("The key this list was read from no longer holds a list")
+        plain = _widened([_plain(value) for value in values], list(self))
         self._store.replace(self._key, plain, origins)
         self._hold(plain)
+
+    def _detach(self) -> None:
+        """Stand for no entry, as the key no longer holds a list: a write then raises."""
+        self._key = None
 
     def _hold(self, values: list[Any]) -> None:
         """Hold *values*, which the file already does, in place of what the list held."""
@@ -218,13 +230,82 @@ class ConfigRecord(dict):
 
 
 def _plain(value: Any) -> Any:
-    """Return *value* as plain data: a record as a ``dict``, anything else as it is."""
-    return dict(value) if isinstance(value, ConfigRecord) else value
+    """Return *value* as plain data: a record a ``dict``, a builtin's subclass the builtin.
+
+    A list or a dict is made plain item by item.
+    """
+    # ruamel.yaml reads every float as a ScalarFloat, a quoted string as a str subclass, and
+    # an anchored boolean as a ScalarBoolean, an int that stands for a bool.
+    if isinstance(value, ScalarBoolean):
+        return bool(value)
+    if isinstance(value, dict):
+        return {key: _plain(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_plain(item) for item in value]
+    if isinstance(value, str):
+        return str.__str__(value)
+    if isinstance(value, int) and not isinstance(value, bool):
+        return int(value)
+    if isinstance(value, float):
+        return float(value)
+    return value
+
+
+def _widened(value: Any, current: Any) -> Any:
+    """Return *value* with each ``int`` in it a ``float``, if *current* holds only floats.
+
+    As YAML gives ``1800`` for ``dt = 1800.0``. An ``int`` beyond 2**53, which a float may
+    not hold exactly, is left as it is, to be refused.
+    """
+    held = current if isinstance(current, list) else [current]
+    if any(type(item) is not float for item in held):
+        return value
+
+    def widen(item: Any) -> Any:
+        return float(item) if type(item) is int and abs(item) <= 2**53 else item
+
+    return [widen(item) for item in value] if isinstance(value, list) else widen(value)
 
 
 def _held(values: Iterable[Any]) -> list[Any]:
     """Return what stands for *values* in a list: a record for a dict, else the value."""
     return [ConfigRecord(value) if isinstance(value, dict) else value for value in values]
+
+
+def _write_file(path: str | os.PathLike[str], text: str, follow_symlinks: bool, atomic: bool) -> None:
+    """Write *text* as UTF-8 to the file at *path*, as ``save`` says."""
+    data = text.encode("utf-8")
+    target = Path(path).resolve()
+    if not target.is_file():
+        # Nothing to replace: a new file, or no regular file at all, as /dev/stdout is.
+        Path(path).write_bytes(data)
+        return
+    if os.access(target, os.R_OK) and target.read_bytes() == data:
+        return
+    if not os.access(target, os.W_OK):
+        # Replacing a file takes leave of its directory only; writing it, of the file.
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(path))
+    # What is replaced: the file a link at *path* points to, or else the link itself.
+    place = target if follow_symlinks else Path(path).parent.resolve() / Path(path).name
+    try:
+        handle, name = tempfile.mkstemp(dir=place.parent, prefix=f".{place.name}.")
+    except PermissionError:
+        if atomic or place != target:
+            # Writing over the file in place is not atomic, and would write through a link.
+            raise
+        target.write_bytes(data)
+        return
+    temporary = Path(name)
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.chmod(stat.S_IMODE(target.stat().st_mode))
+        temporary.replace(place)
+    finally:
+        # Gone once it has taken the old file's place: still there only after a failure.
+        temporary.unlink(missing_ok=True)
 
 
 class ConfigBlockList(list):
@@ -338,22 +419,36 @@ class Config(dict):
         A key written without a value takes a scalar where it stands: its line is kept,
         and the value is written into it.
 
+        A value of another type than the key's, a list for a scalar or the reverse included,
+        is written where the old one was if the parser was made to take it
+        (``ConfigParser``'s *type_changes*); by default it raises ``TypeError``.
+
+        A value of a subclass of ``bool``, ``int``, ``float`` or ``str`` is written, and
+        held, as that builtin, so that a value read by ``YAMLParser``, which reads every
+        float as a ruamel.yaml ``ScalarFloat``, can be assigned as it is. An ``int`` given
+        for a key that holds a ``float``, or a list of floats only, is written and held as a
+        ``float``: ``900`` over ``1800.0`` is ``900.0``.
+
         Args:
             key (str): The key to assign to. For a new key, the name is written into the
                 file as given, while the dict entry uses the normalised form.
             value (Any): The new value.
 
         Raises:
-            TypeError: If the new value's type does not match the existing one, or -- as
-                ``UnsupportedEntryError`` -- if the format cannot express the new value, or
-                cannot write it into the line of a key that has none.
+            TypeError: If the new value's type does not match the existing one and the
+                parser does not take the change, or -- as ``UnsupportedEntryError`` -- if
+                the format cannot express the new value, or cannot write it into the line
+                of a key that has none or where the old value was.
             ValueError: If a list would have fewer than two elements, or could not change
                 length, or a new key name is unusable, or a key without a value is assigned
-                more than once in the file.
+                more than once in the file, or a value whose type changes is assigned more
+                than once or written with array qualifiers, skipped positions or a repeat
+                count.
             SyntaxError: If a ``dict`` is assigned to a key that already exists.
         """
         raw_key = key
         key = self._store.ctx.normalise_key(key)
+        value = _plain(value)
 
         if key not in self:
             self._add(key, raw_key, value)
@@ -367,16 +462,21 @@ class Config(dict):
         elif isinstance(value, dict):
             raise SyntaxError("Trying to assign a new value to an entire block")
         else:
-            if isinstance(value, list):
-                value = [_plain(item) for item in value]
+            value = _widened(value, dict.__getitem__(self, key))
             self._store.replace(key, value)
-            if isinstance(value, list):
+            stored = dict.get(self, key)
+            if isinstance(value, list) and isinstance(stored, ConfigList):
                 # Update the list already stored rather than making a new one, so that a
                 # caller holding it sees what the file now holds.
-                stored = dict.get(self, key)
-                assert isinstance(stored, ConfigList)
                 stored._hold(value)
+            elif isinstance(value, list):
+                # A scalar the file now writes as a list, as the parser may let it.
+                stored = self._wrap(key, self._store.refs[key])
             else:
+                if isinstance(stored, ConfigList):
+                    # A list the file now writes as a scalar: a caller holding it may not
+                    # write through it, or the file would hold a list again.
+                    stored._detach()
                 stored = value
             super().__setitem__(key, stored)
 
@@ -389,7 +489,7 @@ class Config(dict):
         # A list of dicts is a list of records, which the file writes one entry per record.
         records = isinstance(value, list) and len(value) > 0 and all(isinstance(item, dict) for item in value)
         anchor, path = self._nearest_addable()
-        first = _plain(value[0]) if records else value
+        first = value[0] if records else value
         keys, ref, written, rest = anchor._write_path([*path, raw_key], first, KEY_VALUE if records else None)
         if len(keys) == 1:
             dict.__setitem__(self, key, self._wrap(key, ref))
@@ -512,6 +612,42 @@ class Config(dict):
             for block in moved:
                 block._parent = (self, new)
 
+    def file_order(self) -> list[tuple[str, int | None]]:
+        """Return the entries of the configuration in the order the file writes them.
+
+        The dict holds a key where the file first writes it, with all its values. A file
+        can write a key's entries apart, though: the records of a field table method, an
+        entry each, may have other methods between them, and a Fortran namelist may assign
+        a variable twice. This gives the entries in the order of the file, as
+        ``(key, index)`` pairs:
+
+        - a key the dict holds as a list of items, an entry each, has a pair per item, with
+          its index in that list: the records of a field table method, or the occurrences
+          of a Fortran group written more than once, a ``ConfigBlockList``;
+        - any other key has one pair, with ``None``, at the last entry that writes it, also
+          where its value comes from several: a variable assigned twice, an array gathered
+          from indexed entries, or a block merged from several.
+
+        Returns:
+            list[tuple[str, int | None]]: Each entry's key, as the dict holds it, and record
+                index.
+
+        Examples:
+            >>> from access.config import FieldTableParser
+            >>> table = FieldTableParser().parse(
+            ...     '"prog_tracers", "ocean_mod", "temp"\\n'
+            ...     '  "rayleigh", "A", "itable=1"\\n'
+            ...     "  restart_file = old.nc\\n"
+            ...     '  "rayleigh", "B", "itable=2" /\\n'
+            ... )
+            >>> temp = table["prog_tracers"]["ocean_mod"]["temp"]
+            >>> list(temp)
+            ['rayleigh', 'restart_file']
+            >>> temp.file_order()
+            [('rayleigh', 0), ('restart_file', None), ('rayleigh', 1)]
+        """
+        return self._store.file_order()
+
     def _is_anchor(self) -> bool:
         """Report whether a deletion below this configuration leaves its container alone.
 
@@ -622,22 +758,39 @@ class Config(dict):
         """Override method to write the configuration back out as text."""
         return self._store.render()
 
-    def save(self, path: str | os.PathLike[str]) -> None:
+    def save(self, path: str | os.PathLike[str], *, follow_symlinks: bool = True, atomic: bool = False) -> None:
         """Write the configuration to the file at *path*, as ``str`` gives it.
 
         The path is always given: a configuration does not remember the file it was read
         from. The text is written as UTF-8, with the line endings the configuration holds.
 
+        A file that already holds the text is not written at all. Any other is replaced
+        whole or not at all: the text is written to a new file beside it, given its mode
+        and flushed to the disk, which then takes its place, so that a failed write, as on
+        a full disk, leaves the file as it was. A symbolic link is followed, and the file it
+        points to replaced, unless *follow_symlinks* is false: the link itself is then
+        replaced by the new file, and the file it pointed to left as it was. A file the
+        caller may not write is refused, as writing it would be. Other hard links to the
+        file go on holding the old text, and the new file belongs to whoever saves it. A
+        path that is no regular file, such as ``/dev/stdout``, and a file in a directory
+        where no new file can be made, are written over in place instead; a link that is
+        not followed, or a file when *atomic* is true, is refused in such a directory.
+
         Args:
             path (str | os.PathLike[str]): The file to write, replaced if it exists.
+            follow_symlinks (bool): Whether a symbolic link at *path* is followed, and the
+                file it points to replaced, or replaced itself. A configuration kept in a
+                repository may need the second: the edit then stays in the repository,
+                rather than reaching a file outside it that others share.
+            atomic (bool): Whether a file that cannot be replaced whole, because no new file
+                can be made in its directory, is refused rather than written over in place,
+                which a failed write can leave cut short.
 
         Raises:
             OSError: If the file cannot be written.
         """
         # Written out first, so that a configuration that cannot be leaves the file alone.
-        text = str(self)
-        with Path(path).open("w", encoding="utf-8", newline="") as stream:
-            stream.write(text)
+        _write_file(path, str(self), follow_symlinks, atomic)
 
     def __reduce_ex__(self, protocol: SupportsIndex) -> tuple[Any, ...]:
         """Copy and pickle as a plain dict: the parse tree is not data."""

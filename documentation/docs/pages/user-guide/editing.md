@@ -51,12 +51,20 @@ This prints the whole file, with the three new values:
 
 A new value is written in the same notation as the one it replaces. A string keeps the same quotes,
 unless the new string contains that quote character, in which case the other one is used. A logical
-is spelled in the same way: `T` becomes `F`, and `.false.` becomes `.true.`. A number keeps its
-exponent letter when it has one, so a `d` stays a `d`.
+is spelled in the same way: `T` becomes `F`, and `.false.` becomes `.true.`. A real keeps the
+notation of the one it replaces: its exponent letter, so a `d` stays a `d`, the number of digits in
+its exponent, a `+` before it, and a point with no digits after it. Over `1.e-6`, `2e-6` is written
+`2.e-6`, over `1.0D-06` it is `2.0D-06`, and over `1.0d0`, `2.5` is `2.5d0`. Only the notation is
+copied: the digits are always the fewest that read back as the value. A real with no exponent stays
+without one where Python writes it without one, and an exponent that Python adds is written without
+padding, as `1e-6`.
 
-The new value has to be of the same type as the old one. The type is checked exactly: an `int` is
-not a `float`, a `bool` is not an `int`, and a NumPy number is not a Python one. A value of another
-type raises `TypeError`. For example, we try to give an integer a `float`:
+The new value has to be of the same type as the old one. The type is checked exactly: a `float` is
+not an `int`, a `bool` is not an `int`, and a NumPy integer is not a Python one. A value of another
+type raises `TypeError`. There is one exception: a whole number given for a real is that real, so an
+`int` assigned to a key that holds a `float` is written, and held, as a `float`. A time step of
+`1800.0` given `900` becomes `900.0`. The other way round is refused, as we see when we try to
+give an integer a `float`:
 
 ```python
 try:
@@ -71,8 +79,50 @@ This prints:
 Trying to change value type
 ```
 
-If you do want to give a key a value of another type, delete the key and assign it again. It is then
-written as a new entry, at the end of its block.
+If you do want to give a key a value of another type, make the parser take it, with its
+`type_changes` argument. The new value is then written where the old one was: the rest of the line
+and its comment stay, and a value of the old one's type keeps its notation, such as its quotes. With `type_changes="shape"`, a scalar can become a list and a list a scalar, as long as the
+values keep the one type that the old ones have. With `type_changes="any"`, a value of any type can
+take the place of any other. The default, `"refuse"`, raises `TypeError` as above. Here we make a
+scalar a list and a list a scalar:
+
+```python
+config = FortranNMLParser(type_changes="shape").parse(Path("ice_in").read_text())
+setup = config["setup_nml"]
+setup["dumpfreq"] = ["y", "m"]
+setup["histfreq"] = "m"
+print(str(config))
+```
+
+This prints:
+
+```text
+&setup_nml
+  conserv_check = .false.
+  diagfreq = 960
+  dumpfreq = "y", "m"
+  histfreq = "m"
+  npt = 35040
+/
+```
+
+Under `"shape"`, `setup["npt"] = "x"` still raises `TypeError`, because a string is not an integer.
+Whatever the policy, an entry that says more than its values cannot change its type, because new
+text would drop what it says: an entry assigned more than once, one written with array qualifiers,
+skipped positions or a repeat count, and a list written over several lines, with the comments that
+end them, raise `ValueError`. So does a list of fewer than two values, which is a scalar. A block and
+a list of field table records never change their type, and raise `TypeError`. To give any of those a
+value of another type, delete the key and assign it again. It is then written as a new entry, at the
+end of its block.
+
+A list that you hold stops standing for its key once the key holds a scalar: writing through it then
+raises `TypeError`, as it would otherwise make the key a list again.
+
+A value of a subclass of `bool`, `int`, `float` or `str` counts as that type, and is written and held
+as it. The values ruamel.yaml reads are such subclasses: a float from a YAML file read by
+`YAMLParser` is a `ScalarFloat`, a quoted string a `str` subclass, and an anchored boolean a
+`ScalarBoolean`, which is taken for the `bool` it stands for. So a value read from a YAML file can be
+assigned as it is.
 
 ## Lists
 
@@ -99,7 +149,8 @@ This prints the list, and then its line in the file:
 
 The elements that stay keep their text, comments included. A new element is written like its
 neighbours, on their line or on a line of its own. If the elements of the list all have the same
-type, the new element has to have that type too. To see where a new element goes, we use a list that
+type, the new element has to have that type too, except that an `int` given to a list of `float`s is
+written as a `float`. To see where a new element goes, we use a list that
 is written with one element on each line:
 
 ```fortran title="history.nml"
@@ -140,8 +191,9 @@ holding the same values. `copy.deepcopy` and `pickle` give plain dicts and lists
 
 - A list keeps at least two elements, because a single value is a scalar. Removing elements so that
   fewer than two are left raises `ValueError`.
-- A list cannot become a scalar, and a scalar cannot become a list. This is a change of type, and it
-  raises `TypeError`. Delete the key and assign it again instead.
+- A list cannot become a scalar, and a scalar cannot become a list, unless the parser was made to
+  take a change of type, as [Changing a value](#changing-a-value) describes. Otherwise it raises
+  `TypeError`.
 - A list whose elements all have the same type keeps that type. Adding an element of another type
   raises `TypeError`. A list of mixed types, such as a Fortran derived type written as a list of its
   components, still accepts an element of any type.
@@ -342,7 +394,9 @@ The first of the two elements could have been changed, but the second could not,
 
 | Edit | Raises |
 |---|---|
-| Giving a value another type, a list in place of a scalar, or a scalar in place of a list; adding an element of another type to a list whose elements all have one type | `TypeError` |
+| Giving a value another type, a list in place of a scalar, or a scalar in place of a list; adding an element of another type to a list whose elements all have one type; unless the parser takes it (`type_changes`) | `TypeError` |
+| Changing the type of a value assigned more than once, or written with qualifiers, skipped positions, a repeat count or over several lines; giving a scalar a list of fewer than two values | `ValueError` |
+| Writing through a list held from before its key became a scalar | `TypeError` |
 | Assigning `None` to a key that has a value, or a list to a key that has none | `TypeError` |
 | Giving a value to a key without a value that the file assigns more than once | `ValueError` |
 | Giving a value to a key without a value whose line it cannot be written into | `UnsupportedEntryError` |
