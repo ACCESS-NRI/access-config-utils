@@ -179,7 +179,32 @@ This prints the settings in use of both blocks:
 {'global_row_length': '192', 'global_rows': '144'}
 ```
 
-`enable` and `ignore` still change only the settings of the section they are called on.
+`enable` and `ignore` read the blocks in the same way. They change a setting in whichever block
+writes it last, and delete the lines that Rose reads over from every block of the name. A setting
+that no block writes is added to the section they are called on. Here we enable `model_levels`,
+which the second block ignores, and ignore `global_row_length`, which the first block writes:
+
+```python
+nlsizes = sizes.active()["namelist:nlsizes"]
+nlsizes.enable("model_levels", "70")
+nlsizes.ignore("global_row_length")
+print(str(sizes))
+```
+
+This prints the file with both changes made where Rose reads the settings:
+
+```text
+[!namelist:nlsizes]
+!global_row_length=192
+
+[namelist:nlsizes]
+global_rows=144
+model_levels=70
+```
+
+An assignment, by contrast, changes a setting where the blocks of its own section write it. A
+later block of the name in the other state still overrides it, as it does for Rose. Use `enable`
+to give such a setting a value that Rose reads.
 
 ## Editing
 

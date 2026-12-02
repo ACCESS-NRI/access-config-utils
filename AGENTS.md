@@ -488,12 +488,17 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   assignment), plus `Config.file_order` for the order: `refs` and the dict are in the
   order keys are *first* written, and Rose reads a name in the state written *last*. A name in
   several states is left written once, where it was last; a section in several states is
-  refused, since settling it would delete settings. The one exception is the `active` of a
-  section whose name is written in several states (`[!s]` and `[s]`): Rose reads every block
-  of the name as one section, so it reads them through `ConfigStore.merged_child`, one store
-  over the blocks of all those keys in file order. `file_order` cannot give that order, since
-  each key merges its own blocks and is placed at its last. The root's `active` still returns
-  the live section of the key in use, so a write through it goes to that key's blocks.
+  refused, since settling it would delete settings. The one exception is a section whose name
+  is written in several states (`[!s]` and `[s]`): Rose reads every block of the name as one
+  section, so its `active` reads them through `ConfigStore.merged_child`, one store over the
+  blocks of all those keys in file order, and its `enable` and `ignore` find a setting the
+  same way. They change it in the section `ConfigStore.block_writing_last` names and delete
+  the lines Rose reads over from every section of the name. `file_order` cannot give that
+  order, since each key merges its own blocks and is placed at its last. Only sections count
+  as blocks of the name, and a section deleted reads only its own (`_sections`). The root's
+  `active` still returns the live section of the key in use: a new setting goes there, but an
+  assignment to one it holds changes that section's entry, which a later block of the other
+  state can override. `enable` is what writes where Rose reads.
 - `ConfigParser.repeated_blocks` says what a block written twice means: `"merge"` (the default)
   reads one block holding both, `"separate"` keeps each occurrence as a block of its own, in a
   `ConfigBlockList`. Fortran is `"separate"`, because its `READ` stops at the first group of a

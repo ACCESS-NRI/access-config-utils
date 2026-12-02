@@ -120,6 +120,20 @@ class ConfigStore:
         merged = Tree(bodies[-1].data, [child for body in bodies for child in body.children])
         return ConfigStore(merged, self.ctx, addable=False)
 
+    def block_writing_last(self, keys: Sequence[str], entry_key: str) -> str:
+        """Return which of the ``key_block`` keys *keys* writes *entry_key* last.
+
+        *entry_key* is a key of the store ``merged_child`` returns for *keys*, so the entry
+        that store reads for it is in the blocks of the key returned.
+        """
+        last = self.merged_child(keys).refs[entry_key].entry_nodes[-1]
+        return next(
+            key
+            for key in keys
+            for entry in self.refs[key].entry_nodes
+            if any(node is last for node in entry.iter_subtrees_topdown())
+        )
+
     def replace(self, key: str, value: Any, origins: Sequence[int | None] | None = None) -> None:
         """Write a new value into an entry that already exists.
 

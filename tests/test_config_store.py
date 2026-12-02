@@ -652,6 +652,21 @@ class TestMergedChild:
 
         assert not store.merged_child(["c", "d"]).addable
 
+    @pytest.mark.parametrize(
+        ("text", "entry_key", "key"),
+        [
+            ("c<\nx = 1\ny = 1\n>\nd<\nx = 2\n>\nc<\nz = 3\n>\n", "x", "d"),
+            ("c<\nx = 1\ny = 1\n>\nd<\nx = 2\n>\nc<\nz = 3\n>\n", "y", "c"),
+            ("c<\nx = 1\n>\nd<\nx = 2\n>\nc<\nx = 3\n>\n", "x", "c"),
+        ],
+        ids=["between", "only-in-one", "again-later"],
+    )
+    def test_the_block_writing_an_entry_last(self, ctx, text, entry_key, key) -> None:
+        """Test that the key named is the one whose blocks hold the entry merged last."""
+        store = parsed(ctx, text)
+
+        assert store.block_writing_last(["c", "d"], entry_key) == key
+
 
 class TestFillingAValuelessEntry:
     """Handing a scalar for an entry with no value to the rewrite, with a style to copy."""
