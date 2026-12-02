@@ -130,9 +130,13 @@ def _float_to_str(value: float, token_text: str) -> str:
             return f"{significand}e{int(power)}"
         return text[:-1] if mantissa.endswith(".") and text.endswith(".0") else text
 
-    negative, digits, exponent = Decimal(repr(value)).normalize().as_tuple()
+    negative, digits, exponent = Decimal(repr(value)).as_tuple()
     assert isinstance(exponent, int)
-    power = exponent + len(digits) - 1
+    # Trailing zeros are dropped here, as Decimal.normalize would round to the precision of
+    # the global decimal context, which a caller may have lowered.
+    while len(digits) > 1 and digits[-1] == 0:
+        digits, exponent = digits[:-1], exponent + 1
+    power = exponent + len(digits) - 1 if any(digits) else 0
     first, rest = str(digits[0]), "".join(str(digit) for digit in digits[1:])
     if rest:
         significand = f"{first}.{rest}"

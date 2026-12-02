@@ -10,6 +10,7 @@ on parse, one on assignment, two only when a key is added -- so exercising a typ
 the parser leaves parts of its handler untouched.
 """
 
+import decimal
 import math
 from pathlib import Path
 
@@ -219,6 +220,17 @@ class TestFloatNotation:
         handler = VALUE_TYPE_HANDLER_REGISTRY["double"]
         for value in [0.1, 1 / 3, -123456.789, 6.02214076e23, 1e22, 5e-324, 1.7976931348623157e308]:
             assert identical_values(handler.from_token(handler.to_token(value, token)), value)
+
+    def test_the_digits_do_not_depend_on_the_decimal_context(self) -> None:
+        """Test a caller that lowered the precision of the global decimal context.
+
+        ``Decimal.normalize`` rounds to it: 1.2345678901234567 was written ``1.2346e0``.
+        """
+        with decimal.localcontext() as context:
+            context.prec = 5
+            written = VALUE_TYPE_HANDLER_REGISTRY["float"].to_token(1.2345678901234567, "1.0e0")
+
+        assert written == "1.2345678901234567e0"
 
     def test_each_part_of_a_complex_has_the_notation_of_that_part(self) -> None:
         """Test ``(1.0e-2, -2.0)``, whose parts are written in two notations."""
