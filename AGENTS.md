@@ -265,7 +265,8 @@ CI (`.github/workflows/ci.yml`): pre-commit, PyPA build, conda build, then pytes
 3.11/3.12/3.13 with coverage uploaded to Codecov, and the strict documentation build. The
 ruleset of `main` requires a pull request's branch to be up to date with `main`, and
 `semi_linear_history.yml` fails one whose branch contains a merge commit: rebase it rather than
-merging `main` into it. Releases are tag-driven (`v*` → PyPI + anaconda); there is nothing to run locally for a release.
+merging `main` into it. Releases are tag-driven (`v*` → PyPI + anaconda); there is nothing to
+run locally for a release.
 
 ## Conventions
 
