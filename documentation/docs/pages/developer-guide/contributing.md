@@ -214,6 +214,30 @@ changing a docstring or a page, also build the documentation in strict mode, as 
 `AGENTS.md`, the README, the task guides in `skills/` and these pages state names, counts and rules.
 If your change affects one of them, update them in the same change, because nothing checks them.
 
+## Pull requests
+
+The history of the main branch is semi-linear. This means that each pull request is merged with a
+merge commit of its own, but its branch is rebased onto the tip of `main` first and holds no merge
+commit itself. GitHub merges a pull request only once its branch is up to date with `main`. The
+`Enforce Semi-Linear History` workflow also fails a pull request whose branch contains a merge
+commit.
+
+To bring your branch up to date, rebase it onto `main` and push it again:
+
+```bash
+git fetch origin
+git rebase -S origin/main
+git push --force-with-lease --force-if-includes
+```
+
+`main` takes only signed commits, and a rebase makes new ones: `-S` signs them, unless
+`commit.gpgsign` already does. `--force-if-includes`, from git 2.30, refuses the push when the
+branch on GitHub holds a commit that yours never included, such as a suggestion committed during
+the review, rather than overwriting it.
+
+Don't use the "Update branch" button of the pull request to merge `main` into the branch. By default
+it adds a merge commit, which the workflow refuses.
+
 ## Releases
 
 A release is made by tagging a commit of the main branch with a tag that starts with `v`, such as
