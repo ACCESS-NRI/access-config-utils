@@ -262,8 +262,10 @@ The date at the foot of each page comes from git, so a page that has not been co
 makes the strict build warn.
 
 CI (`.github/workflows/ci.yml`): pre-commit, PyPA build, conda build, then pytest on
-3.11/3.12/3.13 with coverage uploaded to Codecov, and the strict documentation build. Releases
-are tag-driven (`v*` → PyPI + anaconda); there is nothing to run locally for a release.
+3.11/3.12/3.13 with coverage uploaded to Codecov, and the strict documentation build. The
+ruleset of `main` requires a pull request's branch to be up to date with `main`, and
+`semi_linear_history.yml` fails one whose branch contains a merge commit: rebase it rather than
+merging `main` into it. Releases are tag-driven (`v*` → PyPI + anaconda); there is nothing to run locally for a release.
 
 ## Conventions
 
