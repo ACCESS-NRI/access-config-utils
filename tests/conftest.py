@@ -534,12 +534,13 @@ class SavesAtomically:
         target.chmod(0o044)
         link.symlink_to(target)
 
-        with patch("os.access", side_effect=lambda name, mode: mode != os.W_OK or Path(name) != target):
+        with patch("os.access", side_effect=lambda name, _: Path(name) != target):
             config.save(link, follow_symlinks=False)
 
         assert not link.is_symlink()
         assert link.read_bytes() == text.encode()
         assert stat.S_IMODE(link.stat().st_mode) == 0o644
+        target.chmod(0o644)
         assert target.read_text() == "old\n"
         assert list((tmp_path / "repo").iterdir()) == [link]
 
