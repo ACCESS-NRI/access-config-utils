@@ -23,7 +23,8 @@ for an entry with no methods:
 A method is written as two strings, a name and a value; as three, a name, a method and a
 control of comma-separated parameters, ``k=v,k2=v2``; or as an assignment, ``k = v``, bare
 or in one string. A value is typed by its spelling, as the field manager types one: see
-``grammar_values``. A ``#`` in the first column of a line makes it a comment.
+``grammar_values``. A ``#`` in the first column of a line makes it a comment, and the
+blanks ending a line are not part of a value, as the field manager trims them.
 
 The configuration reads as the FMS YAML field table lays it out, its lists keyed by name:
 
@@ -50,9 +51,10 @@ the closing ``/``, a header of fewer than three strings or of three not parted b
 and an entry never closed. A file holding one does not parse.
 
 Note: the names of a record's parameters keep their case, where the field manager reads
-them in lower case. A bare key holding slashes, ``a/b = 1``, is a key of its own rather
-than a path. And an entry whose header the file writes twice reads as one, as the field
-manager adds both to one list, but a key cannot then be added to it.
+them in lower case. A key holding slashes, the bare ``a/b = 1`` or the field of the
+header naming WOMBATlite's namelist, ``"generic_wombatlite/*global*"``, is a key of its own
+rather than a path. And an entry whose header the file writes twice reads as one, as the
+field manager adds both to one list, but a key cannot then be added to it.
 
 Note: parsing takes about half a second for a field table under 10 KB, and three seconds
 for the 40 KB tables of the UFS air quality model.
@@ -131,7 +133,7 @@ quoted_assign_list: nl ws* dquote ws* key eq ws* inferred_text (comma ws* inferr
 // A comment ending with "/" would end the entry, so it is not a comment here.
 method_comment: nl entry_comment
 entry_comment: /#(?:[^\r\n]*[^\/ \t\r\n])?[ \t]*(?=\r?\n)/ -> comment
-method_blank: nl ws*
+method_blank: nl
 
 // The "/" ends the last method's line, or stands on a line of its own. The priority stops
 // a "/" on its own line being read as a blank line then a "/" ending it.
@@ -142,9 +144,13 @@ own_line_close.2: nl ws* "/" ws* NEWLINE
 dquote: "\""
 comma: ws* ","
 eq: ws* "="
-nl: NEWLINE
+// A line break, with the blanks ending the line before it, which the field manager trims
+// off. A blank line inside an entry is one of these. The blanks are not given to the line
+// they end: an optional rule at the end of every method makes parsing half as slow again.
+nl: EOL
+EOL: /[ \t]*\r?\n/
 key: KEY
-KEY: /[A-Za-z0-9_.\-\/\[\]]+/
+KEY: /[A-Za-z0-9_.*\-\/\[\]]+/
 
 %import config.inferred_string
 %import config.inferred_text

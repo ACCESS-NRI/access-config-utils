@@ -168,6 +168,14 @@ class TestHeaders:
         """Test the name of a tracer package's namelist, which holds the package's."""
         assert parser.parse(OM2)["namelists"]["ocean_mod"]["ocean_age_tracer/global"] == {"slat": -90.0, "nlat": 90.0}
 
+    def test_a_field_name_may_hold_a_wildcard(self, parser) -> None:
+        """Test the name of a WOMBATlite namelist, which holds ``/*global*``."""
+        source = '"namelists","ocean_mod","generic_wombatlite/*global*"\n/\n'
+        config = parser.parse(source)
+
+        assert config == {"namelists": {"ocean_mod": {"generic_wombatlite/*global*": {}}}}
+        assert str(config) == source
+
     def test_an_entry_with_no_methods(self, parser) -> None:
         """Test a header closed on its own line, which reads as an empty block."""
         assert parser.parse(MOM6) == {"tracer": {"atmos_mod": {"sphum": {}}, "land_mod": {"sphum": {}}}}
@@ -220,6 +228,28 @@ class TestMethods:
     def test_an_assignment_of_several_values_is_a_list(self, parser, method) -> None:
         """Test an assignment in one string, or none, holding comma-separated values."""
         assert parser.parse(f'"T", "m", "n"\n{method}\n')["t"]["m"]["n"] == {"a": [1, 2]}
+
+    @pytest.mark.parametrize(
+        ("method", "expected"),
+        [
+            pytest.param("no3_obc_src_file_name = no3_obc_segment.nc ", "no3_obc_segment.nc", id="bare"),
+            pytest.param("a = 1, 2\t", [1, 2], id="bare-list"),
+            pytest.param('"a", "b"  ', "b", id="pair"),
+            pytest.param('"a = b" ', "b", id="one-string"),
+            pytest.param('"a = 1, 2" ', [1, 2], id="one-string-list"),
+            pytest.param('"a", "b", "c=1" ', [{"value": "b", "c": 1}], id="record"),
+        ],
+    )
+    def test_blanks_may_end_a_line(self, parser, method, expected) -> None:
+        """Test that the blanks ending a line, header or method, are not part of a value.
+
+        The field manager trims each line it reads; WOMBATlite's table leaves one there.
+        """
+        source = f'"T", "m", "n" \n{method}\n/\n'
+        config = parser.parse(source)
+
+        assert list(config["t"]["m"]["n"].values()) == [expected]
+        assert str(config) == source
 
     def test_comments_and_blank_lines_inside_an_entry(self, parser) -> None:
         """Test that a comment starting its line, and a blank line, are not methods."""
@@ -302,6 +332,17 @@ class TestEditing:
         config["prog_tracers"]["ocean_mod"]["temp"]["restart_file"] = "new.res.nc"
 
         assert_written(parser, config, OM2.replace("ocean_temp_salt.res.nc", "new.res.nc", 1))
+
+    def test_the_blanks_ending_a_line_stay_on_it(self, parser) -> None:
+        """Test a value, a key and a list's length changed where blanks end the line."""
+        config = parser.parse('"T", "m", "n"\n  f = a.nc \n  g = 1, 2 \n  "h", "x" \n/\n')
+        methods = config["t"]["m"]["n"]
+
+        methods["f"] = "b.nc"
+        methods.rename("h", "k")
+        methods["g"] = [1, 2, 3]
+
+        assert_written(parser, config, '"T", "m", "n"\n  f = b.nc \n  g = 1, 2, 3 \n  "k", "x" \n/\n')
 
     def test_one_parameter_of_a_record(self, parser) -> None:
         """Test a rayleigh damping table index, the rest of the line left as it was."""
@@ -414,6 +455,17 @@ class TestAddingAMethod:
         assert_written(
             parser, config, OM2.replace("ppm_vlimiter = 3\n/\n", "ppm_vlimiter = 3\nppm-climiter = 2\n/\n", 1)
         )
+
+    def test_after_one_ending_with_blanks(self, parser) -> None:
+        """Test where the blanks ending a line go when a method is added below it.
+
+        They belong to the line break after them, so they end the new line instead.
+        """
+        config = parser.parse('"T", "m", "n"\n  f = a.nc \n/\n')
+
+        config["t"]["m"]["n"]["g"] = 2
+
+        assert_written(parser, config, '"T", "m", "n"\n  f = a.nc\n  g = 2 \n/\n')
 
     def test_in_an_entry_with_none(self, parser) -> None:
         """Test the parser's template, used where the entry has no method to copy."""
