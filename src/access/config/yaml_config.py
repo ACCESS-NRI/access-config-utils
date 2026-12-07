@@ -244,11 +244,11 @@ def _write_file(path: str | os.PathLike[str], text: str, follow_symlinks: bool, 
         return
     if os.access(target, os.R_OK) and target.read_bytes() == data:
         return
-    if not os.access(target, os.W_OK):
-        # Replacing a file takes leave of its directory only; writing it, of the file.
-        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(path))
     # What is replaced: the file a link at *path* points to, or else the link itself.
     place = target if follow_symlinks else Path(path).parent.resolve() / Path(path).name
+    if place == target and not os.access(target, os.W_OK):
+        # Replacing a file takes leave of its directory only; writing it, of the file.
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(path))
     try:
         handle, name = tempfile.mkstemp(dir=place.parent, prefix=f".{place.name}.")
     except PermissionError:
@@ -263,7 +263,11 @@ def _write_file(path: str | os.PathLike[str], text: str, follow_symlinks: bool, 
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-        temporary.chmod(stat.S_IMODE(target.stat().st_mode))
+        mode = stat.S_IMODE(target.stat().st_mode)
+        if place != target:
+            # What takes a link's place is the caller's own file: let them write it again.
+            mode |= stat.S_IWUSR
+        temporary.chmod(mode)
         temporary.replace(place)
     finally:
         # Gone once it has taken the old file's place: still there only after a failure.
@@ -315,16 +319,18 @@ class YAMLConfig(CommentedMap):
         from. The text is written as UTF-8, with the line endings the configuration holds.
 
         A file that already holds the text is not written at all. Any other is replaced
-        whole or not at all: the text is written to a new file beside it, given its mode
-        and flushed to the disk, which then takes its place, so that a failed write, as on
-        a full disk, leaves the file as it was. A symbolic link is followed, and the file it
+        whole or not at all: the text is written to a new file beside it, given its mode and
+        flushed to the disk, which then takes its place, so that a failed write, as on a
+        full disk, leaves the file as it was. A symbolic link is followed, and the file it
         points to replaced, unless *follow_symlinks* is false: the link itself is then
-        replaced by the new file, and the file it pointed to left as it was. A file the
-        caller may not write is refused, as writing it would be. Other hard links to the
-        file go on holding the old text, and the new file belongs to whoever saves it. A
-        path that is no regular file, such as ``/dev/stdout``, and a file in a directory
-        where no new file can be made, are written over in place instead; a link that is
-        not followed, or a file when *atomic* is true, is refused in such a directory.
+        replaced by the new file, and the file it pointed to left as it was, even one the
+        caller may not write; the new file has its mode, with leave for its owner to write
+        it. Any other file the caller may not write is refused, as writing it would be.
+        Other hard links to the file go on holding the old text, and the new file belongs to
+        whoever saves it. A path that is no regular file, such as ``/dev/stdout``, and a
+        file in a directory where no new file can be made, are written over in place
+        instead; a link that is not followed, or a file when *atomic* is true, is refused in
+        such a directory.
 
         Args:
             path (str | os.PathLike[str]): The file to write, replaced if it exists.

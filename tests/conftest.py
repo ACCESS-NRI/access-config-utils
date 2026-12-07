@@ -519,6 +519,30 @@ class SavesAtomically:
         assert target.read_text() == "old\n"
         assert list((tmp_path / "repo").iterdir()) == [link]
 
+    def test_a_symbolic_link_not_followed_to_a_file_the_caller_may_not_write_is_replaced(
+        self, written: tuple[Any, str], tmp_path: Path
+    ) -> None:
+        """Test that the link becomes a file its owner may write, its target left alone.
+
+        A link to a read-only file another user owns is the main case for not following one.
+        """
+        config, text = written
+        (tmp_path / "shared").mkdir()
+        (tmp_path / "repo").mkdir()
+        target, link = tmp_path / "shared" / "config", tmp_path / "repo" / "config"
+        target.write_text("old\n")
+        target.chmod(0o444)
+        link.symlink_to(target)
+
+        with patch("os.access", side_effect=lambda name, mode: mode != os.W_OK or Path(name) != target):
+            config.save(link, follow_symlinks=False)
+
+        assert not link.is_symlink()
+        assert link.read_bytes() == text.encode()
+        assert stat.S_IMODE(link.stat().st_mode) == 0o644
+        assert target.read_text() == "old\n"
+        assert list((tmp_path / "repo").iterdir()) == [link]
+
     def test_a_path_that_is_no_link_is_saved_alike_whether_links_are_followed_or_not(
         self, written: tuple[Any, str], tmp_path: Path
     ) -> None:

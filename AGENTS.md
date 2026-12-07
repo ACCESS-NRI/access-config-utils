@@ -404,7 +404,8 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   `fsync`ed, which `replace`s it, the path resolved first so a link stays a link, and only a
   directory that takes no new file (`PermissionError`) gets an in-place write. With
   `follow_symlinks=False` what is replaced is the link itself (the path with only its directory
-  resolved), and that directory taking no new file is a `PermissionError` rather than a write
+  resolved), whether or not its target is writable, by a file given the target's mode plus
+  `S_IWUSR`, and that directory taking no new file is a `PermissionError` rather than a write
   through the link; with `atomic=True` it is a `PermissionError` for any file, which is then
   never written over in place.
   Both are written three times (`ConfigParser`/`Config`, and the YAML and JSON pairs, with

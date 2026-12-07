@@ -145,8 +145,9 @@ A file that already holds the text is not written at all, and keeps its modifica
 symbolic link is followed, and the file it points to is replaced. With `follow_symlinks=False`, the
 link itself is replaced by the new file instead, and the file it pointed to is left as it was: use it
 for a configuration kept in a repository, so that the edit stays in the repository rather than
-reaching a file outside it that others share. A file that you may not write is refused with
-`PermissionError`, as writing over it would be. Because the file is replaced rather than written
+reaching a file outside it that others share. That works even when you may not write the file the
+link points to, and the new file has its permissions, plus leave for you to write it. Any other file
+that you may not write is refused with `PermissionError`, as writing over it would be. Because the file is replaced rather than written
 over, other hard links to it go on holding the old text, and the new file belongs to whoever saves
 it. A path that is not a regular file, such as `/dev/stdout`, and a file in a directory where you
 cannot create a file, are written over in place instead, except that a link that is not followed is
