@@ -24,7 +24,7 @@ from lark import Lark
 from lark.exceptions import UnexpectedInput
 
 from access.config.fortran_nml import FortranNMLParser
-from access.config.grammar_compiled import GRAMMAR_DIR
+from access.config.grammar_compiled import GRAMMAR_DIR, compile_grammar
 from access.config.grammar_values import UnsupportedEntryError
 
 
@@ -402,7 +402,7 @@ class TestSeveralPerLine:
         ],
     )
     def test_a_line_may_end_with_a_separator(self, parser, body, expected) -> None:
-        """Test the ``(ws* separator)?`` of ``nml_line``, which real files write freely."""
+        """Test the ``(ws* separator)?`` closing ``_items``, which files write freely."""
         source = f"&LIST\n{body}\n/\n"
         config = parser.parse(source)
 
@@ -464,6 +464,35 @@ class TestSeveralPerLine:
         """Test that ``a = 1,`` above ``, b = 2`` is refused, as before CICE's form."""
         with pytest.raises(UnexpectedInput):
             parser.parse("&g\n a = 1,\n , b = 2\n/\n")
+
+    def test_a_comma_before_an_assignment_joins_it_to_the_line(self, parser) -> None:
+        """Test that deleting the last assignments of a line keeps its line break.
+
+        Ending the line at a comma reads the same text, and Lark once chose it by order.
+        """
+        config = parser.parse("&g\n a = 1,\n b = 1, c = 2, d = 3 ,\n/")
+        del config["G"]["C"]
+        del config["G"]["D"]
+
+        assert str(config) == "&g\n a = 1,\n b = 1 ,\n/"
+
+    def test_a_new_line_is_predicted_through_few_rules(self, parser) -> None:
+        """Test that predicting a new line reaches at most 35 of the compiled rules.
+
+        Earley predicts one after every value: the 53 of a one-rule ``nml_line`` were #104.
+        """
+        rules: dict[str, list] = {}
+        for rule in compile_grammar(parser.grammar).lark.rules:
+            rules.setdefault(rule.origin.name, []).append(rule)
+        predicted, pending = set(), ["nml_line"]
+        while pending:
+            for rule in rules[pending.pop()]:
+                if rule not in predicted:
+                    predicted.add(rule)
+                    if rule.expansion and not rule.expansion[0].is_term:
+                        pending.append(rule.expansion[0].name)
+
+        assert len(predicted) <= 35
 
 
 class TestDerivedTypes:
