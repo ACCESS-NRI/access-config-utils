@@ -175,8 +175,8 @@ The date at the foot of each page comes from its git history, so a page that has
 makes the strict build warn.
 
 The examples on the pages are meant to be run: the output shown after each one is what it printed.
-Read the Docs builds a preview of the site for every pull request, and adds a link to it to the
-description of the pull request. The `Check links` workflow checks the links of the preview, with
+Read the Docs builds a preview of the site for every pull request, and links to it in a comment on
+the pull request. The `Check links` workflow checks the links of the preview, with
 the configuration in `lychee_config.toml`.
 
 ## Comparing with f90nml
