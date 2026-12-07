@@ -117,38 +117,43 @@ type_entry: ws* "\"" key "\"" comma ws* model_body -> key_block
 model_body: model_entry
 model_entry: "\"" key "\"" comma ws* name_body -> key_block
 name_body: name_entry
-name_entry: "\"" key "\"" block closer -> key_block
+name_entry: "\"" key "\"" trail? block closer -> key_block
 
 // Each method line starts with its line break, so that the "/" closing the entry stays on
 // the last line, after the methods, whatever is added.
 block: (pair | record | assign | assign_list | quoted_assign | quoted_assign_list | method_comment | method_blank)*
-pair: nl ws* "\"" key "\"" comma ws* inferred_string -> key_value
-record: nl ws* "\"" key "\"" comma ws* named_assignments -> key_value
-assign: nl ws* key eq ws* inferred_text -> key_value
-assign_list: nl ws* key eq ws* inferred_text (comma ws* inferred_text)+ -> key_list
+pair: nl ws* "\"" key "\"" comma ws* inferred_string trail? -> key_value
+record: nl ws* "\"" key "\"" comma ws* named_assignments trail? -> key_value
+assign: nl ws* key eq ws* inferred_text trail? -> key_value
+assign_list: nl ws* key eq ws* inferred_text (comma ws* inferred_text)+ trail? -> key_list
 // One string holding an assignment. The quotes are a rule, as "comma" and "eq" are, so the
 // reconstructor can tell this from a bare assignment holding the same children.
-quoted_assign: nl ws* dquote ws* key eq ws* inferred_text ws* dquote -> key_value
-quoted_assign_list: nl ws* dquote ws* key eq ws* inferred_text (comma ws* inferred_text)+ ws* dquote -> key_list
+quoted_assign: nl ws* dquote ws* key eq ws* inferred_text ws* dquote trail? -> key_value
+quoted_assign_list: nl ws* dquote ws* key eq ws* inferred_text (comma ws* inferred_text)+ ws* dquote trail? -> key_list
 // A comment ending with "/" would end the entry, so it is not a comment here.
 method_comment: nl entry_comment
 entry_comment: /#(?:[^\r\n]*[^\/ \t\r\n])?[ \t]*(?=\r?\n)/ -> comment
-method_blank: nl
+method_blank: nl ws*
 
 // The "/" ends the last method's line, or stands on a line of its own. The priority stops
 // a "/" on its own line being read as a blank line then a "/" ending it.
 closer: inline_close | own_line_close
-inline_close: ws* "/" ws* NEWLINE
-own_line_close.2: nl ws* "/" ws* NEWLINE
+inline_close: ws* "/" EOL
+own_line_close.2: nl ws* "/" EOL
 
 dquote: "\""
 comma: ws* ","
 eq: ws* "="
-// A line break, with the blanks ending the line before it, which the field manager trims
-// off. A blank line inside an entry is one of these. The blanks are not given to the line
-// they end: an optional rule at the end of every method makes parsing half as slow again.
-nl: EOL
+// The blanks ending a line, which the field manager trims off. They belong to the line
+// they end, so an edit next to it leaves them where they are; only blanks right before a
+// line break (or the end of a method written on its own, as an edit checks one) are these,
+// so they cannot be read as those before a "/" closing the entry.
+trail: TRAIL
+TRAIL: /[ \t]+(?=\r?\n|$)/
+// The "/" closing an entry takes the blanks after it with the line break, as a "/" is
+// filtered out of the tree and a "ws" after it would be written back before it.
 EOL: /[ \t]*\r?\n/
+nl: NEWLINE
 key: KEY
 KEY: /[A-Za-z0-9_.*\-\/\[\]]+/
 

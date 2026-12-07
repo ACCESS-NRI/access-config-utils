@@ -316,6 +316,19 @@ class TestRejected:
             parser.parse(source)
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param('"T", "m", "n"\n/ \n', id="own-line"),
+        pytest.param('"T", "m", "n" \n/\t\n', id="own-line-after-blanks"),
+        pytest.param('"T", "m", "n"\n  "a", "b"/ \n', id="inline"),
+    ],
+)
+def test_blanks_after_the_closing_slash(parser, source: str) -> None:
+    """Test that the blanks after a "/" are written back after it, not before it."""
+    assert str(parser.parse(source)) == source
+
+
 @pytest.mark.parametrize("source", [OM2, MOM6, FMS_BASE, UFS], ids=["om2", "mom6", "fms", "ufs"])
 def test_round_trip(parser, source) -> None:
     """Test that each sample is written back out exactly as it was read."""
@@ -457,15 +470,35 @@ class TestAddingAMethod:
         )
 
     def test_after_one_ending_with_blanks(self, parser) -> None:
-        """Test where the blanks ending a line go when a method is added below it.
-
-        They belong to the line break after them, so they end the new line instead.
-        """
+        """Test that the blanks ending a line stay on it, the new line copying them."""
         config = parser.parse('"T", "m", "n"\n  f = a.nc \n/\n')
 
         config["t"]["m"]["n"]["g"] = 2
 
-        assert_written(parser, config, '"T", "m", "n"\n  f = a.nc\n  g = 2 \n/\n')
+        assert_written(parser, config, '"T", "m", "n"\n  f = a.nc \n  g = 2 \n/\n')
+
+    @pytest.mark.parametrize(
+        ("source", "expected"),
+        [
+            pytest.param(
+                '"T", "m", "n"\n  \n  "f", "a"\n/\n',
+                '"T", "m", "n"\n  \n  "f", "a"\n  "h", "x"\n/\n',
+                id="below-a-line-of-blanks",
+            ),
+            pytest.param(
+                '"T", "m", "n"\n  f = a.nc \n  g = b.nc\n/\n',
+                '"T", "m", "n"\n  f = a.nc \n  g = b.nc\n  h = x\n/\n',
+                id="below-a-line-after-blanks",
+            ),
+        ],
+    )
+    def test_the_lines_above_are_left_as_they_were(self, parser, source: str, expected: str) -> None:
+        """Test that adding a method writes the new line only, blanks ending a line staying."""
+        config = parser.parse(source)
+
+        config["t"]["m"]["n"]["h"] = "x"
+
+        assert_written(parser, config, expected)
 
     def test_in_an_entry_with_none(self, parser) -> None:
         """Test the parser's template, used where the entry has no method to copy."""
@@ -487,6 +520,17 @@ class TestAddingAMethod:
         old = '           "longname", "biotic one" /\n'
         new = '           "longname", "biotic one"\n           "diff_vert", "linear", "slope=ok" /\n'
         assert_written(parser, config, FMS_BASE.replace(old, new))
+
+    def test_records_added_and_removed_beside_lines_ending_with_blanks(self, parser) -> None:
+        """Test that a record's neighbours keep the blanks ending their lines."""
+        config = parser.parse('"T", "m", "n"\n  "r", "a", "k=1" \n  "r", "b", "k=2" \n  "r", "c", "k=3"\n/\n')
+        records = config["t"]["m"]["n"]["r"]
+
+        records.pop(1)
+        records.append({**records[0], "value": "z"})
+
+        expected = '"T", "m", "n"\n  "r", "a", "k=1" \n  "r", "c", "k=3"\n  "r", "z", "k=1"\n/\n'
+        assert_written(parser, config, expected)
 
     def test_records_added_and_removed(self, parser) -> None:
         """Test that a new record copies its neighbour, and that a removed one goes."""
@@ -582,6 +626,31 @@ class TestDeleting:
             '            "units",        "kg/kg" /\n'
         )
         assert_written(parser, config, OM2.replace(old, '  "TRACER", "atmos_mod", "liq_wat" /\n'))
+
+    @pytest.mark.parametrize(
+        ("source", "key", "expected"),
+        [
+            pytest.param(
+                '"T", "m", "n"\n  "f", "a"\n  \n  "g", "b"\n/\n',
+                "g",
+                '"T", "m", "n"\n  "f", "a"\n  \n/\n',
+                id="below-a-line-of-blanks",
+            ),
+            pytest.param(
+                '"T", "m", "n"\n  f = a.nc \n  g = 2\n/\n',
+                "f",
+                '"T", "m", "n"\n  g = 2\n/\n',
+                id="ending-with-blanks",
+            ),
+        ],
+    )
+    def test_a_method_the_other_lines_left_as_they_were(self, parser, source: str, key: str, expected: str) -> None:
+        """Test that only the method's line goes, blanks ending another line staying."""
+        config = parser.parse(source)
+
+        del config["t"]["m"]["n"][key]
+
+        assert_written(parser, config, expected)
 
     def test_a_list_of_records(self, parser) -> None:
         """Test that deleting the key removes every line writing it."""
