@@ -233,8 +233,23 @@ def _mark(node: Tree, depth: int, level: int, notations: list[tuple[str, str]]) 
     *node* is link *level* of a chain of *depth* entries; the rule and token text of each
     value replaced go to *notations*. The result is False if the entry is not to be copied.
     """
-    node.children = [child for child in node.children if not (isinstance(child, Tree) and child.data == INDEX_RULE)]
+    node.children = _without_qualifier(node.children)
     return all(_mark_child(child, depth, level, notations) for child in node.children if isinstance(child, Tree))
+
+
+def _without_qualifier(children: Sequence[Tree | Token]) -> list[Tree | Token]:
+    """Return *children* without an array qualifier, nor the blanks written before it.
+
+    A blank before the qualifier (the Fortran ``v (3)``) is there only because it is.
+    """
+    kept: list[Tree | Token] = []
+    for child in children:
+        if isinstance(child, Tree) and child.data == INDEX_RULE:
+            while kept and isinstance(kept[-1], Tree) and kept[-1].data == WS_RULE:
+                kept.pop()
+        else:
+            kept.append(child)
+    return kept
 
 
 def _mark_child(child: Tree, depth: int, level: int, notations: list[tuple[str, str]]) -> bool:

@@ -213,9 +213,13 @@ class TestDonorTemplate:
         assert shown(style.donor(2, "key_value")) == "  {K0}%{K1} = {V}\n"
         assert style.donor(1, "key_value") is None
 
-    def test_leaves_out_an_array_qualifier(self, fortran) -> None:
-        """Test that a new entry is not written as one element of an array."""
-        body = group_body(fortran, "&g\n  v(3) = 1\n/\n")
+    @pytest.mark.parametrize("line", ["  v(3) = 1", "  v (3) = 1", "  v \t(3) = 1"])
+    def test_leaves_out_an_array_qualifier(self, fortran, line) -> None:
+        """Test that a new entry is not written as one element of an array.
+
+        The blank before a qualifier goes with it, or the copy would not reconstruct.
+        """
+        body = group_body(fortran, f"&g\n{line}\n/\n")
 
         assert shown(probe_entry_style(body, fortran.reconstructor).donor(1, "key_value")) == "  {K0} = {V}\n"
 

@@ -20,8 +20,11 @@ class FortranNMLParser(ConfigParser):
     one-dimensional qualifiers is gathered into a single list, with a null wherever no entry
     wrote a position. A group may open with ``&`` or the older ``$`` and close with ``/``,
     ``&end`` or ``$end``. Values may be parted by commas or by blanks, a list may skip a
-    position by writing nothing between two separators (``x = 1, , 3``), and a real may
-    leave out the exponent letter before a signed exponent (``1+0`` is 1.0).
+    position by writing nothing between two separators (``x = 1, , 3``), or be nothing but
+    skipped positions (``x = , ,`` is two nulls), and a real may leave out the exponent
+    letter before a signed exponent (``1+0`` is 1.0). The comma parting two values or two
+    assignments may begin a line rather than end one, and a blank may come before an array
+    qualifier (``x (1) = 0.1``).
 
     A group written more than once is read as one block per occurrence rather than merged;
     see ``repeated_blocks``. An unqualified assignment over a longer entry overlays it from
@@ -115,7 +118,10 @@ dollar_close: /\\$end/i
 // be used as a Lark start symbol when parsing the text of a new entry.
 block: (nml_line | empty_line)*
 
-?nml_line: assignment (ws* "," assignment)* (ws* separator)? line_end?
+// The comma between two assignments may also open the line of the second, as CICE writes
+// "  , year_init = 1" below the line before it.
+?nml_line: assignment ((ws* "," | line_end ws* separator) assignment)* (ws* separator)? line_end?
+         | null_list line_end?
 
 ?assignment: key_value | key_list | key_null | key_derived | wrapped_value | wrapped_list
 
@@ -124,28 +130,50 @@ block: (nml_line | empty_line)*
 // "dtype_body" holds exactly one assignment. Reusing the namelist's own "block" rule here
 // instead would be greedy -- it swallows the lines that follow, mis-nests them, and costs an
 // order of magnitude in parse time.
-key_derived: ws* key index? "%" dtype_body -> key_block
+key_derived: ws* _qualified_key "%" dtype_body -> key_block
 dtype_body: key_value | key_list | key_null | key_derived
 
 // Two values may be parted by a comma, by a line break, or by whitespace alone: Fortran
 // treats a blank as a value separator, and WW3's inputs use it throughout ("v = 1 2 3", and
 // "MODEL(4)%FORCING = 'ocn' 'ocn' 'atm'"). A bare "ws" here and not a newline: a list that ran
 // on across a line break with nothing between the values would swallow the line below it.
-key_value: ws* key index? eq ws* value
-key_list: ws* key index? eq ws* value ((line_break|ws* separator elided*|ws) ws* value)+
-key_null: ws* key index? eq ws*
+key_value: ws* _qualified_key eq ws* value
+key_list: ws* _qualified_key eq ws* value (_list_separator ws* value)+
+key_null: ws* _qualified_key eq ws*
+
+// A list of nothing but null positions, "v = , ,": each comma ends a value left out, so
+// there are as many nulls as commas, as f90nml reads it. A single comma stays a "key_null"
+// with a trailing separator, the one null it means. Not an "assignment", so it ends its
+// "nml_line" and takes no trailing separator: there its last comma could be read either
+// way, the same text meaning one null fewer.
+null_list: ws* _qualified_key eq elided elided+ -> key_list
 
 // The value may also start on the line after the "=", which MOM6's test inputs do for their
 // longer lists. Separate rules with a *required* line_end rather than an optional one in the
 // rules above: optional, it doubles the derivations Earley explores for every assignment in
 // the file, and costs five times the parse time on a large namelist.
-wrapped_value: ws* key index? eq line_end ws* value -> key_value
-wrapped_list: ws* key index? eq line_end ws* value ((line_break|ws* separator elided*|ws) ws* value)+ -> key_list
-line_break: ws* separator line_end
+wrapped_value: ws* _qualified_key eq line_end ws* value -> key_value
+wrapped_list: ws* _qualified_key eq line_end ws* value (_list_separator ws* value)+ -> key_list
+
+// A list carried to the next line by a comma ending this one, or by one opening the next,
+// which pft_params.nml writes: "x = 1.0" above " ,   3.0    , 4*1.0". Either way round it is
+// one separator; a comma at both ends of the break is a skipped position, an "elided".
+// Inlined, so that its children are the list's own, as they were when it was written out in
+// both list rules.
+_list_separator: line_break elided* | ws* separator elided* | ws
+line_break: ws* separator line_end | line_end ws* separator
 
 // An array qualifier: "v(3)", "v(2:5)", "v(1:7:2)" or "v(1,2)". Deliberately one opaque
 // token rather than a structured rule -- built out of "integer" nodes its numbers would be
-// collected as part of the entry's values, since values are found by rule name.
+// collected as part of the entry's values, since values are found by rule name. A blank may
+// come between the name and the qualifier ("canst1   (  1 )", in pft_params.nml); it is
+// written before the "index" node rather than in it, whose first child is the qualifier.
+//
+// The name and its qualifier are one inlined rule, so they stay children of the entry, and
+// each entry rule names it once. Written out in each, "(ws* index)?" multiplies the
+// alternatives Earley predicts at the start of every assignment, and costs half as much
+// parse time again on a large namelist.
+_qualified_key: key (ws* index)?
 index: "(" INDEX_SPEC ")"
 INDEX_SPEC: /[-+0-9:,\\t ]+/
 
