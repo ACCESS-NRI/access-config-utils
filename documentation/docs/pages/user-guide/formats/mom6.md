@@ -2,7 +2,7 @@
 
 `MOM6InputParser` reads the parameter files of the MOM6 ocean model, such as the `MOM_input` of an
 ACCESS-OM3 configuration. The format is described in [MOM6's
-documentation](https://mom6.readthedocs.io/en/main/api/generated/pages/Runtime_Parameter_System.html#mom6-parameter-file-syntax).
+documentation](https://mom6.readthedocs.io/en/main/Runtime_Parameter_System.html#mom6-parameter-file-syntax).
 You create the parser like this:
 
 ```python

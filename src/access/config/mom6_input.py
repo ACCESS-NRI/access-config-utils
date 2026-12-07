@@ -5,7 +5,7 @@
 
 The MOM6 parameter file format is described here:
 
-<https://mom6.readthedocs.io/en/main/api/generated/pages/Runtime_Parameter_System.html#mom6-parameter-file-syntax>
+<https://mom6.readthedocs.io/en/main/Runtime_Parameter_System.html#mom6-parameter-file-syntax>
 
 It has similarities with a Fortran namelist, but with some notable differences:
 
