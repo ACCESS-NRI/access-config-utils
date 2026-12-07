@@ -45,7 +45,17 @@ This prints:
 
 Keys are case-sensitive, as they are for MOM6. Comments start with `!`, and are kept wherever they
 are. This includes the lines of documentation that MOM6 writes under each parameter of the files it
-produces.
+produces. C-style comments are read as MOM6 reads them. After a parameter, `/*` makes the rest of
+the line a comment. On a line of its own, the comment runs to the end of the first line that holds
+`*/`, so it can span several lines:
+
+```text
+/* Settings for the
+   generic tracers */
+ USE_generic_tracer = True
+```
+
+As this example shows, a line may also start with blanks, which MOM6 ignores.
 
 ## Values
 
@@ -53,13 +63,21 @@ produces.
 |---|---|
 | `3` | `int` |
 | `1800.0`, `1.0E-03` | `float` |
-| `"MatchGradient"`, `'abc'` | `str`; a string is always quoted |
+| `"MatchGradient"`, `'abc'` | `str` |
+| `MatchGradient`, `mosaic` | `str`, a string written without quotes |
 | `True`, `False` | `bool` |
 | `48, 40` | a list |
 
 A parameter cannot be written without a value, so assigning `None` raises `UnsupportedEntryError`.
 So does a string that contains both quote characters, because MOM6 has no way of escaping a quote. A
-new string is written in the quotes of the string it replaces, or of the nearest string above it.
+new string is written in the quotes of the string it replaces, or of the nearest string above it. A
+new parameter that is a string is always written with quotes.
+
+A word without quotes is a string, as it is for MOM6. It is made of letters, digits and underscores,
+and starts with a letter or an underscore. A spelling of a logical is not a string, because MOM6
+reads `true` or `F` as a logical when the parameter is one: such a value is not read, unless it is
+`True` or `False`. An unquoted string can only be changed to another word that could be written
+without quotes. Assigning any other string, such as `"two words"` or `"true"`, raises `TypeError`.
 
 ## Editing
 
@@ -96,7 +114,7 @@ given, as MOM6 reads it, and deleting it deletes both lines.
 ## What is not read
 
 - `#override` directives. A `MOM_override` file, which is made of them, cannot be read.
-- C-style comments, `/* ... */`. MOM6 ignores them, and some CESM files have them, but they are
-  not part of the format.
-- Blocks nested in blocks, an assignment indented from the start of its line, a logical spelled
-  in lower case (`true`) and a string that is not quoted.
+- C++-style comments, which start with `//`, and a C-style comment opened by a `/*` inside a `!`
+  comment, which MOM6 also skips.
+- Blocks nested in blocks, a logical spelled in lower case (`true`) or as a letter (`T`), and an
+  unquoted string holding any character other than letters, digits and underscores.
