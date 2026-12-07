@@ -76,16 +76,17 @@ colons in a table. Comments start with `#`.
 
 The format has no quoted strings, so whether a word is a name or a path depends on how it is
 spelled. A name is made of letters, digits and underscores, and does not start with a digit. Any
-other word made of these characters and of `.`, `-` and `/` is a path. A word that contains any
+other word made of these characters and of `.`, `-`, `+` and `/` is a path. A word that contains any
 other character is not read. This is why `case_name` is a `Path` in the example. It is also why only
 the dotted spellings, `.true.` and `.false.`, are logicals: `true` is a name.
 
 ## Editing
 
 The type of a value cannot change, so a value that was read as a `Path` has to be given a `Path`. A
-new value that contains a `/`, a `.` or a `-` has to be a `Path` too. There is no way of writing it
-as a `str`, so assigning one raises `UnsupportedEntryError`. A `Path` is written as `pathlib` spells
-it, which drops a leading `./`. Here we change three values and add a component to the list:
+new value that contains a `/`, a `.`, a `-` or a `+` has to be a `Path` too. There is no way of
+writing it as a `str`, so assigning one raises `UnsupportedEntryError`. A `Path` is written as
+`pathlib` spells it, which drops a leading `./`. Here we change three values and add a component to
+the list:
 
 ```python
 attributes = config["ALLCOMP_attributes"]
@@ -141,4 +142,4 @@ case_label:
 - Tables nested in tables, and a table closed by an indented `::`.
 - Comments starting with anything other than `#`.
 - Quoted strings. A value that contains a blank, or a character other than letters, digits, `_`,
-  `.`, `-` and `/`, cannot be read or written.
+  `.`, `-`, `+` and `/`, cannot be read or written.

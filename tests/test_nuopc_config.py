@@ -293,6 +293,8 @@ class TestValueTypes:
             ("1.0", 1.0),
             ("-1.000000D-08", -1.0e-8),
             ("2.000000D+01", 20.0),
+            ("1.0e+05", 1.0e5),
+            ("+1", 1),
             ("cesm", "cesm"),
             ("off", "off"),
         ],
@@ -300,7 +302,8 @@ class TestValueTypes:
     def test_each_value_type_reads_and_writes_back_unchanged(self, parser, text, expected) -> None:
         """Test one case per value type, in the spellings a ``nuopc.runconfig`` uses.
 
-        The ``D`` exponent is the notable one: the ESMF documentation uses it throughout.
+        The ``D`` exponent is the notable one: the ESMF documentation uses it throughout. A
+        number holding a ``+`` is a number still, though a path may hold one too.
         """
         source = f"A: {text}\n"
         config = parser.parse(source)
@@ -308,9 +311,15 @@ class TestValueTypes:
         assert config["A"] == expected
         assert str(config) == source
 
-    @pytest.mark.parametrize("text", [".log", "x.nc", "/a/b/c.nc", "dir/file.nc"])
+    @pytest.mark.parametrize(
+        "text",
+        [".log", "x.nc", "/a/b/c.nc", "dir/file.nc", "./INPUT/access-om3-panan4km+isf-rofi-climatology.nc"],
+    )
     def test_a_path_is_read_as_a_path(self, parser, text) -> None:
-        """Test the ``path`` value type, which no other format in this package has."""
+        """Test the ``path`` value type, which no other format in this package has.
+
+        ACCESS-OM3 names a file with a ``+`` in it, which the driver reads as any other.
+        """
         source = f"A: {text}\n"
         config = parser.parse(source)
 
@@ -583,8 +592,9 @@ class TestAddingAnEntry:
         config = parser.parse("A: 1\n")
 
         config["P"] = Path("dir/file.nc")
+        config["Q"] = Path("a+b.nc")
 
-        assert str(config) == "A: 1\nP: dir/file.nc\n"
+        assert str(config) == "A: 1\nP: dir/file.nc\nQ: a+b.nc\n"
         assert dict(parser.parse(str(config))) == dict(config)
 
     def test_what_a_nuopc_config_cannot_express(self, parser) -> None:
