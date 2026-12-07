@@ -381,8 +381,8 @@ header in `__init__.py`. Structure is a review matter; line length is not.
 - The `key` rule's first child must be a `Token` holding the key text.
 - Scalar values must use value-type rules whose names are registered in
   `VALUE_TYPE_HANDLER_REGISTRY`, normally imported from `config.lark` (Fortran defines
-  `bare_exponent` and `fortran_identifier` in its own grammar). A value-type rule node has exactly
-  one `Token` child.
+  `bare_exponent` and `fortran_identifier` in its own grammar, MOM6 a `fortran_identifier` of its
+  own, for a word MOM6 reads as a string). A value-type rule node has exactly one `Token` child.
   Rose defines `rose_text` in its grammar too: a setting is untyped text, and a value continued
   on indented lines is one string, read as Rose joins it and written only over itself.
 - **Never `%ignore` whitespace that must survive round-tripping.** Capture it in the explicit
