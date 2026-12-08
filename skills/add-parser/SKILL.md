@@ -209,8 +209,8 @@ contract (rule names, aliases and node shapes) as it is:
 Two things Lark does that cost time in `fortran_nml.py`: it folds a string literal into a regex
 terminal of the same priority that matches it (`"$"` into the free-text terminal, hence
 `ANYTHING.1`); and a rule used in two places has one end state, so the lexer is offered the
-terminals that may follow either use (hence `line_end_closed`, which is `line_end` under another
-name). A test that compiles a shipped parser's grammar passes `parser.algorithm` to
+terminals that may follow either use (hence `line_end_closed` and `line_end_null`, which are
+`line_end` under other names). A test that compiles a shipped parser's grammar passes `parser.algorithm` to
 `compile_grammar`, as `parse` does.
 
 ## Tests

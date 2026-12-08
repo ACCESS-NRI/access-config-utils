@@ -28,10 +28,11 @@ class FortranNMLParser(ConfigParser):
     ``&end`` or ``$end``. Values may be parted by commas or by blanks, a list may skip a
     position by writing nothing between two separators (``x = 1, , 3``), end in skipped
     positions (``x = 1, ,`` is ``[1, None]``, the comma after the 1 ending it), or be
-    nothing but them (``x = , ,`` is two nulls), and a real may leave out the exponent
-    letter before a signed exponent (``1+0`` is 1.0). The comma parting two values or two
-    assignments may begin a line rather than end one, and a blank may come before an array
-    qualifier (``x (1) = 0.1``).
+    nothing but them (``x = , ,`` is two nulls, and a line opening with a comma goes on with
+    them), and a real may leave out the exponent letter before a signed exponent (``1+0``
+    is 1.0). The comma parting two values or two assignments may begin a line rather than
+    end one, a comma may come before the first assignment of a group, and a blank may come
+    before an array qualifier (``x (1) = 0.1``).
 
     A group written more than once is read as one block per occurrence rather than merged;
     see ``repeated_blocks``. An unqualified assignment over a longer entry overlays it from
@@ -142,7 +143,17 @@ start: random_text? namelist (random_text? namelist)* random_text?
 // an alternation of literals, because Lark filters an anonymous literal out of the tree and
 // the reconstructor would then have nothing to tell "&" from "$" -- rewriting one as the
 // other. This is the same device as "separator" and "eq"; see grammar_contract.
-namelist: nml_start key line_end? block nml_end -> key_block
+//
+// A comma may open the line of the first assignment too, as the f90nml-formatted CICE
+// namelists write "  , histfreq = 'd'" below "&setup_nml", with comment or blank lines between
+// them or not. It belongs to the group's opening, so deleting the first assignment leaves the
+// comma opening the next line where it was. The comment and blank lines before such a comma
+// are one terminal with it: as empty lines, they would be read as the body's before LALR saw
+// the comma. The terminal is offered after every line end of a group, where it takes nothing
+// else: no other line a comma opens may follow a comment or a blank line.
+namelist: nml_start key (line_end (line_comma | lead_comma)? | line_comma)? block nml_end -> key_block
+lead_comma: LEAD_COMMA -> line_comma
+LEAD_COMMA.9: /([ \t]*(![^\n]*)?\r?\n)+[ \t]*,/
 nml_start: ws* (amp_open | dollar_open)
 amp_open: "&"
 dollar_open: "$"
@@ -212,7 +223,7 @@ dtype_body: key_value | key_list | key_null | key_derived
 // A valueless assignment ends at its "=". A blank after it belongs to what follows: the
 // indent of the next assignment, the blank before a comma, or the end of the line.
 key_value: _lhs _rhs
-key_list: _lhs (_rhs _list_item+ | elided+ last_null)
+key_list: _lhs (_rhs _list_item+ | (elided | null_on line_end_null)+ last_null)
 key_null: _lhs
 
 // The value may also start on the line after the "=", which MOM6's test inputs do for their
@@ -243,10 +254,17 @@ _rhs: ws_more* value
 // The comma ending the last null is a terminal with a lookahead: what follows it is the end
 // of the line or of the group, or the next assignment. Another comma would let the same text
 // read as a null fewer and a trailing separator, and a value would let it end a null in the
-// middle of a list. A comma opening the next line, which f90nml reads as a null more, is
-// refused.
+// middle of a list. A comma opening the next line is a null more, as f90nml reads it: a list
+// of nulls alone goes on across the line break, which the UM writes for a long one, and the
+// comma before the break is a terminal of its own that looks ahead for it. After a value,
+// such a comma is refused. The line end after it is a rule of its own, for the reason
+// "line_end_closed" is: shared with the lines of the body, it had the lexer offer the
+// terminals of a null after each of them, and read the comma opening a CICE line as one.
 last_null: LAST_COMMA -> elided
 LAST_COMMA.7: /[ \t]*,(?![ \t]*(!.*)?\r?\n[ \t]*,)(?=[ \t]*([\r\n!\/&$]|{_KEY_AHEAD}))/
+null_on: NULL_ON -> elided
+NULL_ON.7: /[ \t]*,(?=[ \t]*(![^\n]*)?\r?\n[ \t]*,)/
+line_end_null: (fortran_comment | ws*) NEWLINE -> line_end
 
 // An array qualifier: "v(3)", "v(2:5)", "v(1:7:2)" or "v(1,2)". Deliberately one opaque
 // token rather than a structured rule -- built out of "integer" nodes its numbers would be

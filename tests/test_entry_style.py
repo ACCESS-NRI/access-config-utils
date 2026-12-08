@@ -27,7 +27,7 @@ from access.config.field_table import FieldTableParser
 from access.config.fortran_nml import FortranNMLParser
 from access.config.grammar_compiled import CompiledGrammar, compile_grammar
 from access.config.mom6_input import MOM6InputParser
-from access.config.tree_navigation import entries_of
+from access.config.tree_navigation import AddParent, entries_of
 
 
 @pytest.fixture(scope="module")
@@ -133,6 +133,17 @@ class TestProbeEntryStyle:
 
         assert style.indent == "  "
         assert shown(style.donor(1, "key_value")) == "  {K0} = {V}\n"
+
+    def test_reads_the_indent_of_a_first_line_the_group_opens(self, fortran) -> None:
+        """Test a CICE group's first line, which the comma before the block opens."""
+        tree = fortran.lark.parse("&g\n    , a = 1\n/\n", start="start")
+        AddParent().visit(tree)
+        body = next(child for child in entries_of(tree)[0].children if child.data == "block")
+
+        style = probe_entry_style(body, fortran.reconstructor)
+
+        assert style.indent == "    "
+        assert shown(style.donor(1, "key_value")) == "    {K0} = {V}\n"
 
     def test_after_text_the_line_above_leaves_keeps_the_spacing_of_the_entry(self, fortran) -> None:
         """Test a new entry after the comma a deleted CICE line leaves, spaced after it."""

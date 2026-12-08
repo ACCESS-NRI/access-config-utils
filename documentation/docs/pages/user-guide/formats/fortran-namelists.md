@@ -47,8 +47,14 @@ case, and read in upper case. A key that you add is written as you spelled it.
 A group opens with `&` or the older `$`, and closes with `/`, `&end` or `$end`. Comments start
 with `!`. Text between the groups, which Fortran ignores, is kept in the file but not read. Two
 assignments may share a line, parted by a comma or a blank, and the comma may also begin the line
-of the second one, as CICE writes `  , year_init = 0001`. A variable that you add to such a group is
-written on a line of its own without the comma, indented like the comma of the line above.
+of the second one, as CICE writes `  , year_init = 0001`. A comma may also come before the first
+assignment of a group, as the CICE history namelists formatted by f90nml write `  , histfreq = 'd'`
+below the name of the group, with comment or blank lines between the two or not. A variable that you
+add to such a group is written on a line of its own without the comma, indented like the comma of
+the line above. A variable written straight after such a comma is not spaced like the file: in a
+group whose assignments were all deleted, it follows the comma at once, as in `  ,a = 1`, and in a
+new group copied from one that a comma opens, it stands as far from the comma as the comma stands
+from the start of the line, as in `  ,  a = 1`.
 
 ## Values
 
@@ -80,6 +86,7 @@ several ways of writing part of an array, and all of them are read:
 | `v = 1, , 3` | `[1, None, 3]`: a skipped position is `None` |
 | `v = 1, ,` | `[1, None]`: the comma after the 1 ends it, and each comma after that a skipped position |
 | `v = , ,` | `[None, None]`: nothing but skipped positions, one for each comma; none can be written, so delete the key and assign it again |
+| `v = , ,` and then the line ` , ,` | `[None, None, None, None]`: a list of nothing but skipped positions goes on to a line that begins with a comma, as the UM writes a long one |
 | `v = 3*0.5` | `[0.5, 0.5, 0.5]`: a repeat count |
 | `v(1) = 1` and `v(3) = 3` | `[1, None, 3]`: indexed assignments make up one list |
 | `v(2:3) = 7, 8` | `[7, 8]` |
