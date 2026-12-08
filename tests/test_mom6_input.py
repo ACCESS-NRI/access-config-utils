@@ -417,7 +417,7 @@ class TestAddingAnEntry:
     """Writing a key the file does not have, in the format's own syntax."""
 
     def test_a_c_comment_is_not_copied_with_the_entry_above(self, parser) -> None:
-        """Test that a new key copies the parameter above it, but not its ``/* */`` comment."""
+        """Test that a new key copies the parameter above, but not its ``/* */`` comment."""
         config = parser.parse("A = 1 /* x */\n")
 
         config["B"] = 2
