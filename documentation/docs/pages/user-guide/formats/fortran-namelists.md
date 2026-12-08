@@ -45,7 +45,10 @@ Fortran does not tell upper case from lower case in names. The keys are therefor
 case, and read in upper case. A key that you add is written as you spelled it.
 
 A group opens with `&` or the older `$`, and closes with `/`, `&end` or `$end`. Comments start
-with `!`. Text between the groups, which Fortran ignores, is kept in the file but not read.
+with `!`. Text between the groups, which Fortran ignores, is kept in the file but not read. Two
+assignments may share a line, parted by a comma or a blank, and the comma may also begin the line
+of the second one, as CICE writes `  , year_init = 0001`. A variable that you add to such a group is
+written on a line of its own without the comma, indented like the comma of the line above.
 
 ## Values
 
@@ -68,19 +71,23 @@ written, because no namelist reader reads Python's spelling of them back. Assign
 ## Lists
 
 In a list, the values are separated by commas or by blanks: `layout = 48, 40` and `layout = 48 40`
-are the same list. Fortran also has several ways of writing part of an array, and all of them are
-read:
+are the same list. A list goes on to the next line after a comma, or on a line that begins with
+one: `x = 1.0` followed by the line ` , 3.0, 4*1.0` is one list of six values. Fortran also has
+several ways of writing part of an array, and all of them are read:
 
 | Written | Read as |
 |---|---|
 | `v = 1, , 3` | `[1, None, 3]`: a skipped position is `None` |
+| `v = 1, ,` | `[1, None]`: the comma after the 1 ends it, and each comma after that a skipped position |
+| `v = , ,` | `[None, None]`: nothing but skipped positions, one for each comma; none can be written, so delete the key and assign it again |
 | `v = 3*0.5` | `[0.5, 0.5, 0.5]`: a repeat count |
 | `v(1) = 1` and `v(3) = 3` | `[1, None, 3]`: indexed assignments make up one list |
 | `v(2:3) = 7, 8` | `[7, 8]` |
 | `v = 1, 2` and then `v = 3` | `[3, 2]`: a later assignment writes from the first position, and leaves the rest |
 
-A list holds the positions from the first one written to the last, without Fortran's indices. A
-position between them that no entry writes is read as `None`. Such a position has no text in the
+A blank may come between a name and its qualifier: `v (1) = 1` is `v(1) = 1`. A list holds the
+positions from the first one written to the last, without Fortran's indices. A position between
+them that no entry writes is read as `None`. Such a position has no text in the
 file, so you cannot give it a value: assign a whole new list instead.
 
 A list written in any of these ways can have its elements changed, but not its length. The reason is

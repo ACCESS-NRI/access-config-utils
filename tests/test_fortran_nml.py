@@ -20,9 +20,11 @@ from pathlib import Path
 
 import pytest
 from conftest import assert_canonical_entry, canonical_rows, chain_rows
+from lark import Lark
 from lark.exceptions import UnexpectedInput
 
 from access.config.fortran_nml import FortranNMLParser
+from access.config.grammar_compiled import GRAMMAR_DIR
 from access.config.grammar_values import UnsupportedEntryError
 
 
@@ -205,6 +207,124 @@ class TestAssignmentForms:
 
         assert str(config) == "&L\nV = 1, , 3\n/\n"
 
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            (" V = , ,", [None, None]),
+            ("V = , , ,", [None, None, None]),
+            ("V=,,", [None, None]),
+            ("V(2) = , ,", [None, None]),
+            ("V = ,", None),
+            ("A = 1, V = , ,", [None, None]),
+        ],
+    )
+    def test_a_list_may_be_nothing_but_skipped_positions(self, parser, text, expected) -> None:
+        """Test ``key_list`` with no value: as many nulls as commas, as f90nml reads them.
+
+        The UM writes `` NUM_ALBCS = , ,``. One comma is a ``key_null`` and its trailing
+        separator, the one null it means.
+        """
+        source = f"&L\n{text}\n/\n"
+        config = parser.parse(source)
+
+        assert config["L"]["V"] == expected
+        assert str(config) == source
+
+    def test_a_list_of_nulls_cannot_be_written_but_can_be_deleted(self, parser) -> None:
+        """Test that no position of ``v = , ,`` has text behind it to change.
+
+        The key still goes as a whole, and so does its line.
+        """
+        source = "&L\n  a = 1\n  v = , ,\n/\n"
+        config = parser.parse(source)
+
+        with pytest.raises(ValueError, match="unset"):
+            config["L"]["V"][0] = 9
+        with pytest.raises(ValueError, match="unset"):
+            config["L"]["V"] = [1, 2]
+        assert str(config) == source
+
+        del config["L"]["V"]
+        assert str(config) == "&L\n  a = 1\n/\n"
+
+    @pytest.mark.parametrize(
+        ("source", "expected"),
+        [
+            ("&L\n a = 1, v = , ,\n b = 2\n/\n", "&L\n a = 1\n b = 2\n/\n"),
+            ("&L\n a = 1, v = , ,\n/\n", "&L\n a = 1\n/\n"),
+            ("&L\n a = 1, v = 1, ,\n/\n", "&L\n a = 1\n/\n"),
+        ],
+    )
+    def test_a_list_ending_in_nulls_shares_its_line_like_any_assignment(self, parser, source, expected) -> None:
+        """Test that deleting it leaves the line break, which is the line's, where it was.
+
+        Read as a line of its own, it took the break with it, and joined the lines.
+        """
+        config = parser.parse(source)
+
+        del config["L"]["V"]
+
+        assert str(config) == expected
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("V = 1, ,", [1, None]),
+            ("V = 1, , ,", [1, None, None]),
+            ("V = 1 ,, ", [1, None]),
+            ("V = 1, 2, ,", [1, 2, None]),
+            ("V = 1, , 3, ,", [1, None, 3, None]),
+            ("V = 2*1, ,", [1, 1, None]),
+            ("V = 1, , ! one", [1, None]),
+            ("V = 1, , B = 2", [1, None]),
+            ("V = 1, , B(2) = 2", [1, None]),
+            ("V = 1, , B%C = 2", [1, None]),
+            ("V =\n 1, ,", [1, None]),
+            ("V = 1,\n 2, ,", [1, 2, None]),
+            ("V = 1, , /", [1, None]),
+            ("V = 1,", 1),
+        ],
+    )
+    def test_a_list_may_end_in_skipped_positions(self, parser, text, expected) -> None:
+        """Test ``last_null``: each comma ends the position before it; ``1, ,`` holds two.
+
+        f90nml writes ``[1, None]`` as ``v = 1, ,``. One comma is the line's own separator.
+        """
+        source = f"&L\n{text}\n/\n" if not text.endswith("/") else f"&L\n{text}\n"
+        config = parser.parse(source)
+
+        assert config["L"]["V"] == expected
+        assert str(config) == source
+
+    @pytest.mark.parametrize("text", ["V = 1, , 3", "V = 1, , 'x'", "V = 1, , 2*3"])
+    def test_a_null_a_value_follows_is_read_one_way(self, parser, text) -> None:
+        """Test that the lookahead of ``last_null`` leaves an entry a single derivation.
+
+        A null before a value is an ``elided``; a ``last_null`` there would read the same.
+        """
+        lark = Lark(parser.grammar, import_paths=[GRAMMAR_DIR], start="block", ambiguity="explicit")
+
+        assert not list(lark.parse(f"{text}\n").children[0].find_data("_ambig"))
+
+    @pytest.mark.parametrize("text", ["V = 1, ,\n , B = 2", "V = , ,\n , B = 2", "V = 1, , ! one\n , B = 2"])
+    def test_a_comma_opening_the_line_after_a_null_is_refused(self, parser, text) -> None:
+        """Test that no comma may open the line after a list's last null.
+
+        f90nml reads it as one null more; read as CICE's separator, it would be one fewer.
+        """
+        with pytest.raises(UnexpectedInput):
+            parser.parse(f"&L\n{text}\n/\n")
+
+    def test_a_list_ending_in_nulls_is_written_where_it_has_values(self, parser) -> None:
+        """Test that its value is rewritten in place, and its nulls cannot be written."""
+        config = parser.parse("&L\n  v = 1, ,\n/\n")
+
+        config["L"]["V"][0] = 5
+        with pytest.raises(ValueError, match="unset"):
+            config["L"]["V"][1] = 9
+
+        assert str(config) == "&L\n  v = 5, ,\n/\n"
+
     def test_two_assignments_on_a_line_need_no_comma(self, parser) -> None:
         """Test that a blank between values does not swallow the key that follows.
 
@@ -222,6 +342,29 @@ class TestAssignmentForms:
         config = parser.parse(source)
 
         assert config["LIST"]["TEST"] == ["a", "b", "c"]
+        assert str(config) == source
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            (" x = 1.0\n ,   3.0    , 4*1.0", [1.0, 3.0, 1.0, 1.0, 1.0, 1.0]),
+            (" x = 1\n , 2\n , 3", [1, 2, 3]),
+            (" x = 1 ! one\n , 2", [1, 2]),
+            (" x =\n  1\n , 2", [1, 2]),
+            (" x = 1\n , , 3", [1, None, 3]),
+            (" x = 1,\n , 3", [1, None, 3]),
+        ],
+    )
+    def test_a_continuation_line_may_open_with_the_separator(self, parser, text, expected) -> None:
+        """Test the second ``line_break``: the comma may begin the next line instead.
+
+        pft_params.nml writes ``x = 1.0`` above `` ,   3.0    , 4*1.0``. A comma at both
+        ends of the break skips a position, as f90nml reads it.
+        """
+        source = f"&L\n{text}\n/\n"
+        config = parser.parse(source)
+
+        assert config["L"]["X"] == expected
         assert str(config) == source
 
 
@@ -265,6 +408,62 @@ class TestSeveralPerLine:
 
         assert dict(config["LIST"]) == expected
         assert str(config) == source
+
+    @pytest.mark.parametrize(
+        ("body", "expected"),
+        [
+            ("    days_per_year  = 365\n  , year_init      = 0001", {"DAYS_PER_YEAR": 365, "YEAR_INIT": 1}),
+            ("  a = 1 ! one\n  , b = 2 ! two\n  , c = 3", {"A": 1, "B": 2, "C": 3}),
+            ("  a = 1, 2\n  , b = 'x', c = 3", {"A": [1, 2], "B": "x", "C": 3}),
+            ("  a = 1\n  ,b = 2,", {"A": 1, "B": 2}),
+        ],
+    )
+    def test_the_separator_may_open_the_line_of_the_next_assignment(self, parser, body, expected) -> None:
+        """Test that a comma starting a line parts the assignment below from the one above.
+
+        CICE writes its namelists this way: ``  , year_init      = 0001``.
+        """
+        source = f"&setup_nml\n{body}\n/\n"
+        config = parser.parse(source)
+
+        assert dict(config["SETUP_NML"]) == expected
+        assert str(config) == source
+
+    def test_a_line_opening_with_the_separator_is_edited_in_place(self, parser) -> None:
+        """Test that the value after the comma is rewritten, and nothing else."""
+        source = "&setup_nml\n    days_per_year  = 365\n  , year_init      = 0001\n/\n"
+        config = parser.parse(source)
+
+        config["SETUP_NML"]["YEAR_INIT"] = 2000
+        config["SETUP_NML"]["DAYS_PER_YEAR"] = 360
+
+        assert str(config) == "&setup_nml\n    days_per_year  = 360\n  , year_init      = 2000\n/\n"
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    @pytest.mark.parametrize(
+        ("key", "expected"),
+        [
+            ("DAYS_PER_YEAR", "&setup_nml\n year_init      = 0001\n  , istep0 = 0\n/\n"),
+            ("YEAR_INIT", "&setup_nml\n    days_per_year  = 365\n  , istep0 = 0\n/\n"),
+            ("ISTEP0", "&setup_nml\n    days_per_year  = 365\n  , year_init      = 0001\n  ,/\n"),
+        ],
+    )
+    def test_an_assignment_after_a_line_closed_by_the_separator_is_deleted(self, parser, key, expected) -> None:
+        """Test that deleting any assignment of a CICE group leaves text that parses.
+
+        Left in the line above, the comma would stand between two line breaks.
+        """
+        config = parser.parse("&setup_nml\n    days_per_year  = 365\n  , year_init      = 0001\n  , istep0 = 0\n/\n")
+
+        del config["SETUP_NML"][key]
+
+        assert str(config) == expected
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    def test_a_comma_at_both_ends_of_a_line_break_does_not_part_two_assignments(self, parser) -> None:
+        """Test that ``a = 1,`` above ``, b = 2`` is refused, as before CICE's form."""
+        with pytest.raises(UnexpectedInput):
+            parser.parse("&g\n a = 1,\n , b = 2\n/\n")
 
 
 class TestDerivedTypes:
@@ -390,6 +589,55 @@ class TestArrayQualifiers:
 
         assert config["L"]["X"] == expected
         assert str(config) == source
+
+    @pytest.mark.parametrize(
+        ("lines", "expected"),
+        [
+            ([" v (1) = 0.1"], [0.1]),
+            (["v (1) = 1", "v  (2)= 2"], [1, 2]),
+            (["v\t(2:3) = 2, 3", "v(1) = 1"], [1, 2, 3]),
+        ],
+    )
+    def test_a_blank_may_come_before_the_qualifier(self, parser, lines, expected) -> None:
+        """Test the ``ws*`` of ``_qualified_key``: the entries are still gathered as one."""
+        source = "&L\n" + "".join(f"{line}\n" for line in lines) + "/\n"
+        config = parser.parse(source)
+
+        assert config["L"]["V"] == expected
+        assert str(config) == source
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("a (1)%b = 1", {"A(1)": {"B": 1}}),
+            ("v (1) =", {"V": [None]}),
+            ("v (1) =\n 5", {"V": [5]}),
+            ("v (1) =\n 5, 6", {"V": [5, 6]}),
+        ],
+    )
+    def test_a_blank_may_come_before_the_qualifier_in_any_assignment(self, parser, text, expected) -> None:
+        """Test that a derived, valueless or wrapped entry reads ``_qualified_key`` too."""
+        source = f"&L\n{text}\n/\n"
+        config = parser.parse(source)
+
+        assert config["L"] == expected
+        assert str(config) == source
+
+    def test_a_qualifier_after_a_blank_on_a_derived_type_component(self, parser) -> None:
+        """Test the pft_params.nml line, with a blank after the ``%`` and before the ``(``.
+
+        Its value is edited in place, and a new component copies it without the qualifier.
+        """
+        source = "&L\n vegin% canst1   (            1 ) =    1.0000000E-01\n/\n"
+        config = parser.parse(source)
+        assert dict(config) == {"L": {"VEGIN": {"CANST1": [0.1]}}}
+        assert str(config) == source
+
+        config["L"]["VEGIN"]["CANST1"][0] = 0.2
+        config["L"]["VEGIN"]["NEW"] = 0.3
+
+        assert str(config) == "&L\n vegin% canst1   (            1 ) =    2.0E-01\n vegin% NEW =    3.0E-01\n/\n"
+        assert dict(parser.parse(str(config))) == dict(config)
 
     def test_a_valueless_assignment_may_carry_one(self, parser) -> None:
         """Test that a qualified null sets one position of the array the others fill in."""
@@ -1019,6 +1267,25 @@ class TestEditingAValue:
         assert str(config) == source.replace("-65.0", "-60.0")
         assert dict(parser.parse(str(config))) == dict(config)
 
+    def test_an_entry_with_a_blank_before_its_qualifier(self, parser) -> None:
+        """Test that the value of ``x (1) = 0.1`` is rewritten and the blank stays."""
+        config = parser.parse("&grp\n x (1) = 0.1\n/\n")
+
+        config["GRP"]["X"][0] = 0.5
+
+        assert str(config) == "&grp\n x (1) = 0.5\n/\n"
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    def test_a_list_continued_by_lines_opening_with_a_comma(self, parser) -> None:
+        """Test one element, then a whole repeat, of a list carried on by leading commas."""
+        config = parser.parse("&grp\n x = 1.0\n ,   3.0    , 4*1.0\n/\n")
+
+        config["GRP"]["X"][1] = 2.5
+        config["GRP"]["X"][2:] = [9.0] * 4
+
+        assert str(config) == "&grp\n x = 1.0\n ,   2.5    , 4*9.0\n/\n"
+        assert dict(parser.parse(str(config))) == dict(config)
+
     def test_a_position_the_file_never_wrote_cannot_be_assigned(self, parser) -> None:
         """Test that a gap stays a gap: there is no text behind it to change."""
         config = parser.parse("&L\n  v(1) = 1\n  v(4) = 4\n/\n")
@@ -1132,6 +1399,7 @@ class TestAddingAnEntry:
                 "&L\r\n  X = 1 ! one\r\n/\r\n", "Y", 2, "&L\r\n  X = 1 ! one\r\n  Y = 2\r\n/\r\n", id="windows-line-end"
             ),
             pytest.param("&L X = 1 /\n", "Y", 2, "&L X = 1 Y = 2 /\n", id="one-line-group"),
+            pytest.param("&L\n  X (1) = 1\n/\n", "Y", 2, "&L\n  X (1) = 1\n  Y = 2\n/\n", id="blank-qualifier"),
         ],
     )
     def test_a_new_entry_is_written_like_its_neighbour(self, parser, source, key, value, expected) -> None:
@@ -1144,6 +1412,42 @@ class TestAddingAnEntry:
         config["L"][key] = value
 
         assert str(config) == expected
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    @pytest.mark.parametrize(
+        ("key", "value", "added"),
+        [("NEW", 5, "  NEW      = 5\n"), ("L", [1, 2], "  L = 1, 2\n"), ("S", "x", '  S      = "x"\n')],
+    )
+    def test_a_new_key_after_a_line_a_comma_opens_is_indented_like_that_line(self, parser, key, value, added) -> None:
+        """Test that the blanks before CICE's comma are the indent, not the one after it.
+
+        The comma ends the line above, so the entry it opens starts with a single blank.
+        """
+        source = "&setup_nml\n    days_per_year  = 365\n  , year_init      = 0001\n/\n"
+        config = parser.parse(source)
+
+        config["SETUP_NML"][key] = value
+
+        assert str(config) == source.replace("/\n", added + "/\n")
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    def test_a_new_key_after_a_comma_left_by_a_deletion_is_spaced_after_it(self, parser) -> None:
+        """Test that a comma the deleted last line of a CICE group leaves is followed."""
+        config = parser.parse("&setup_nml\n    days_per_year  = 365\n  , year_init      = 0001\n  , istep0 = 0\n/\n")
+
+        del config["SETUP_NML"]["ISTEP0"]
+        config["SETUP_NML"]["NEW"] = 5
+
+        assert str(config) == "&setup_nml\n    days_per_year  = 365\n  , year_init      = 0001\n  , NEW      = 5\n/\n"
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    def test_a_new_group_after_a_group_whose_lines_a_comma_opens(self, parser) -> None:
+        """Test that the new group's contents are indented like the lines of the last."""
+        config = parser.parse("&setup_nml\n    days_per_year  = 365\n  , year_init      = 0001\n/\n")
+
+        config["NEW"] = {"A": 1}
+
+        assert str(config).endswith("/\n&NEW\n  A      = 1\n/\n")
         assert dict(parser.parse(str(config))) == dict(config)
 
     def test_a_new_group_copies_the_delimiters_of_the_last(self, parser) -> None:
@@ -1361,6 +1665,7 @@ class TestResizingAList:
 
     MIXED = "&L\n  x = 1, 2,  ! c\n     3, 4\n/\n"
     ONE_PER_LINE = "&L\n  x = 1,\n      2,\n      3\n/\n"
+    LEADING_COMMAS = "&L\n x = 1.0\n ,   3.0    , 2.0\n , 4.0\n/\n"
 
     @pytest.mark.parametrize(
         ("source", "change", "written"),
@@ -1384,6 +1689,15 @@ class TestResizingAList:
             pytest.param("&nml x = 1, 2 /\n", lambda x: x.append(3), "&nml x = 1, 2, 3 /\n", id="single-line-namelist"),
             pytest.param(
                 "&L\n  s = 'a' 'b'\n/\n", lambda x: x.append("it's"), "&L\n  s = 'a' 'b' 'it''s'\n/\n", id="strings"
+            ),
+            pytest.param(
+                LEADING_COMMAS,
+                lambda x: x.append(5.0),
+                "&L\n x = 1.0\n ,   3.0    , 2.0\n , 4.0    , 5.0\n/\n",
+                id="leading-comma-append",
+            ),
+            pytest.param(
+                LEADING_COMMAS, lambda x: x.pop(), "&L\n x = 1.0\n ,   3.0    , 2.0\n/\n", id="leading-comma-pop"
             ),
         ],
     )

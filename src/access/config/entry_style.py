@@ -96,16 +96,27 @@ def probe_entry_style(container: Tree, reconstructor: Reconstructor, upto: int |
     only the entries above it are read, so the nearest of them is the one written just
     before it. ``None`` reads them all.
 
+    The indentation is that of the line, which an entry need not start: in a CICE namelist
+    the comma opening ``  , b = 2`` ends the line above, and only the blank after it is the
+    entry's. A new entry starting a line takes the blanks before such a comma, and a copied
+    entry is moved to them. One that follows such a comma itself, left by a deletion, keeps
+    the spacing of the entry it copies.
+
     Falls back to a style with no indentation when the container holds no entries at all,
     which is the case for a block that was empty in the file. A block that was *just
     created* has nothing to copy either, but is not left bare: see
     ``probe_sibling_block_style``.
     """
     lines = container.children[:upto]
-    entries = [entry for line in lines if isinstance(line, Tree) for entry in entry_nodes(line)]
+    entries = [
+        (index, entry) for index, line in enumerate(lines) if isinstance(line, Tree) for entry in entry_nodes(line)
+    ]
     if not entries:
         return EntryStyle()
-    return EntryStyle(indent_of(entries[-1]), _donors(lines, reconstructor))
+    starts_line = _line_indent(lines, len(lines)) is None
+    index, entry = entries[-1]
+    indent = _line_indent(lines, index) if starts_line else None
+    return EntryStyle(indent_of(entry) if indent is None else indent, _donors(lines, reconstructor, starts_line))
 
 
 def probe_sibling_block_style(container: Tree, reconstructor: Reconstructor, upto: int | None = None) -> EntryStyle:
@@ -141,6 +152,22 @@ def probe_sibling_block_style(container: Tree, reconstructor: Reconstructor, upt
     return EntryStyle()
 
 
+def _line_indent(lines: Sequence[Tree | Token], index: int) -> str | None:
+    """Return the blanks starting the line of ``lines[index]``, if the child above has them.
+
+    It has where it ends with text after its last line break, as the comma opening a CICE
+    line does. ``None`` where it does not, and the entry starts its line with its own.
+    """
+    if index == 0:
+        return None
+    above = lines[index - 1]
+    tokens = above.scan_values(lambda value: isinstance(value, Token)) if isinstance(above, Tree) else [above]
+    _, newline, lead = "".join(str(token) for token in tokens).rpartition("\n")
+    if not newline or not lead.strip():
+        return None
+    return lead[: len(lead) - len(lead.lstrip(" \t"))]
+
+
 def indent_of(entry: Tree) -> str:
     """Return the whitespace the line of an entry starts with: its ``ws`` before the key."""
     indent = ""
@@ -165,28 +192,34 @@ _MARKERS = re.compile("\x00(K[0-9]+|V)\x00")
 
 
 def _donors(
-    lines: Sequence[Tree | Token], reconstructor: Reconstructor
+    lines: Sequence[Tree | Token], reconstructor: Reconstructor, starts_line: bool
 ) -> tuple[tuple[DonorSignature, EntryTemplate], ...]:
     """Return a template copied from the last entry of each kind on *lines*.
 
     The search runs from the last line upwards, so only one entry of each kind is copied
-    unless an entry cannot be, when the one above it is tried.
+    unless an entry cannot be, when the one above it is tried. Where the new entry
+    *starts_line*, each copy is indented like the line of its entry; see
+    ``probe_entry_style``.
     """
     found: dict[DonorSignature, EntryTemplate] = {}
-    for line in reversed(lines):
+    for index in reversed(range(len(lines))):
+        line = lines[index]
         entries = entry_nodes(line) if isinstance(line, Tree) else []
         if len(entries) != 1:
             continue
         chain = entry_chain(entries[0])
         signature = (len(chain), str(chain[-1].data))
         if signature not in found:
-            template = donor_template(line, entries[0], reconstructor)
+            indent = _line_indent(lines, index) if starts_line else None
+            template = donor_template(line, entries[0], reconstructor, indent)
             if template is not None:
                 found[signature] = template
     return tuple(found.items())
 
 
-def donor_template(line: Tree, entry: Tree, reconstructor: Reconstructor) -> EntryTemplate | None:
+def donor_template(
+    line: Tree, entry: Tree, reconstructor: Reconstructor, indent: str | None = None
+) -> EntryTemplate | None:
     """Return a template that writes a new entry the way *entry* is written.
 
     The entry is written out with a marker in place of each key and each value, and the
@@ -208,6 +241,9 @@ def donor_template(line: Tree, entry: Tree, reconstructor: Reconstructor) -> Ent
     (which may be *entry* itself), and only it: a separator after the entry is part of how
     that line is written, not of how an entry is.
 
+    *indent* replaces the blanks *entry* starts with, for an entry that does not start its
+    line; ``None`` keeps them.
+
     The result is ``None`` for an entry that cannot be copied: one writing a repeat count
     or skipping a list position, which a new entry has no reason to copy, a list broken
     after its first value, or an entry holding several entries.
@@ -218,6 +254,8 @@ def donor_template(line: Tree, entry: Tree, reconstructor: Reconstructor) -> Ent
         return None
     blank_comments(copied)
     text = reconstructor.reconstruct(copied) + _line_break_after(line, entry)
+    if indent is not None:
+        text = indent + text.lstrip(" \t")
     fragments = _fragments(text, notations)
     if entry_chain(entry)[-1].data != KEY_LIST:
         return fragments
@@ -233,8 +271,23 @@ def _mark(node: Tree, depth: int, level: int, notations: list[tuple[str, str]]) 
     *node* is link *level* of a chain of *depth* entries; the rule and token text of each
     value replaced go to *notations*. The result is False if the entry is not to be copied.
     """
-    node.children = [child for child in node.children if not (isinstance(child, Tree) and child.data == INDEX_RULE)]
+    node.children = _without_qualifier(node.children)
     return all(_mark_child(child, depth, level, notations) for child in node.children if isinstance(child, Tree))
+
+
+def _without_qualifier(children: Sequence[Tree | Token]) -> list[Tree | Token]:
+    """Return *children* without an array qualifier, nor the blanks written before it.
+
+    A blank before the qualifier (the Fortran ``v (3)``) is there only because it is.
+    """
+    kept: list[Tree | Token] = []
+    for child in children:
+        if isinstance(child, Tree) and child.data == INDEX_RULE:
+            while kept and isinstance(kept[-1], Tree) and kept[-1].data == WS_RULE:
+                kept.pop()
+        else:
+            kept.append(child)
+    return kept
 
 
 def _mark_child(child: Tree, depth: int, level: int, notations: list[tuple[str, str]]) -> bool:

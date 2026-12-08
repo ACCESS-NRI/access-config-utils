@@ -200,15 +200,17 @@ class TestElidedElements:
         assert refs["v"].value_nodes == (first, None, second)
         assert entry_value(refs["v"]) == [1, None, 3]
 
-    def test_an_entry_of_nothing_but_skipped_positions_is_refused(self) -> None:
-        """Test that a list has to hold at least one real value.
+    def test_an_entry_of_nothing_but_skipped_positions_is_a_list_of_nulls(self) -> None:
+        """Test that a list of only skipped positions reads as that many nulls.
 
-        With every position absent there is no value node to read a type from.
+        The Fortran ``v = , ,`` is two of them, as f90nml reads it.
         """
         node = entry_node("key_list", "v", Tree("elided", []), Tree("elided", []))
 
-        with pytest.raises(ValueError, match="No values found"):
-            read_entries(container(node), FakeContext())
+        refs = read_entries(container(node), FakeContext())
+
+        assert refs["v"].value_nodes == (None, None)
+        assert entry_value(refs["v"]) == [None, None]
 
 
 class TestRepeatedBlocksKeptApart:

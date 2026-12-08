@@ -292,7 +292,8 @@ class EntryReader(Interpreter):
         """Return the node backing each element of an entry, in the order written.
 
         A repeat appears once per element it covers, and ``None`` stands for a position the
-        list skipped. Raises ``ValueError`` if the entry has no values.
+        list skipped, so a list may be all ``None`` (``v = , ,``). Raises ``ValueError`` if
+        the entry has no values and skips no position either.
         """
         found: list[Tree | None] = []
         for child in tree.children:
@@ -304,7 +305,7 @@ class EntryReader(Interpreter):
                 # A repeat node holds several values at once, so it appears once per value
                 # it covers and the nodes are no longer one-to-one with the tree's children.
                 found.extend([child] * len(node_values(child)))
-        if all(node is None for node in found):
+        if not found:
             raise ValueError("No values found in Tree")
         return tuple(found)
 
