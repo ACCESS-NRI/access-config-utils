@@ -520,7 +520,7 @@ class TestRemove:
         seen: list[Tree] = []
         entries = list(store.refs["a"].entry_nodes)
 
-        with patch.object(config_store, "remove_entry_node", lambda node, info: seen.append(node)):
+        with patch.object(config_store, "remove_entry_node", lambda node, info, reconstructor: seen.append(node)):
             store.remove("a")
 
         assert seen == entries

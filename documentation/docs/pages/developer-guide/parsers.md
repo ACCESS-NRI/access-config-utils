@@ -152,9 +152,11 @@ nearest sibling block above it (`probe_sibling_block_style`).
 
 Deleting a key unlinks the entries that write it. Removing an entry can leave a tree that the
 grammar could not have produced, and the reconstructor refuses to write such a tree. `tree_edits`
-therefore repairs the tree in two ways. `prune_empty_wrappers` drops a wrapper that required the
-entry, such as a line rule left without its assignment. `merge_adjacent_repetitions` joins two runs
-of text that may not be adjacent, as between the namelist groups of Fortran. The configurations
+therefore repairs the tree in three ways. `prune_empty_wrappers` drops a wrapper that required the
+entry, such as a line rule left without its assignment. `drop_stranded_blanks` drops a blank that
+the entry shared a separator with, when the grammar leaves the separator out of the tree: the blank
+before the comma joining two Fortran assignments on one line. `merge_adjacent_repetitions` joins two
+runs of text that may not be adjacent, as between the namelist groups of Fortran. The configurations
 above are then read again, from the nearest one whose container survived.
 
 ## Writing the text

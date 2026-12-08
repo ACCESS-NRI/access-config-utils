@@ -476,6 +476,57 @@ class TestSeveralPerLine:
 
         assert str(config) == "&g\n a = 1,\n b = 1 ,\n/"
 
+    @pytest.mark.parametrize(
+        ("source", "keys", "written"),
+        [
+            pytest.param("&g\n b = 1 , c = 2 , d = 3\n/", ["B"], "&g\n c = 2 , d = 3\n/", id="first"),
+            pytest.param("&g\n b = 1 , c = 2 , d = 3\n/", ["D"], "&g\n b = 1 , c = 2\n/", id="last"),
+            pytest.param("&g\n a = 1,\n b = 1 , c = 2, d = 3\n/", ["C", "D"], "&g\n a = 1,\n b = 1\n/", id="two"),
+            pytest.param("&g\n x = 1,\n z = , y = 2, w = 3\n/", ["Z"], "&g\n x = 1,\n y = 2, w = 3\n/", id="null"),
+            pytest.param("&g\n x = 1 , v = , ,\n/", ["V"], "&g\n x = 1\n/", id="nulls"),
+            pytest.param("&g\n x = 1 , a = 2\n  , b = 3\n/", ["A"], "&g\n x = 1\n  , b = 3\n/", id="cice"),
+        ],
+    )
+    def test_a_blank_before_a_joining_comma_goes_with_it(self, parser, source, keys, written) -> None:
+        """Test that deleting an assignment beside the comma leaves a line that is written.
+
+        The blank is the line's, and was left at an end of it, where nothing derives it.
+        """
+        config = parser.parse(source)
+        for key in keys:
+            del config["G"][key]
+
+        assert str(config) == written
+        assert dict(parser.parse(written)["G"]) == dict(config["G"])
+
+    def test_a_blank_before_a_joining_comma_goes_with_a_derived_type(self, parser) -> None:
+        """Test that the blank goes when the type goes with its last component."""
+        config = parser.parse("&g\n x = 1 , a%b = 2\n/")
+
+        del config["G"]["A"]["B"]
+
+        assert str(config) == "&g\n x = 1\n/"
+
+    @pytest.mark.parametrize(
+        ("source", "written"),
+        [
+            pytest.param("&g\n y =  z = 1\n/", "&g\n  z = 1\n/", id="assignment"),
+            pytest.param("&g\n y =  z%c = 1\n/", "&g\n  z%c = 1\n/", id="derived-type"),
+        ],
+    )
+    def test_a_blank_after_a_valueless_assignment_is_what_follows(self, parser, source, written) -> None:
+        """Test that the blank stays with the next assignment when ``Y`` goes or is filled.
+
+        Lark put it in either node, so a deletion took it, or a value could not go in.
+        """
+        deleted = parser.parse(source)
+        del deleted["G"]["Y"]
+        filled = parser.parse(source)
+        filled["G"]["Y"] = 5
+
+        assert str(deleted) == written
+        assert str(filled) == source.replace("y =", "y = 5")
+
     def test_a_new_line_is_predicted_through_few_rules(self, parser) -> None:
         """Test that predicting a new line reaches at most 35 of the compiled rules.
 

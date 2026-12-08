@@ -130,12 +130,9 @@ block: (nml_line | empty_line)*
 // predicts a new line after every value and a new assignment after every comma. A prediction
 // makes an item for each alternative a rule compiles to, and again for every item expecting
 // the rule, so what a long namelist costs is set by these rules. Written as one rule,
-// "nml_line" compiled to sixteen alternatives, each predicting every assignment rule anew: a
-// new line predicted 53 rules rather than 32, and a long UM namelist took two fifths as long
-// again and a third as much memory again. Hence the inlined "_" rules here and below, which
-// leave the tree as it was. The trailing separator keeps a rule of its own, with the blank
-// before it in one alternative and not the other, so that in "x = ," the blank still goes to
-// the line.
+// "nml_line" compiled to sixteen alternatives, each predicting every assignment rule anew:
+// a new line predicted 53 rules rather than 31, and a long UM namelist took half as long
+// again and two fifths as much memory again. Hence the inlined "_" rules here and below.
 //
 // "a = 1, b = 2" also reads as a line ending at the comma and a second line with no break
 // before it. Lark chose between the two by the order it happened to find them, and split now
@@ -162,9 +159,14 @@ dtype_body: key_value | key_list | key_null | key_derived
 // treats a blank as a value separator, and WW3's inputs use it throughout ("v = 1 2 3", and
 // "MODEL(4)%FORCING = 'ocn' 'ocn' 'atm'"). A bare "ws" here and not a newline: a list that ran
 // on across a line break with nothing between the values would swallow the line below it.
+//
+// A valueless assignment ends at its "=". A blank after it belongs to what follows: the
+// indent of the next assignment, the blank before a comma, or the end of the line. Were
+// "key_null" to take it too, Lark would put it in either, and deleting or filling the
+// assignment moved it.
 key_value: _lhs _rhs
 key_list: _lhs (_rhs _list_item+ | elided+ last_null)
-key_null: _lhs ws*
+key_null: _lhs
 
 // The value may also start on the line after the "=", which MOM6's test inputs do for their
 // longer lists. Separate rules with a *required* line_end rather than an optional one in the
