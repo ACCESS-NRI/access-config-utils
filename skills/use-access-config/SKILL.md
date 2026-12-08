@@ -11,7 +11,7 @@ Everything is imported from `access.config`. Do not import from its submodules.
 
 ```python
 from access.config import (
-    FortranNMLParser, MOM6InputParser, NUOPCParser, NUOPCRunSeqParser,
+    FortranNMLParser, MOM6InputParser, MOM6OverrideParser, NUOPCParser, NUOPCRunSeqParser,
     FieldTableParser, RoseConfParser, YAMLParser, JSONParser,
     UnsupportedEntryError,
 )
@@ -24,7 +24,8 @@ from access.config import (
 | File | Parser | Keys |
 |---|---|---|
 | `input.nml`, `ice_in`, any Fortran namelist | `FortranNMLParser` | any case; held in upper case |
-| `MOM_input`, `MOM_override` | `MOM6InputParser` | exact |
+| `MOM_input` | `MOM6InputParser` | exact |
+| `MOM_override` | `MOM6OverrideParser` | exact |
 | `nuopc.runconfig` | `NUOPCParser` | exact |
 | `nuopc.runseq` | `NUOPCRunSeqParser` | exact |
 | `field_table` (legacy format) | `FieldTableParser` | any case; held in lower case |

@@ -82,7 +82,8 @@ src/access/config/
   ── formats ──
   fortran_nml.py        FortranNMLParser   (case-insensitive keys, &name ... / blocks; the one
                         grammar compiled for LALR)
-  mom6_input.py         MOM6InputParser    (case-sensitive, % blocks)
+  mom6_input.py         MOM6InputParser    (case-sensitive, % blocks, #override lines) +
+                        MOM6OverrideParser, which writes a new parameter as one
   nuopc_config.py       NUOPCParser        (case-sensitive, :: ESMF resource-file blocks)
   nuopc_runseq.py       NUOPCRunSeqParser  (case-sensitive, one table per label, a line per
                         element)

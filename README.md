@@ -13,7 +13,7 @@ for configuration files, and a search for parallelisation layouts.
 Parsers:
 - Various parsers for configuration files used across ACCESS-NRI models:
   - Fortran namelists (`FortranNMLParser`)
-  - MOM6 parameter files, `MOM_input` (`MOM6InputParser`)
+  - MOM6 parameter files, `MOM_input` (`MOM6InputParser`) and `MOM_override` (`MOM6OverrideParser`)
   - NUOPC run configurations, `nuopc.runconfig` (`NUOPCParser`)
   - NUOPC run sequences, `nuopc.runseq` (`NUOPCRunSeqParser`)
   - FMS field tables in the legacy format, `field_table` (`FieldTableParser`)

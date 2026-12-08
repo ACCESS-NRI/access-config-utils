@@ -16,19 +16,21 @@ It has similarities with a Fortran namelist, but with some notable differences:
 
 What is read follows ``MOM_file_parser.F90``, which is more lenient than the
 specification: <https://github.com/mom-ocean/MOM6/blob/main/src/framework/MOM_file_parser.F90>.
-It drops the blanks a line starts with, so an entry may be indented. It reads an unquoted
-word, which may hold dots as a file name such as ``ocean_hgrid.nc`` does, as a string:
-``GRID_CONFIG = mosaic`` is a ``str`` here too. A spelling of a logical (``true``, ``F``,
-``T.``) is not one, since MOM6 reads a logical by Fortran's list-directed ``READ``. And it
-skips C-style comments, which the configurations used by CESM and ACCESS-OM3 hold: after an
-entry, ``/*`` makes the rest of the line a comment, and on a line with nothing before it,
-the comment runs to the end of the first line holding ``*/``.
+It drops the blanks a line starts with, so an entry may be indented. A line opened by
+``#override`` gives the parameter after it, so ``#override DT = 900.0`` is the key ``DT``.
+It reads an unquoted word, which may hold dots as a file name such as ``ocean_hgrid.nc``
+does, as a string: ``GRID_CONFIG = mosaic`` is a ``str`` here too. A spelling of a logical
+(``true``, ``F``, ``T.``) is not one, since MOM6 reads a logical by Fortran's list-directed
+``READ``. And it skips C-style comments, which the configurations used by CESM and
+ACCESS-OM3 hold: after an entry, ``/*`` makes the rest of the line a comment, and on a line
+with nothing before it, the comment runs to the end of the first line holding ``*/``.
 
 Note: a new string is still written in quotes, and an unquoted one is only written over
 with another such word: by default, any other string raises ``TypeError``. MOM6 also opens a
 C-style comment at a ``/*`` inside a ``!`` comment that has a line to itself, which is read
 here as part of that ``!`` comment, and it reads ``//`` as a comment, which is not read
-here.
+here. A parameter given twice is read as its last line, where MOM6 takes the one with
+``#override``, and the ``#define`` and ``#undef`` forms are not read.
 """
 
 from collections.abc import Mapping
@@ -40,7 +42,9 @@ from access.config.parser import ConfigParser
 class MOM6InputParser(ConfigParser):
     """MOM6 input file parser.
 
-    Note: The "override" directive is currently not implemented.
+    A line may open with ``#override``, as in a ``MOM_override`` file. The parameter's name
+    is the key, and an edit keeps the directive. A new parameter is a copy of the one above
+    it, so it is written with the directive only where that one has it.
     """
 
     @property
@@ -66,9 +70,13 @@ start: lines*
       | key_block
       | empty_line
 
-// MOM6 drops the blanks a line starts with, so an entry may be indented.
-key_value: ws* key eq ws* value line_end
-key_list: ws* key eq ws* value (comma ws* value)+ line_end
+// MOM6 drops the blanks a line starts with, so an entry may be indented. An "#override" before
+// the key overrides the value another line or file gives the parameter. MOM6 reads the line as
+// setting that key, so the directive is no part of the key here either.
+key_value: ws* override? key eq ws* value line_end
+key_list: ws* override? key eq ws* value (comma ws* value)+ line_end
+override: OVERRIDE
+OVERRIDE: /#override[ \\t]+/
 key_block: ws* key "%" line_end block ws* "%" key line_end
 
 // The whitespace before "=" belongs to a rule of its own. Left as a bare "ws*" beside the
@@ -111,3 +119,24 @@ C_COMMENT_LINES: /[ \\t]*\\/\\*[\\s\\S]*?\\*\\/[^\\n]*/
 %import config.ws
 %import config.NEWLINE
 """
+
+
+class MOM6OverrideParser(MOM6InputParser):
+    """MOM6 override file parser.
+
+    It reads what ``MOM6InputParser`` reads, and writes a new parameter with ``#override``
+    where there is no parameter above it to copy, as in an empty ``MOM_override`` file. MOM6
+    stops when two lines without the directive give a parameter different values, so a plain
+    line there would clash with the ``MOM_input`` it is meant to override.
+    """
+
+    @property
+    def entry_templates(self) -> Mapping[tuple[str, str], str]:
+        """Mapping[tuple[str, str], str]: The text of a new parameter and of a new block."""
+        return {
+            (START_RULE, KEY_VALUE): "#override {key} = {value}\n",
+            (START_RULE, KEY_LIST): "#override {key} = {value}, {value}\n",
+            (START_RULE, KEY_BLOCK): "{key}%\n%{key}\n",
+            (BLOCK_RULE, KEY_VALUE): "#override {key} = {value}\n",
+            (BLOCK_RULE, KEY_LIST): "#override {key} = {value}, {value}\n",
+        }

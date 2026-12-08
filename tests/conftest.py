@@ -41,7 +41,7 @@ from access.config.field_table import FieldTableParser
 from access.config.fortran_nml import FortranNMLParser
 from access.config.grammar_compiled import compile_grammar
 from access.config.grammar_values import UnsupportedEntryError
-from access.config.mom6_input import MOM6InputParser
+from access.config.mom6_input import MOM6InputParser, MOM6OverrideParser
 from access.config.nuopc_config import NUOPCParser
 from access.config.nuopc_runseq import NUOPCRunSeqParser
 from access.config.parser import ConfigParser
@@ -51,6 +51,7 @@ from access.config.tree_reader import EntryRef
 PARSERS = {
     "fortran_nml": FortranNMLParser,
     "mom6_input": MOM6InputParser,
+    "mom6_override": MOM6OverrideParser,
     "nuopc_config": NUOPCParser,
     "nuopc_runseq": NUOPCRunSeqParser,
     "field_table": FieldTableParser,
@@ -73,6 +74,11 @@ CANONICAL = {
     ("mom6_input", "start", "key_block"): "NEWKEY%\n%NEWKEY\n",
     ("mom6_input", "block", "key_value"): "NEWKEY = 7\n",
     ("mom6_input", "block", "key_list"): "NEWKEY = 1, 2, 3\n",
+    ("mom6_override", "start", "key_value"): "#override NEWKEY = 7\n",
+    ("mom6_override", "start", "key_list"): "#override NEWKEY = 1, 2, 3\n",
+    ("mom6_override", "start", "key_block"): "NEWKEY%\n%NEWKEY\n",
+    ("mom6_override", "block", "key_value"): "#override NEWKEY = 7\n",
+    ("mom6_override", "block", "key_list"): "#override NEWKEY = 1, 2, 3\n",
     ("fortran_nml", "start", "key_block"): "&NEWKEY\n/\n",
     ("fortran_nml", "block", "key_value"): "NEWKEY = 7\n",
     ("fortran_nml", "block", "key_list"): "NEWKEY = 1, 2, 3\n",

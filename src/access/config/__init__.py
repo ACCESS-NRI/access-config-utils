@@ -12,7 +12,7 @@ from access.config.field_table import FieldTableParser
 from access.config.fortran_nml import FortranNMLParser
 from access.config.grammar_values import UnsupportedEntryError
 from access.config.json_config import JSONConfig, JSONParser
-from access.config.mom6_input import MOM6InputParser
+from access.config.mom6_input import MOM6InputParser, MOM6OverrideParser
 from access.config.nuopc_config import NUOPCParser
 from access.config.nuopc_runseq import NUOPCRunSeqParser
 from access.config.parallel_allocation_strategies import (
@@ -59,6 +59,7 @@ __all__ = [
     "JSONConfig",
     "JSONParser",
     "MOM6InputParser",
+    "MOM6OverrideParser",
     "UnsupportedEntryError",
     "YAMLConfig",
     "YAMLParser",

@@ -34,7 +34,7 @@ flowchart LR
 | Format | Files | Parser |
 |---|---|---|
 | [Fortran namelists](user-guide/formats/fortran-namelists.md) | `input.nml`, `ice_in`, `*.nml` | `FortranNMLParser` |
-| [MOM6 parameter files](user-guide/formats/mom6.md) | `MOM_input` | `MOM6InputParser` |
+| [MOM6 parameter files](user-guide/formats/mom6.md) | `MOM_input`, `MOM_override` | `MOM6InputParser`, `MOM6OverrideParser` |
 | [NUOPC run configurations](user-guide/formats/nuopc-runconfig.md) | `nuopc.runconfig` | `NUOPCParser` |
 | [NUOPC run sequences](user-guide/formats/nuopc-runseq.md) | `nuopc.runseq` | `NUOPCRunSeqParser` |
 | [FMS field tables](user-guide/formats/field-tables.md) | `field_table`, in the legacy format | `FieldTableParser` |

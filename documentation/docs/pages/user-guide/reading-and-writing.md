@@ -5,7 +5,7 @@ Every format has its own parser, which you import from `access.config`:
 | Format | Parser |
 |---|---|
 | [Fortran namelists](formats/fortran-namelists.md) | `FortranNMLParser` |
-| [MOM6 parameter files](formats/mom6.md) | `MOM6InputParser` |
+| [MOM6 parameter files](formats/mom6.md) | `MOM6InputParser`, `MOM6OverrideParser` |
 | [NUOPC run configurations](formats/nuopc-runconfig.md) | `NUOPCParser` |
 | [NUOPC run sequences](formats/nuopc-runseq.md) | `NUOPCRunSeqParser` |
 | [FMS field tables](formats/field-tables.md) | `FieldTableParser` |
