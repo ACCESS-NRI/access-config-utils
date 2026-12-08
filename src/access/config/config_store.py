@@ -228,7 +228,7 @@ class ConfigStore:
                 update_node_value(nodes[origin], value)
         for entry in entries:
             if not any(entry is kept for kept in written):
-                remove_entry_node(entry, self.ctx.info)
+                remove_entry_node(entry, self.ctx.info, self.ctx.reconstructor)
         self.reread()
 
     def _check_records(self, key: str, values: Sequence[Any], origins: Sequence[int | None]) -> list[Tree]:
@@ -265,7 +265,7 @@ class ConfigStore:
         except (ValueError, TypeError):
             for entry in written:
                 if not any(entry is old for old in entries):
-                    remove_entry_node(entry, self.ctx.info)
+                    remove_entry_node(entry, self.ctx.info, self.ctx.reconstructor)
             raise
         return written
 
@@ -404,7 +404,7 @@ class ConfigStore:
         earlier entries in the file and the key would come back the next time it was read.
         """
         for entry_node in self.refs[key].entry_nodes:
-            remove_entry_node(entry_node, self.ctx.info)
+            remove_entry_node(entry_node, self.ctx.info, self.ctx.reconstructor)
         del self.refs[key]
 
     def rename(self, key: str, raw_key: str) -> None:

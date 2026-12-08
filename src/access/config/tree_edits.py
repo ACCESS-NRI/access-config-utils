@@ -7,9 +7,9 @@ Round-trip fidelity is the constraint every function here works under: the tree 
 out has to be one the grammar could have produced, or the reconstructor refuses to write
 it. That rules out building nodes by hand, which is why a new entry is *parsed* into
 existence by ``parse_entry_nodes`` rather than assembled, and it is why deleting an entry
-may need ``prune_empty_wrappers`` and ``merge_adjacent_repetitions`` to repair the shape it
-leaves behind. There are two repairs because a grammar can be underivable in two ways once
-an entry goes:
+may need ``prune_empty_wrappers``, ``drop_stranded_blanks`` and
+``merge_adjacent_repetitions`` to repair the shape it leaves behind. There are three
+repairs because a grammar can be underivable in three ways once an entry goes:
 
 - A wrapper that *required* the entry is left empty. A line rule is an assignment followed
   by an optional comment and newline, so without the assignment it derives nothing. The
@@ -17,6 +17,12 @@ an entry goes:
   described the line that has gone. A repetition rule is never dropped: it accepts any
   number of children, none included, and holds the blank lines and free text that belong to
   the file rather than to any one entry.
+- A blank before a separator the grammar leaves out of the tree can be left at an end of
+  its container. The comma joining two namelist assignments on a line is written by the
+  reconstructor between them, but the blank before it is a node of the line: with either
+  assignment gone, the blank stands where nothing derives it. It is dropped by position,
+  the blank before the entry first, then the one after it, and only while the container
+  does not derive.
 - Entries and the text around them may have to alternate. Where the text between two blocks
   is one node, removing a block leaves two such nodes side by side, which the start rule
   cannot derive. Merging them restores a shape the grammar accepts, and keeps the text
@@ -31,13 +37,15 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from lark import Token, Tree
+from lark.exceptions import UnexpectedInput
 
-from access.config.grammar_contract import COMMENT_RULES, KEY_RULE, REPEAT_RULE
+from access.config.grammar_contract import COMMENT_RULES, KEY_RULE, REPEAT_RULE, WS_RULE
 from access.config.grammar_values import VALUE_TYPE_HANDLER_REGISTRY, identical_values
 from access.config.tree_navigation import AddParent, contains_entry, key_token, repeat_parts, token_value
 
 if TYPE_CHECKING:
     from lark import Lark
+    from lark.reconstruct import Reconstructor
 
     from access.config.grammar_compiled import GrammarInfo
 
@@ -163,15 +171,24 @@ def blank_comments(node: Tree) -> None:
             ]
 
 
-def remove_entry_node(entry_node: Tree, info: GrammarInfo) -> None:
+def remove_entry_node(entry_node: Tree, info: GrammarInfo, reconstructor: Reconstructor) -> None:
     """Unlink an entry from the tree, repairing the shape its removal leaves behind.
 
-    Two repairs, explained in the module docstring: ``prune_empty_wrappers`` for a wrapper
-    that *required* the entry, and ``merge_adjacent_repetitions`` for the text either side.
+    Three repairs, explained in the module docstring: ``prune_empty_wrappers`` for a wrapper
+    that *required* the entry, ``drop_stranded_blanks`` for a blank it shared a separator
+    with, and ``merge_adjacent_repetitions`` for the text either side.
     """
+    # Where the entry stood in each node above it, to know the place it leaves in whichever
+    # of them survives the pruning.
+    places: list[tuple[Tree, int]] = []
+    node = entry_node
+    while hasattr(node, "parent"):
+        places.append((node.parent, node.parent.children.index(node)))
+        node = node.parent
     container: Tree = entry_node.parent  # type: ignore[attr-defined]
     container.children.remove(entry_node)
     container = prune_empty_wrappers(container, info)
+    drop_stranded_blanks(container, next(at for parent, at in places if parent is container), reconstructor)
     merge_adjacent_repetitions(container, info)
 
 
@@ -198,6 +215,33 @@ def _holds_entry(node: Tree) -> bool:
     emptied, as a derived type's ``key_block`` is, and ``a%`` on its own cannot be derived.
     """
     return any(contains_entry(child) for child in node.children)
+
+
+def drop_stranded_blanks(container: Tree, gap: int, reconstructor: Reconstructor) -> None:
+    """Drop the blanks beside a removed entry that leave its container underivable.
+
+    *gap* is the position the entry, or the wrapper pruned with it, held among the children
+    of *container*. The blank just before it goes first, then the one just after it, until
+    the container derives or no blank is beside the gap. A container that derives is left
+    alone, so a blank the grammar accepts where it is stays.
+    """
+    children = container.children
+    while True:
+        if gap > 0 and _is_blank(children[gap - 1]):
+            gap -= 1
+        elif not (gap < len(children) and _is_blank(children[gap])):
+            return
+        try:
+            reconstructor.match_tree(container, str(container.data))
+        except UnexpectedInput:
+            del children[gap]
+        else:
+            return
+
+
+def _is_blank(node: Tree | Token) -> bool:
+    """Report whether *node* is a ``ws`` node."""
+    return isinstance(node, Tree) and node.data == WS_RULE
 
 
 def merge_adjacent_repetitions(container: Tree, info: GrammarInfo) -> None:

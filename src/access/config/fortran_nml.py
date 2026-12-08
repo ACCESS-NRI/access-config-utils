@@ -125,7 +125,23 @@ block: (nml_line | empty_line)*
 // comma would stand between two line breaks, which no line derives. One terminal holds the
 // comma and the blanks before it: as "ws* separator", every line break of the file was one
 // more place for Earley to try, and a namelist took a seventh longer to parse.
-?nml_line: assignment (ws* "," assignment)* (ws* separator | line_end line_comma)? line_end?
+//
+// A line may stop short of its line break, before "/" or another assignment, so Earley
+// predicts a new line after every value and a new assignment after every comma. A prediction
+// makes an item for each alternative a rule compiles to, and again for every item expecting
+// the rule, so what a long namelist costs is set by these rules. Written as one rule,
+// "nml_line" compiled to sixteen alternatives, each predicting every assignment rule anew:
+// a new line predicted 53 rules rather than 31, and a long UM namelist took half as long
+// again and two fifths as much memory again. Hence the inlined "_" rules here and below.
+//
+// "a = 1, b = 2" also reads as a line ending at the comma and a second line with no break
+// before it. Lark chose between the two by the order it happened to find them, and split now
+// and then, so that deleting "b" took the line break with it. The priority of "_join" makes
+// one line of it, always.
+?nml_line: _items line_end?
+_items: _joined (ws* separator | line_end line_comma)?
+_joined: assignment _join*
+_join.1: ws* "," assignment
 line_comma: LINE_COMMA
 LINE_COMMA: /[ \t]*,/
 
@@ -136,23 +152,28 @@ LINE_COMMA: /[ \t]*,/
 // "dtype_body" holds exactly one assignment. Reusing the namelist's own "block" rule here
 // instead would be greedy -- it swallows the lines that follow, mis-nests them, and costs an
 // order of magnitude in parse time.
-key_derived: ws* _qualified_key "%" dtype_body -> key_block
+key_derived: _kref "%" dtype_body -> key_block
 dtype_body: key_value | key_list | key_null | key_derived
 
 // Two values may be parted by a comma, by a line break, or by whitespace alone: Fortran
 // treats a blank as a value separator, and WW3's inputs use it throughout ("v = 1 2 3", and
 // "MODEL(4)%FORCING = 'ocn' 'ocn' 'atm'"). A bare "ws" here and not a newline: a list that ran
 // on across a line break with nothing between the values would swallow the line below it.
-key_value: ws* _qualified_key eq ws* value
-key_list: ws* _qualified_key eq (ws* value _list_item+ | elided+ last_null)
-key_null: ws* _qualified_key eq ws*
+//
+// A valueless assignment ends at its "=". A blank after it belongs to what follows: the
+// indent of the next assignment, the blank before a comma, or the end of the line. Were
+// "key_null" to take it too, Lark would put it in either, and deleting or filling the
+// assignment moved it.
+key_value: _lhs _rhs
+key_list: _lhs (_rhs _list_item+ | elided+ last_null)
+key_null: _lhs
 
 // The value may also start on the line after the "=", which MOM6's test inputs do for their
 // longer lists. Separate rules with a *required* line_end rather than an optional one in the
 // rules above: optional, it doubles the derivations Earley explores for every assignment in
 // the file, and costs five times the parse time on a large namelist.
-wrapped_value: ws* _qualified_key eq line_end ws* value -> key_value
-wrapped_list: ws* _qualified_key eq line_end ws* value _list_item+ -> key_list
+wrapped_value: _lhs line_end _rhs -> key_value
+wrapped_list: _lhs line_end _rhs _list_item+ -> key_list
 
 // Each value of a list after its first, with the separator before it. A list may be carried
 // to the next line by a comma ending this one, or by one opening the next, which
@@ -160,8 +181,13 @@ wrapped_list: ws* _qualified_key eq line_end ws* value _list_item+ -> key_list
 // separator; a comma at both ends of the break is a skipped position, an "elided". Inlined,
 // so that its children are the list's own, and the separator and the value one rule, so that
 // a list ending in nulls (below) shares the comma before them with a list going on.
-_list_item: line_break elided* ws* value | ws* separator elided* (ws* value | last_null) | ws ws* value
+_list_item: line_break elided* _rhs | ws* separator elided* (_rhs | last_null) | ws _rhs
 line_break: ws* separator line_end | line_end ws* separator
+
+// What every assignment starts with, and a value with the blank before it.
+_kref: ws* _qualified_key
+_lhs: _kref eq
+_rhs: ws* value
 
 // A list may also end in skipped positions: f90nml writes [1, None] as "v = 1, ,", and the UM
 // writes "v = , ," for two nulls. Each comma ends the position before it, so "v = 1," is the

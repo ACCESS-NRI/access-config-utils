@@ -9,7 +9,8 @@ about any rule, regardless of what a real grammar happens to define.
 
 ``parse_entry_nodes`` is the exception. It takes a ``Lark`` and calls it, so the parser is
 real -- and the branch worth pinning, the empty node a rule deriving the empty string
-produces, exists only because Lark produces it.
+produces, exists only because Lark produces it. So is dropping a blank a deletion strands,
+which asks the reconstructor whether a line still derives.
 """
 
 import pytest
@@ -17,7 +18,7 @@ from conftest import entry_node, key_node, value_node
 from lark import Token, Tree
 from lark.exceptions import UnexpectedInput
 
-from access.config.grammar_compiled import compile_grammar
+from access.config.grammar_compiled import ParseContext, compile_grammar
 from access.config.grammar_values import UnsupportedEntryError
 from access.config.tree_edits import (
     blank_comments,
@@ -183,20 +184,64 @@ class TestBlankComments:
         assert comment.children == [Token("COMMENT", "\r"), Tree("unusual", [])]
 
 
+# A line whose commas the tree leaves out, so that the blank before one is the line's own.
+JOIN_GRAMMAR = """
+    start: line*
+    line: item (ws* "," item)* NEWLINE
+    ?item: key_value | boxed
+    boxed: "[" key_value "]"
+    key_value: ws* key eq ws* integer
+    eq: ws* "="
+
+    %import config.key
+    %import config.integer
+    %import config.ws
+    %import config.NEWLINE
+"""
+
+
+@pytest.fixture(scope="module")
+def join_ctx() -> ParseContext:
+    """Return a context over the grammar above, with a real reconstructor."""
+    return ParseContext(compile_grammar(JOIN_GRAMMAR), {})
+
+
 class TestRemoveEntryNode:
     """Unlinking an entry, and repairing the shape that leaves behind."""
 
-    def test_unlinks_the_entry_from_its_container(self) -> None:
+    @pytest.mark.parametrize(
+        ("text", "key", "written"),
+        [
+            pytest.param("a = 1 , b = 2\n", "b", "a = 1\n", id="the-blank-before"),
+            pytest.param("a = 1 , b = 2\n", "a", " b = 2\n", id="the-blank-after"),
+            pytest.param("a = 1 ,[b = 2]\n", "b", "a = 1\n", id="beside-a-wrapper-pruned"),
+            pytest.param("a = 1 , b = 2 , c = 3\n", "b", "a = 1  , c = 3\n", id="none-where-both-derive"),
+        ],
+    )
+    def test_drops_a_blank_the_line_no_longer_derives(self, join_ctx, text, key, written) -> None:
+        """Test that the blank of a comma the reconstructor writes goes with that comma.
+
+        Left at an end of the line, it made the whole configuration impossible to write.
+        """
+        tree = join_ctx.lark.parse(text, start="start")
+        AddParent().visit(tree)
+        entry = next(node.parent for node in tree.find_data("key") if node.children[0] == key)
+
+        remove_entry_node(entry, join_ctx.info, join_ctx.reconstructor)
+
+        assert join_ctx.reconstructor.reconstruct(tree) == written
+
+    def test_unlinks_the_entry_from_its_container(self, join_ctx) -> None:
         """Test the ordinary deletion, where nothing else needs doing."""
         kept, doomed = entry_node("key_value", "a"), entry_node("key_value", "b")
         container = Tree("start", [kept, doomed])
         AddParent().visit(container)
 
-        remove_entry_node(doomed, FakeInfo())
+        remove_entry_node(doomed, FakeInfo(), join_ctx.reconstructor)
 
         assert container.children == [kept]
 
-    def test_repairs_the_runs_the_removal_left_adjacent(self) -> None:
+    def test_repairs_the_runs_the_removal_left_adjacent(self, join_ctx) -> None:
         """Test the Fortran case: text either side of a namelist becomes one run.
 
         Entries and text must alternate, or the start rule cannot derive the tree.
@@ -206,7 +251,7 @@ class TestRemoveEntryNode:
         container = Tree("start", [before, doomed, after])
         AddParent().visit(container)
 
-        remove_entry_node(doomed, FakeInfo("random_text"))
+        remove_entry_node(doomed, FakeInfo("random_text"), join_ctx.reconstructor)
 
         assert len(container.children) == 1
         assert [str(child) for child in container.children[0].children] == ["x", "y"]
