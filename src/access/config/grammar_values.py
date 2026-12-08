@@ -78,7 +78,9 @@ def _is_mom6_word(value: Any) -> bool:
 
     It is a ``fortran_identifier`` that may also hold a ``.``, as a file name does.
     """
-    return type(value) is str and re.fullmatch(r"(?!(?i:t|f|true|false)\Z)[A-Za-z_][A-Za-z0-9_.]*", value) is not None
+    return (
+        type(value) is str and re.fullmatch(r"(?!(?i:t|f|true|false)\.?\Z)[A-Za-z_][A-Za-z0-9_.]*", value) is not None
+    )
 
 
 def _logical_to_str(value: bool, token_text: str) -> str:

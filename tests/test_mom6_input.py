@@ -275,6 +275,8 @@ class TestRejected:
             "TEST = false",
             "TEST = T",
             "TEST = f",
+            "TEST = T.",
+            "TEST = True.",
             "TEST = a-b",
             "TEST = .nc",
             "TEST = 1.nc",
@@ -374,7 +376,7 @@ class TestEditingAValue:
         assert str(config) == "GRID_FILE = ocean_hgrid_v2.nc\nGRID_CONFIG = cartesian.v2\n"
         assert dict(parser.parse(str(config))) == dict(config)
 
-    @pytest.mark.parametrize("value", ["two words", "true", "T", "a-b", ".b", ""])
+    @pytest.mark.parametrize("value", ["two words", "true", "T", "T.", "a-b", ".b", ""])
     def test_an_unquoted_word_takes_only_a_word(self, parser, value) -> None:
         """Test that a string with no unquoted spelling is refused, and nothing changes.
 
