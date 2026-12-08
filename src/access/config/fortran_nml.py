@@ -162,7 +162,7 @@ WS_END.5: /[ \t]+(?=\/|(?i:&end|\$end))/
 // used, and the lexer is offered every terminal that state may be followed by. A
 // "line_end" shared with the body offered the body's terminals after a group too, where a
 // "!" line was then lexed as a comment and not as free text.
-line_end_closed: (fortran_comment | ws)? NEWLINE -> line_end
+line_end_closed: (fortran_comment | ws*) NEWLINE -> line_end
 
 // The block contents rule must be *named* "block", not aliased to it, so that the name can
 // be used as a Lark start symbol when parsing the text of a new entry.
@@ -185,10 +185,13 @@ block.1: (nml_line | empty_line)*
 // or stop, LALR has a shift/reduce conflict, which Lark settles by going on: it is one
 // line, always. A test pins those conflicts, so that an edit to the grammar cannot add one
 // unseen.
-?nml_line: assignment _rest?
-_rest: ws* "," assignment _rest?
-     | ws* separator line_end?
-     | line_end (line_comma line_end?)?
+//
+// The assignments a comma joins are a repetition, and not a rule that ends by calling
+// itself: the reconstructor matches the children of a line against this rule to write it
+// back, and over such a rule its time grows much faster than the line.
+?nml_line: assignment (ws* "," assignment)* _line_tail?
+_line_tail: ws* separator line_end?
+          | line_end (line_comma line_end?)?
 line_comma: LINE_COMMA
 LINE_COMMA.6: /[ \t]*,/
 
@@ -282,7 +285,7 @@ REPEAT_COUNT.9: /[0-9]+\*/
 elided: ws_more* separator_more
 
 empty_line: line_end
-line_end: (fortran_comment | ws)? NEWLINE
+line_end: (fortran_comment | ws*) NEWLINE
 separator: ","
 
 // A blank, a comma, a line break and a comment after which the assignment has more values.

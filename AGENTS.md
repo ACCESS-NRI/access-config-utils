@@ -425,6 +425,10 @@ header in `__init__.py`. Structure is a review matter; line length is not.
     `block.1` settles the one there is.
   - *A rule derives every tree an edit can leave*, not only those parsing gives: every `ws*`
     stays a `*`, since deleting an assignment between two commas leaves two `ws` side by side.
+  - *A run of assignments is a repetition*, never a rule that ends by calling itself. LALR reads
+    both alike, but the reconstructor matches a line's children against its rule, and over such
+    a rule took 8 s to write a line of 800 assignments back, against 1 s.
+    `test_the_assignments_of_a_line_are_a_repetition` pins it.
 
   Two things Lark does are worked around there. A string literal is folded into a regex terminal
   of its own priority that matches it (`"$"` into `ANYTHING`, hence `ANYTHING.1`). And a rule

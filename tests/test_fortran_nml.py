@@ -18,6 +18,7 @@ compose, over a file carrying comments, blank lines, free text and several group
 
 import logging
 import re
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -55,19 +56,26 @@ class TestOneTokenOfLookahead:
         with caplog.at_level(logging.DEBUG, logger="lark"):
             compile_grammar.__wrapped__(parser.grammar, parser.algorithm)
         log = "\n".join(caplog.messages)
-        settled = re.findall(r"Shift/Reduce conflict for terminal (\w+): \(resolving as shift\)\n \* <(\w+) :", log)
-        ends_a_line = {"COMMENT", "NEWLINE", "WS"}
-        starts_a_key = {"WS_KEY", "config__CNAME"}
-
-        assert len(settled) == log.count("Shift/Reduce")
-        assert set(settled) == {
+        settled = Counter(
+            re.findall(r"Shift/Reduce conflict for terminal (\w+): \(resolving as shift\)\n \* <(\w+) :", log)
+        )
+        ends_a_line = ("COMMENT", "NEWLINE", "WS")
+        starts_a_key = ("WS_KEY", "config__CNAME")
+        # Each conflict, and the number of states of the parser it is in: one more state is
+        # one more place where Lark chose.
+        known = {
             # A line goes on to its separator and its line break: it does not stop short.
-            *((terminal, rule) for terminal in ends_a_line for rule in ("nml_line", "_rest")),
+            **{(terminal, "nml_line"): 2 for terminal in ends_a_line},
+            **{(terminal, "_line_tail"): 3 for terminal in ends_a_line},
             # The line break after the name of a group is the group's, not its body's.
-            *((terminal, "empty_line") for terminal in ends_a_line | starts_a_key),
+            **{(terminal, "empty_line"): 1 for terminal in (*ends_a_line, *starts_a_key)},
             # A comma before an assignment joins it to the line: it does not end the line.
-            *((terminal, "separator") for terminal in starts_a_key),
+            **{(terminal, "separator"): 4 for terminal in starts_a_key},
         }
+
+        assert sum(settled.values()) == log.count("Shift/Reduce")
+        # A grammar is built twice, the first time to see which start rules it has.
+        assert settled == {conflict: 2 * states for conflict, states in known.items()}
 
 
 class TestGroupDelimiters:
@@ -357,7 +365,9 @@ class TestAssignmentForms:
         assert config["L"]["V"] == expected
         assert str(config) == source
 
-    @pytest.mark.parametrize("text", ["V = 1, ,\n , B = 2", "V = , ,\n , B = 2", "V = 1, , ! one\n , B = 2"])
+    @pytest.mark.parametrize(
+        "text", ["V = 1, ,\n , B = 2", "V = , ,\n , B = 2", "V = 1, , ! one\n , B = 2", "V = 1, ,\r\n , B = 2"]
+    )
     def test_a_comma_opening_the_line_after_a_null_is_refused(self, parser, text) -> None:
         """Test that no comma may open the line after a list's last null.
 
@@ -413,6 +423,29 @@ class TestAssignmentForms:
         ends of the break skips a position, as f90nml reads it.
         """
         source = f"&L\n{text}\n/\n"
+        config = parser.parse(source)
+
+        assert config["L"]["X"] == expected
+        assert str(config) == source
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            (" x = 1,\r\n  2", [1, 2]),
+            (" x = 1 ,\r\n  2", [1, 2]),
+            (" x = 1, ! one\r\n  2", [1, 2]),
+            (" x = 1\r\n  , 2", [1, 2]),
+            (" x = 1 \r\n  , 2", [1, 2]),
+            (" x =\r\n  1", 1),
+            (" x = 1, ,", [1, None]),
+        ],
+    )
+    def test_a_line_break_of_two_characters_carries_a_list_on_too(self, parser, text, expected) -> None:
+        """Test that the terminals looking ahead for the next line see past a ``\\r``.
+
+        A file written on Windows ends its lines with ``\\r\\n``.
+        """
+        source = f"&L\r\n{text}\r\n/\r\n"
         config = parser.parse(source)
 
         assert config["L"]["X"] == expected
@@ -510,6 +543,27 @@ class TestSeveralPerLine:
 
         assert str(config) == expected
         assert dict(parser.parse(str(config))) == dict(config)
+
+    def test_a_comma_alone_on_its_line_ends_the_line_above(self, parser) -> None:
+        """Test that the line break after such a comma goes with the assignment deleted.
+
+        Read as an empty line of the group, it stayed behind as a blank line.
+        """
+        config = parser.parse("&g\n x = 1\n  ,\n y = 2\n z = 3\n/\n")
+
+        del config["G"]["X"]
+
+        assert str(config) == "&g\n y = 2\n z = 3\n/\n"
+
+    def test_the_assignments_of_a_line_are_a_repetition(self, parser) -> None:
+        """Test that no rule ends by calling itself, as a rule for "one more" would.
+
+        The reconstructor matches a line's children against its rule, and over such a rule
+        took 8 s to write a line of 800 assignments back, where a repetition takes 1 s.
+        """
+        rules = compile_grammar(parser.grammar, parser.algorithm).lark.rules
+
+        assert [rule for rule in rules if rule.expansion and rule.expansion[-1] == rule.origin] == []
 
     def test_a_comma_at_both_ends_of_a_line_break_does_not_part_two_assignments(self, parser) -> None:
         """Test that ``a = 1,`` above ``, b = 2`` is refused, as before CICE's form."""

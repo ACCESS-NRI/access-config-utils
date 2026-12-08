@@ -198,6 +198,10 @@ contract (rule names, aliases and node shapes) as it is:
   the build until a rule priority settles it.
 - **Keep every tree an edit can leave derivable**: the reconstructor writes trees parsing never
   produced. Do not turn a `ws*` into a `ws?`.
+- **Write a run as a repetition** (`("," assignment)*`), not as a rule that ends by calling itself
+  (`_rest: "," assignment _rest?`). LALR parses both alike, but the reconstructor matches a node's
+  children against its rule, and over such a rule took 8 s to write a line of 800 assignments back,
+  against 1 s.
 - **Compare against the Earley grammar** before dropping it: the same files and a few thousand
   generated ones must give the same values, the same text and the same trees, before and after a
   deletion, an addition and a change.

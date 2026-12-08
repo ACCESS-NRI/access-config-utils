@@ -243,6 +243,12 @@ and expect to rewrite the grammar when you do. The grammar in `fortran_nml` show
   write, so a rule must derive every tree that an edit can leave, and not only the ones that parsing
   gives. For example, deleting an assignment between two commas leaves two `ws` nodes side by side.
   A `ws*` derives them, and a `ws?` does not.
+- **A run of the same thing is a repetition.** LALR parses a rule that ends by calling itself
+  (`_rest: "," assignment _rest?`) just as it parses a repetition (`("," assignment)*`). The
+  reconstructor does not: it matches the children of a node against the rule of the node to write
+  it back, and for a rule that calls itself the time grows much faster than the number of children.
+  A line of 800 assignments took 8 seconds to write back with such a rule, and takes 1 second with
+  the repetition.
 
 Lark reports the conflicts that it settles in its log, at the `DEBUG` level. To see them, compile
 the grammar with the logger of Lark set to that level:
