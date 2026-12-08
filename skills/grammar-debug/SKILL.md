@@ -49,8 +49,10 @@ own, because the parser decides on one token and the lexer takes the first termi
   types of the tokens of a text that parses,
   `[(t.type, str(t)) for t in tree.scan_values(lambda v: isinstance(v, Token))]`, and check the
   blanks, commas and line breaks: `WS_MORE`, `COMMA_MORE`, `NEWLINE_MORE` and `COMMENT_MORE` where
-  a list goes on, `NULL_ON` where a list of nulls goes on to a line a comma opens, `WS_KEY` before
-  a key, `WS_END` before the closing delimiter, the plain terminal anywhere else. A wrong type is a wrong lookahead or a wrong priority.
+  a list goes on, `NULL_ON` where a null ends a line and the list goes on to the next,
+  `LAST_COMMA` where a null ends the list, `WS_KEY` before a key, `WS_END` before the closing
+  delimiter, the plain terminal anywhere else. A wrong type is a wrong lookahead or a wrong
+  priority.
 - `Unexpected token Token('ANYTHING', ...)` in the body of a group: no terminal the parser could
   use matched, so Lark lexed the text with every terminal of the grammar, and free text matches
   nearly anything. The expected terminals are still those of the place.
