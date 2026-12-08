@@ -71,4 +71,4 @@ def test_the_layout_search_is_exported() -> None:
 
 def test_what_a_parser_returns_is_exported() -> None:
     """Test that the type every parser returns is importable from the package."""
-    assert {"Config", "YAMLConfig", "JSONConfig", "RoseConfig"} <= set(access.config.__all__)
+    assert {"Config", "YAMLConfig", "YAMLStream", "JSONConfig", "RoseConfig"} <= set(access.config.__all__)

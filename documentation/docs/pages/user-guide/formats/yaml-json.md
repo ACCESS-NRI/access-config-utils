@@ -137,6 +137,75 @@ both cases, every value is spelled in ruamel.yaml's way.
 
 The top level of the file has to be a mapping. Anything else raises `TypeError`.
 
+### Files of several documents
+
+A YAML file can hold several documents, separated by `---`. The manifests of a Payu experiment are
+such files: `manifests/exe.yaml`, for example, holds a header, then the executables of the
+experiment and their hashes. `parse` and `load` refuse a file of several documents, with the
+`ComposerError` of ruamel.yaml. `parse_all` and `load_all` read every document instead, and return
+a `YAMLStream`: a tuple of the documents, in order. Each document is a `YAMLConfig`, which you edit
+as described above. As an example, we use this manifest:
+
+```yaml title="exe.yaml"
+format: yamanifest
+version: 1.0
+---
+work/atmosphere/um_hg3.exe:
+  fullpath: /g/data/vk83/apps/um7/bin/um_hg3.exe
+  hashes:
+    binhash: b5bababbeff372c0424d3daf017e54f4
+    md5: 4b355376dcfd736cb165b84595a25099
+work/ocean/mom5.x:
+  fullpath: /g/data/vk83/apps/mom5/bin/mom5.x
+  hashes:
+    binhash: 8a3e5d0c1f9b7e2d4c6a8f0b2d4e6c8a
+    md5: 2c4e6a8b0d2f4a6c8e0b2d4f6a8c0e2b
+```
+
+Save it as `exe.yaml` in the current directory. We load it, read the header, change the hash of a
+file and print the result:
+
+```python
+stream = YAMLParser().load_all("exe.yaml")
+print(len(stream), stream[0]["format"])
+stream[1]["work/ocean/mom5.x"]["hashes"]["md5"] = "6d1b9f3e5a7c9e1b3d5f7a9c1e3b5d7f"
+print(str(stream))
+```
+
+This prints:
+
+```text
+2 yamanifest
+format: yamanifest
+version: 1.0
+---
+work/atmosphere/um_hg3.exe:
+  fullpath: /g/data/vk83/apps/um7/bin/um_hg3.exe
+  hashes:
+    binhash: b5bababbeff372c0424d3daf017e54f4
+    md5: 4b355376dcfd736cb165b84595a25099
+work/ocean/mom5.x:
+  fullpath: /g/data/vk83/apps/mom5/bin/mom5.x
+  hashes:
+    binhash: 8a3e5d0c1f9b7e2d4c6a8f0b2d4e6c8a
+    md5: 6d1b9f3e5a7c9e1b3d5f7a9c1e3b5d7f
+```
+
+Each document is read from its own part of the file, as `parse` reads a file that holds it alone. A
+part ends at the end of the line with the `...` that ends its document, if there is one, and
+otherwise where the next document starts. What sits between two documents, such as comments, `...`
+and directives like `%YAML 1.2`, is in the part of one of them, and is written back with it. `str`
+writes the text of each document in turn, so only the lines that changed differ from the file, and
+`save` writes that text to a file, as the `save` of a configuration does. When ruamel.yaml has to
+write a document whole, it writes the `---` and the `...` that the document has in the file too, so
+the documents stay apart. You can edit the documents, but you cannot add, remove or reorder them,
+because what separates two documents is in the text of one of them.
+
+Every document has to be a mapping, and a file with no document, or with an empty document, raises
+`TypeError`. ruamel.yaml reports an error in the syntax at its line in the file. An error in the
+content of a document, such as a key written twice, is reported at its line in the part of the
+document, counted from the start of the part.
+
 ## JSON
 
 `JSONParser` reads JSON files, such as the `forcing.json` of an ACCESS-OM2 configuration. The

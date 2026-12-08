@@ -45,6 +45,7 @@ from access.config import (
     UnsupportedEntryError,
     YAMLConfig,
     YAMLParser,
+    YAMLStream,
 )
 from access.config import (
     ComponentLayout,
