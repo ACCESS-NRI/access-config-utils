@@ -73,6 +73,16 @@ def _is_fortran_bare_word(value: Any) -> bool:
     return type(value) is str and re.fullmatch(r"(?!(?i:t|f|true|false)\Z)[A-Za-z_][A-Za-z0-9_]*", value) is not None
 
 
+def _is_mom6_word(value: Any) -> bool:
+    """Report whether a value can be written as an unquoted word by ``mom6_word``.
+
+    It is a ``fortran_identifier`` that may also hold a ``.``, as a file name does.
+    """
+    return (
+        type(value) is str and re.fullmatch(r"(?!(?i:t|f|true|false)\.?\Z)[A-Za-z_][A-Za-z0-9_.]*", value) is not None
+    )
+
+
 def _logical_to_str(value: bool, token_text: str) -> str:
     """Convert a bool to a string, keeping the notation of the original token.
 
@@ -571,6 +581,7 @@ VALUE_TYPE_HANDLER_REGISTRY: dict[str, ValueTypeHandler] = {
         seed=lambda value: '"' + _INFERRED_SEEDS[type(value)] + '"',
     ),
     "fortran_identifier": ValueTypeHandler(type_check=_is_fortran_bare_word),
+    "mom6_word": ValueTypeHandler(type_check=_is_mom6_word),
     "identifier": ValueTypeHandler(type_check=lambda value: type(value) is str and value.isidentifier()),
     # The same, bare, ending its line.
     "inferred_text": ValueTypeHandler(

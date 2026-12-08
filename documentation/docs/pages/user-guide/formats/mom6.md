@@ -73,11 +73,12 @@ So does a string that contains both quote characters, because MOM6 has no way of
 new string is written in the quotes of the string it replaces, or of the nearest string above it. A
 new parameter that is a string is always written with quotes.
 
-A word without quotes is a string, as it is for MOM6. It is made of letters, digits and underscores,
-and starts with a letter or an underscore. A spelling of a logical is not a string, because MOM6
-reads `true` or `F` as a logical when the parameter is one: such a value is not read, unless it is
-`True` or `False`. An unquoted string can only be changed to another word that could be written
-without quotes. By default, assigning any other string, such as `"two words"` or `"true"`, raises `TypeError`.
+A word without quotes is a string, as it is for MOM6. It is made of letters, digits, underscores and
+dots, as a file name such as `ocean_hgrid.nc` is, and starts with a letter or an underscore. A
+spelling of a logical is not a string, because MOM6 reads `true`, `F` or `T.` as a logical when
+the parameter is one: such a value is not read, unless it is `True` or `False`. An unquoted string
+can only be changed to another word that could be written without quotes. By default, assigning any
+other string, such as `"two words"`, `"true"` or `"a-b"`, raises `TypeError`.
 
 ## Editing
 
@@ -117,4 +118,5 @@ given, as MOM6 reads it, and deleting it deletes both lines.
 - C++-style comments, which start with `//`, and a C-style comment opened by a `/*` inside a `!`
   comment, which MOM6 also skips.
 - Blocks nested in blocks, a logical spelled in lower case (`true`) or as a letter (`T`), and an
-  unquoted string holding any character other than letters, digits and underscores.
+  unquoted string that starts with anything other than a letter or an underscore, or holds any
+  character other than letters, digits, underscores and dots: a `-`, a `:` or a `/`, for example.

@@ -38,6 +38,7 @@ ROUND_TRIPS = [
     ("complex", "(1.0, -2.0)", 1.0 - 2.0j, "(1.0, -2.0)"),
     ("double_complex", "(1.0d0, -2.0d0)", 1.0 - 2.0j, "(1.0d0, -2.0d0)"),
     ("identifier", "a_word", "a_word", "a_word"),
+    ("mom6_word", "ocean_hgrid.nc", "ocean_hgrid.nc", "ocean_hgrid.nc"),
     ("string", "'quoted'", "quoted", '"quoted"'),
     ("fortran_string", "'quoted'", "quoted", '"quoted"'),
     ("text_line", "MED -> OCN :remapMethod=redist", "MED -> OCN :remapMethod=redist", "MED -> OCN :remapMethod=redist"),
@@ -95,6 +96,31 @@ class TestTypeChecking:
         assert not handler.type_check("a string")
         assert not handler.type_check("1")
         assert not handler.type_check(Path("/x"))
+
+    @pytest.mark.parametrize(
+        ("value", "accepted"),
+        [
+            pytest.param("ocean_hgrid.nc", True, id="file-name"),
+            pytest.param("t.nc", True, id="logical-letter-then-dot"),
+            pytest.param("_a.", True, id="trailing-dot"),
+            pytest.param("t", False, id="logical-letter"),
+            pytest.param("False", False, id="logical-word"),
+            pytest.param("T.", False, id="logical-letter-and-dot"),
+            pytest.param("True.", False, id="logical-word-and-dot"),
+            pytest.param("True.nc", True, id="logical-word-then-dot"),
+            pytest.param(".nc", False, id="leading-dot"),
+            pytest.param("1.nc", False, id="leading-digit"),
+            pytest.param("a-b", False, id="hyphen"),
+            pytest.param(Path("a.nc"), False, id="path"),
+        ],
+    )
+    def test_a_mom6_word_is_a_name_that_may_hold_a_dot(self, value, accepted) -> None:
+        """Test that a ``mom6_word`` is a name or a file name, not a logical's spelling."""
+        assert VALUE_TYPE_HANDLER_REGISTRY["mom6_word"].type_check(value) is accepted
+
+    def test_a_fortran_bare_word_still_holds_no_dot(self) -> None:
+        """Test that the dot ``mom6_word`` takes is not taken by ``fortran_identifier``."""
+        assert not VALUE_TYPE_HANDLER_REGISTRY["fortran_identifier"].type_check("a.b")
 
     @pytest.mark.parametrize(
         ("value", "accepted"),
