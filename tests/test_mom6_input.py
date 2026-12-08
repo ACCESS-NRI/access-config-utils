@@ -639,6 +639,34 @@ class TestOverrideLines:
 
         assert str(config) == "A = 1\n#override B = 2\n#override C = 3\n"
 
+    def test_a_new_key_copies_the_nearest_parameter_of_its_kind(self, parser) -> None:
+        """Test that a single value copies a single value, and a list a list.
+
+        The new single value copies the override past the plain list below it.
+        """
+        config = parser.parse("#override A = 1\nB = 1, 2\n")
+
+        config["C"] = 3
+        config["D"] = [4, 5]
+
+        assert str(config) == "#override A = 1\nB = 1, 2\n#override C = 3\nD = 4, 5\n"
+
+    @pytest.mark.parametrize(
+        ("parser_class", "written"),
+        [(MOM6InputParser, "DIAG_COORDS = 'a', 'b'\n"), (MOM6OverrideParser, "#override DIAG_COORDS = 'a', 'b'\n")],
+        ids=["input", "override"],
+    )
+    def test_a_new_list_after_single_values_has_no_list_to_copy(self, parser_class, written) -> None:
+        """Test that a list among single overrides is written as the parser declares a list.
+
+        Only ``MOM6OverrideParser`` writes the directive that a ``MOM_override`` needs.
+        """
+        config = parser_class().parse("#override DT = 900.0\n")
+
+        config["DIAG_COORDS"] = ["a", "b"]
+
+        assert str(config) == "#override DT = 900.0\n" + written.replace("'", '"')
+
     def test_deleting_removes_the_whole_line(self, parser) -> None:
         """Test that the directive goes with the entry it opens."""
         config = parser.parse("#override A = 1\nB = 2\n")

@@ -43,8 +43,9 @@ class MOM6InputParser(ConfigParser):
     """MOM6 input file parser.
 
     A line may open with ``#override``, as in a ``MOM_override`` file. The parameter's name
-    is the key, and an edit keeps the directive. A new parameter is a copy of the one above
-    it, so it is written with the directive only where that one has it.
+    is the key, and an edit keeps the directive. A new parameter is a copy of the nearest
+    parameter of its kind above it, a single value or a list, so it is written with the
+    directive only where that one has it, and without it where there is none to copy.
     """
 
     @property
@@ -70,9 +71,9 @@ start: lines*
       | key_block
       | empty_line
 
-// MOM6 drops the blanks a line starts with, so an entry may be indented. An "#override" before
-// the key overrides the value another line or file gives the parameter. MOM6 reads the line as
-// setting that key, so the directive is no part of the key here either.
+// MOM6 drops the blanks a line starts with, so an entry may be indented. An "#override"
+// before the key overrides the value another line or file gives the parameter. MOM6 reads
+// the line as setting that key, so the directive is no part of the key here either.
 key_value: ws* override? key eq ws* value line_end
 key_list: ws* override? key eq ws* value (comma ws* value)+ line_end
 override: OVERRIDE
@@ -125,9 +126,10 @@ class MOM6OverrideParser(MOM6InputParser):
     """MOM6 override file parser.
 
     It reads what ``MOM6InputParser`` reads, and writes a new parameter with ``#override``
-    where there is no parameter above it to copy, as in an empty ``MOM_override`` file. MOM6
-    stops when two lines without the directive give a parameter different values, so a plain
-    line there would clash with the ``MOM_input`` it is meant to override.
+    where no parameter of its kind, a single value or a list, is above it to copy, as in an
+    empty ``MOM_override`` file. MOM6 stops when two lines without the directive give a
+    parameter different values, so a plain line there would clash with the ``MOM_input`` it
+    is meant to override.
     """
 
     @property

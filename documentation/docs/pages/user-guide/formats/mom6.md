@@ -111,7 +111,8 @@ STRAT_RATIO_DDIFF = 2.55
 
 Deleting a parameter deletes the comment on its line. It does not delete the lines of documentation
 below it, which are comments of their own. A parameter written twice is read as the last value it is
-given, as MOM6 reads it, and deleting it deletes both lines.
+given, as MOM6 reads it, and deleting it deletes both lines. Where one of those lines opens with
+`#override`, MOM6 reads that one instead, as [Override files](#override-files) explains.
 
 ## Override files
 
@@ -129,11 +130,13 @@ This prints:
 ```
 
 Changing the value or the name of the parameter keeps the directive, and deleting the parameter
-deletes the whole line. A new parameter is written as a copy of the one above it, so it opens with
-`#override` if that one does. Where there is nothing above it to copy, as in a `MOM_override` that
-holds only comments, `MOM6InputParser` writes a line without the directive, and MOM6 stops when that
-line and the one in `MOM_input` give the parameter different values. `MOM6OverrideParser` reads
-what `MOM6InputParser` reads, but writes `#override` there:
+deletes the whole line. A new parameter is written as a copy of the nearest parameter of its kind
+above it, a single value or a list, so it opens with `#override` if that one does. Where there is
+none to copy, `MOM6InputParser` writes a line without the directive. That happens in a
+`MOM_override` that holds only comments, and to a new list in one that holds only single values.
+MOM6 stops when that line and the one in `MOM_input` give the parameter different values. So for a
+`MOM_override`, use `MOM6OverrideParser`. It reads what `MOM6InputParser` reads, but writes
+`#override` where there is nothing to copy:
 
 ```python
 from access.config import MOM6OverrideParser
@@ -150,8 +153,9 @@ This prints:
 #override DT = 900.0
 ```
 
-A parameter given twice in one file is read as its last line, while MOM6 takes the line that opens
-with `#override`, wherever it is.
+A parameter given twice in one file is read as its last line, and an assignment changes that line.
+MOM6 takes the line that opens with `#override` instead, wherever it is. Where that line comes
+first, the value read here is not the one MOM6 uses, and an assignment does not reach the model.
 
 ## What is not read
 
