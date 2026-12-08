@@ -60,6 +60,12 @@ from access.config.tree_reader import EntryRef, entry_value, read_entries
 if TYPE_CHECKING:
     from access.config.grammar_compiled import ParseContext
 
+# A number or a logical is written by a rule whose terminal settles both where its text ends
+# and what it means, so writing one in place cannot make it read as something else, and
+# nothing at all writes no text. Only text and records are read back: that is what a bare
+# rule can write as another value, and it keeps a list of numbers free of a parse per write.
+_SETTLED_TYPES = (bool, int, float, complex, type(None))
+
 
 def _types(value: Any) -> set[type]:
     """Return the types of a scalar, or of the elements of a list."""
@@ -227,11 +233,15 @@ class ConfigStore:
         and a comment. So the write is made first in a copy of each line it changes, which
         is written out and parsed back, and has to read as the copy does, as a new entry
         has to. Nothing changes until every line has; what ``write_values`` raises is raised
-        here first.
+        here first. Values that are all numbers, logicals or ``None`` are not read back
+        (``_SETTLED_TYPES``); otherwise each line is parsed once, the whole of a list
+        written on it.
 
         Raises:
             UnsupportedEntryError: If a line changed does not read back as written.
         """
+        if all(type(item) in _SETTLED_TYPES for item in values):
+            return
         lines: dict[int, tuple[Tree, Tree, Tree]] = {}
         probes: list[Tree | None] = []
         for node in nodes:
@@ -239,8 +249,9 @@ class ConfigStore:
                 probes.append(None)
                 continue
             container, line, path = locate_entry(node, self.ctx.lark.options.start)
-            _, _, probe = lines.setdefault(id(line), (container, line, copy.deepcopy(line)))
-            probes.append(node_at(probe, path))
+            if id(line) not in lines:
+                lines[id(line)] = (container, line, copy.deepcopy(line))
+            probes.append(node_at(lines[id(line)][2], path))
         write_values(probes, values)
         for container, line, probe in lines.values():
             if probe != line and not self._reads_back(Tree(container.data, [probe])):

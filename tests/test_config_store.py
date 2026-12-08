@@ -241,13 +241,45 @@ class TestReadingBackInPlace:
 
         assert not config_store._reads_alike(*readings, ctx)
 
-    def test_a_line_left_as_it_was_is_not_read_back(self, store) -> None:
+    def test_a_line_left_as_it_was_is_not_read_back(self, ctx) -> None:
         """Test that a value written over itself costs no parse."""
+        store = self.store_of(ctx, "a = x.nc\n")
+
         with patch.object(ConfigStore, "_reads_back") as reads_back:
-            store.replace("a", 1)
+            store.replace("a", Path("x.nc"))
 
         reads_back.assert_not_called()
-        assert store.render() == "a = 1\nb = 2"
+        assert store.render() == "a = x.nc"
+
+    @pytest.mark.parametrize("value", [True, 2, 2.5, 1j, None], ids=type)
+    def test_numbers_logicals_and_nothing_are_not_read_back(self, store, value) -> None:
+        """Test that a value whose text cannot read otherwise is not even written in a copy.
+
+        Written in a copy, none of them would fit the integer node, so each would raise.
+        """
+        with patch.object(ConfigStore, "_reads_back", return_value=False) as reads_back:
+            store._check_in_place("a", value, store.refs["a"].value_nodes, [value])
+
+        reads_back.assert_not_called()
+
+    def test_a_list_holding_text_among_numbers_is_read_back(self, ctx) -> None:
+        """Test that one value whose text can read otherwise makes a list read back."""
+        store = self.store_of(ctx, "a = 1, x.nc\n")
+
+        with pytest.raises(UnsupportedEntryError):
+            store.replace("a", [2, Path("1")])
+
+        assert store.render() == "a = 1, x.nc"
+
+    def test_a_line_is_copied_once_for_all_its_values(self, ctx) -> None:
+        """Test that a list on one line is copied once, not once per value."""
+        store = self.store_of(ctx, "a = x.nc, y.nc, z.nc\n")
+
+        with patch.object(config_store, "copy", wraps=config_store.copy) as copier:
+            store.replace("a", [Path("u.nc"), Path("v.nc"), Path("w.nc")])
+
+        assert copier.deepcopy.call_count == 1
+        assert store.render() == "a = u.nc, v.nc, w.nc"
 
 
 class TestAdd:
