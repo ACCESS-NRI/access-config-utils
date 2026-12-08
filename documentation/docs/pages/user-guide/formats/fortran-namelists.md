@@ -77,7 +77,8 @@ several ways of writing part of an array, and all of them are read:
 | Written | Read as |
 |---|---|
 | `v = 1, , 3` | `[1, None, 3]`: a skipped position is `None` |
-| `v = , ,` | `[None, None]`: nothing but skipped positions, one for each comma |
+| `v = 1, ,` | `[1, None]`: the comma after the 1 ends it, and each comma after that a skipped position |
+| `v = , ,` | `[None, None]`: nothing but skipped positions, one for each comma; none can be written, so delete the key and assign it again |
 | `v = 3*0.5` | `[0.5, 0.5, 0.5]`: a repeat count |
 | `v(1) = 1` and `v(3) = 3` | `[1, None, 3]`: indexed assignments make up one list |
 | `v(2:3) = 7, 8` | `[7, 8]` |

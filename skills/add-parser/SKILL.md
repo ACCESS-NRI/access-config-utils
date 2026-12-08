@@ -67,7 +67,8 @@ Requirements:
   must be the `Token` holding the key text.
 - **`key_value`** — exactly one value-type rule node among its children.
 - **`key_list`** — two or more value-type rule nodes. An `elided` node counts as one, a position
-  the list skips that reads as `None`, so Fortran's `x = 1, , 3` and `x = , ,` are lists too.
+  the list skips that reads as `None`, so Fortran's `x = 1, , 3`, `x = 1, ,` and `x = , ,` are
+  lists too.
 - **`key_block`** — must contain a child whose rule is one of `block_rules` (just `block` unless
   the parser declares more), which holds the nested assignments. The nested `Config` is built from
   that node. The first of `block_rules` must be *named* `block`; do not alias another rule to it

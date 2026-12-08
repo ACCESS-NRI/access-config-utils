@@ -20,9 +20,11 @@ from pathlib import Path
 
 import pytest
 from conftest import assert_canonical_entry, canonical_rows, chain_rows
+from lark import Lark
 from lark.exceptions import UnexpectedInput
 
 from access.config.fortran_nml import FortranNMLParser
+from access.config.grammar_compiled import GRAMMAR_DIR
 from access.config.grammar_values import UnsupportedEntryError
 
 
@@ -217,7 +219,7 @@ class TestAssignmentForms:
         ],
     )
     def test_a_list_may_be_nothing_but_skipped_positions(self, parser, text, expected) -> None:
-        """Test ``null_list``: as many nulls as commas, as f90nml reads them.
+        """Test ``key_list`` with no value: as many nulls as commas, as f90nml reads them.
 
         The UM writes `` NUM_ALBCS = , ,``. One comma is a ``key_null`` and its trailing
         separator, the one null it means.
@@ -244,6 +246,84 @@ class TestAssignmentForms:
 
         del config["L"]["V"]
         assert str(config) == "&L\n  a = 1\n/\n"
+
+    @pytest.mark.parametrize(
+        ("source", "expected"),
+        [
+            ("&L\n a = 1, v = , ,\n b = 2\n/\n", "&L\n a = 1\n b = 2\n/\n"),
+            ("&L\n a = 1, v = , ,\n/\n", "&L\n a = 1\n/\n"),
+            ("&L\n a = 1, v = 1, ,\n/\n", "&L\n a = 1\n/\n"),
+        ],
+    )
+    def test_a_list_ending_in_nulls_shares_its_line_like_any_assignment(self, parser, source, expected) -> None:
+        """Test that deleting it leaves the line break, which is the line's, where it was.
+
+        Read as a line of its own, it took the break with it, and joined the lines.
+        """
+        config = parser.parse(source)
+
+        del config["L"]["V"]
+
+        assert str(config) == expected
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("V = 1, ,", [1, None]),
+            ("V = 1, , ,", [1, None, None]),
+            ("V = 1 ,, ", [1, None]),
+            ("V = 1, 2, ,", [1, 2, None]),
+            ("V = 1, , 3, ,", [1, None, 3, None]),
+            ("V = 2*1, ,", [1, 1, None]),
+            ("V = 1, , ! one", [1, None]),
+            ("V = 1, , B = 2", [1, None]),
+            ("V = 1, , B(2) = 2", [1, None]),
+            ("V = 1, , B%C = 2", [1, None]),
+            ("V =\n 1, ,", [1, None]),
+            ("V = 1,\n 2, ,", [1, 2, None]),
+            ("V = 1, , /", [1, None]),
+            ("V = 1,", 1),
+        ],
+    )
+    def test_a_list_may_end_in_skipped_positions(self, parser, text, expected) -> None:
+        """Test ``last_null``: each comma ends the position before it; ``1, ,`` holds two.
+
+        f90nml writes ``[1, None]`` as ``v = 1, ,``. One comma is the line's own separator.
+        """
+        source = f"&L\n{text}\n/\n" if not text.endswith("/") else f"&L\n{text}\n"
+        config = parser.parse(source)
+
+        assert config["L"]["V"] == expected
+        assert str(config) == source
+
+    @pytest.mark.parametrize("text", ["V = 1, , 3", "V = 1, , 'x'", "V = 1, , 2*3"])
+    def test_a_null_a_value_follows_is_read_one_way(self, parser, text) -> None:
+        """Test that the lookahead of ``last_null`` leaves an entry a single derivation.
+
+        A null before a value is an ``elided``; a ``last_null`` there would read the same.
+        """
+        lark = Lark(parser.grammar, import_paths=[GRAMMAR_DIR], start="block", ambiguity="explicit")
+
+        assert not list(lark.parse(f"{text}\n").children[0].find_data("_ambig"))
+
+    @pytest.mark.parametrize("text", ["V = 1, ,\n , B = 2", "V = , ,\n , B = 2", "V = 1, , ! one\n , B = 2"])
+    def test_a_comma_opening_the_line_after_a_null_is_refused(self, parser, text) -> None:
+        """Test that no comma may open the line after a list's last null.
+
+        f90nml reads it as one null more; read as CICE's separator, it would be one fewer.
+        """
+        with pytest.raises(UnexpectedInput):
+            parser.parse(f"&L\n{text}\n/\n")
+
+    def test_a_list_ending_in_nulls_is_written_where_it_has_values(self, parser) -> None:
+        """Test that its value is rewritten in place, and its nulls cannot be written."""
+        config = parser.parse("&L\n  v = 1, ,\n/\n")
+
+        config["L"]["V"][0] = 5
+        with pytest.raises(ValueError, match="unset"):
+            config["L"]["V"][1] = 9
+
+        assert str(config) == "&L\n  v = 5, ,\n/\n"
 
     def test_two_assignments_on_a_line_need_no_comma(self, parser) -> None:
         """Test that a blank between values does not swallow the key that follows.
