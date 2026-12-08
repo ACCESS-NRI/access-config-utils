@@ -169,13 +169,17 @@ class TestValueTypes:
             ("_x1", "_x1"),
             ("Truex", "Truex"),
             ("tea", "tea"),
+            ("ocean_hgrid.nc", "ocean_hgrid.nc"),
+            ("cfc_atm_20230310.nc", "cfc_atm_20230310.nc"),
+            ("t.nc", "t.nc"),
+            ("a.", "a."),
         ],
     )
     def test_each_value_type_reads_and_writes_back_unchanged(self, parser, text, expected) -> None:
         """Test one case per value type.
 
         Booleans are ``True``/``False`` only, a string may hold a ``*``, and a word without
-        quotes is a string, as MOM6 reads ``GRID_CONFIG = mosaic``.
+        quotes is a string, as MOM6 reads ``GRID_CONFIG = mosaic`` and a file name.
         """
         source = f"A = {text}\n"
         config = parser.parse(source)
@@ -271,7 +275,9 @@ class TestRejected:
             "TEST = false",
             "TEST = T",
             "TEST = f",
-            "TEST = a.b",
+            "TEST = a-b",
+            "TEST = .nc",
+            "TEST = 1.nc",
             "%TEST\na=1\n%TEST",
             "TEST%\na=1\nTEST%",
             "BLOCK%\n TEST ='a'",
@@ -283,7 +289,8 @@ class TestRejected:
         """Test that each of these raises rather than parsing.
 
         ``#override`` is unsupported, an unquoted word is not a logical's spelling and holds
-        only what a name does, and MOM6 stops on a C-style comment never closed.
+        only what a name or a file name does, and MOM6 stops on a C-style comment never
+        closed.
         """
         with pytest.raises(UnexpectedInput):
             parser.parse(source)
@@ -357,7 +364,17 @@ class TestEditingAValue:
         assert str(config) == " A = MatchGradient ! grid\nB = c, d\n"
         assert dict(parser.parse(str(config))) == dict(config)
 
-    @pytest.mark.parametrize("value", ["two words", "true", "T", "a.b", ""])
+    def test_an_unquoted_file_name_takes_another(self, parser) -> None:
+        """Test that a word holding a dot is written over as one, without quotes."""
+        config = parser.parse("GRID_FILE = ocean_hgrid.nc\nGRID_CONFIG = mosaic\n")
+
+        config["GRID_FILE"] = "ocean_hgrid_v2.nc"
+        config["GRID_CONFIG"] = "cartesian.v2"
+
+        assert str(config) == "GRID_FILE = ocean_hgrid_v2.nc\nGRID_CONFIG = cartesian.v2\n"
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    @pytest.mark.parametrize("value", ["two words", "true", "T", "a-b", ".b", ""])
     def test_an_unquoted_word_takes_only_a_word(self, parser, value) -> None:
         """Test that a string with no unquoted spelling is refused, and nothing changes.
 
@@ -454,7 +471,7 @@ class TestAddingAnEntry:
     def test_a_new_string_is_quoted_after_an_unquoted_one(self, parser) -> None:
         """Test that a word above does not make a new string a word.
 
-        ``string`` comes before ``fortran_identifier`` in the registry.
+        ``string`` comes before ``mom6_word`` in the registry.
         """
         config = parser.parse("A = mosaic\n")
 
