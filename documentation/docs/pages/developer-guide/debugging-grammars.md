@@ -9,14 +9,16 @@ each kind of failure in turn.
 ## Reproduce it in isolation
 
 First cut the file down to the smallest text that still fails, and look at its parse tree. Parse the
-text as `parse` does: with a newline added, and with the start rule named, because a grammar has
-several start symbols. Here we parse a short namelist:
+text as `parse` does: with the grammar compiled for the algorithm of the parser, with a newline
+added, and with the start rule named, because a grammar has several start symbols. Here we parse a
+short namelist:
 
 ```py
 from access.config import FortranNMLParser
 from access.config.grammar_compiled import compile_grammar
 
-lark = compile_grammar(FortranNMLParser().grammar).lark
+parser = FortranNMLParser()
+lark = compile_grammar(parser.grammar, parser.algorithm).lark
 print(lark.parse("&g\n  x = 1\n/\n" + "\n", start="start").pretty())
 ```
 
@@ -24,7 +26,6 @@ This prints the tree:
 
 ```text
 start
-  random_text
   key_block
     nml_start
       amp_open
@@ -61,6 +62,46 @@ are:
 - An unexpected space. Whitespace is captured and not ignored, so every place where the format
   allows a space needs a `ws*`.
 - A blank line or a comment line is refused: it needs an alternative of its own in the line rule.
+
+### With a grammar compiled for LALR
+
+The grammar of `FortranNMLParser` is compiled for LALR (see [Choosing the
+algorithm](adding-a-parser.md#choosing-the-algorithm)), which fails in ways of its own:
+
+- The grammar does not compile: `GrammarError: Reduce/Reduce collision`. Two rules can end at the
+  same place on the same token. Rewrite them so that only one can, or give one a priority.
+- A text is refused although a rule covers it. The lexer takes the first terminal that matches, in
+  the order of the priorities, and the parser has no use for the token it gets. Look at the types of
+  the tokens of a text that does parse:
+
+    ```python
+    from lark import Token
+
+    tree = lark.parse("x = 1 2 y = 3\n", start="block")
+    print([(token.type, str(token)) for token in tree.scan_values(lambda value: isinstance(value, Token))])
+    ```
+
+    This prints:
+
+    ```text
+    [('config__CNAME', 'x'), ('WS', ' '), ('WS_MORE', ' '), ('config__SIGNED_INT', '1'), ('WS_MORE', ' '), ('config__SIGNED_INT', '2'), ('WS_KEY', ' '), ('config__CNAME', 'y'), ('WS', ' '), ('WS_MORE', ' '), ('config__SIGNED_INT', '3'), ('NEWLINE', '\n')]
+    ```
+
+    The blank before a value is a `WS_MORE`, and the one before the key `y` is a `WS_KEY`. A blank,
+    a comma or a line break of the wrong type means that the lookahead of a terminal is wrong, or
+    its priority.
+- The error names a token that has nothing to do with the place: `Unexpected token
+  Token('ANYTHING', "'a")` for a string that is not closed. Where none of the terminals that the
+  parser can use matches, Lark lexes the text with all the terminals of the grammar, and the free
+  text between two groups matches nearly everything. The list of expected terminals is what the
+  parser could have used there.
+- The error is reported before the problem. The position is that of the token that the parser could
+  not use, and a token says what follows it. It is therefore often the blank or the name before the
+  text that is wrong. Where a line cannot be read as the continuation that it looks like, it is the
+  line break before that line.
+- A file reads differently after a change to the grammar, with no error. A new alternative can add a
+  conflict, which Lark settles without saying so. The test that pins the conflicts of the grammar
+  fails when this happens.
 
 ## A key is missing from the dict
 

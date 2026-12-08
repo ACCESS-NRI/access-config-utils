@@ -47,7 +47,8 @@ src/access/config/
   grammar_values.py     ValueTypeHandler + VALUE_TYPE_HANDLER_REGISTRY (its order is the order
                         a new value's rule is chosen in) + select_value_rule
   grammar_compiled.py   CompiledGrammar, GrammarInfo (the views over a compiled grammar),
-                        ParseContext, compile_grammar (cached on the grammar text)
+                        ParseContext, compile_grammar (cached on the grammar text and the
+                        algorithm)
   config.lark           Shared terminals/rules imported by every format grammar
 
   ── parse tree: reading one, changing one ──
@@ -79,7 +80,8 @@ src/access/config/
   parser.py             ConfigParser (ABC)
 
   ── formats ──
-  fortran_nml.py        FortranNMLParser   (case-insensitive keys, &name ... / blocks)
+  fortran_nml.py        FortranNMLParser   (case-insensitive keys, &name ... / blocks; the one
+                        grammar compiled for LALR)
   mom6_input.py         MOM6InputParser    (case-sensitive, % blocks)
   nuopc_config.py       NUOPCParser        (case-sensitive, :: ESMF resource-file blocks)
   nuopc_runseq.py       NUOPCRunSeqParser  (case-sensitive, one table per label, a line per
@@ -395,6 +397,48 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   table entry could be written back in the top-level syntax, as a file that no longer parses.
   Keep the distinguishing punctuation in a rule of its own: `assign: "="` in `nuopc_config.py`,
   `separator: ","` in `fortran_nml.py`.
+- **One property says which algorithm Lark builds a grammar for, `ConfigParser.algorithm`**:
+  `"earley"` (the default) or `"lalr"`, which `FortranNMLParser` alone declares. Earley takes
+  any grammar and leaves a choice to the rest of the file, at a cost that grows with the choices
+  left open: a 129 KB namelist of the UM took 40 s and over a gigabyte (#104). LALR reads it in
+  about 0.3 s, and takes only a grammar that settles every choice on the next token. No other
+  grammar here is written for that, so none is switched without the rewrite below.
+- **The Fortran grammar is written for LALR, and gives the tree an Earley grammar would.** What
+  that takes is explained beside each rule in `fortran_nml.py`:
+  - *The lexer looks ahead where the parser cannot.* A list's separators are inside its node and
+    what follows its last value is outside, and both start with a blank, a comma, a line break
+    or a comment. Where the list goes on, each of those is a terminal of its own (`WS_MORE`,
+    `COMMA_MORE`, `NEWLINE_MORE`, `COMMENT_MORE`), as are the blank before a key (`WS_KEY`) and
+    the one before the closing delimiter (`WS_END`), with a regex lookahead put together from
+    the fragments above the grammar (`_KEY_AHEAD`, `_VALUE_AHEAD` and the rest). Each sits in a
+    rule aliased to the node the plain terminal makes (`ws_more: WS_MORE -> ws`), so the reader
+    and the reconstructor see one kind of node.
+  - *Priorities order the terminals.* LALR's lexer takes the first that matches, where Earley's
+    tried each one the parser had a use for. A terminal that matches the start of another's text
+    has the lower priority, and a word (`FTRUE`, `FFALSE`, `IEEE`, `BAREWORD`) ends with
+    `_WORD_END`, which refuses a name being assigned.
+  - *Lark settles a shift/reduce conflict silently, as a shift.* The grammar means the ones it
+    has: a line goes on to its separator and its line break, the line break after a group's name
+    is the group's, a comma before an assignment joins it to the line.
+    `test_the_conflicts_lark_settles_are_the_known_ones` pins them, because a new one is a
+    reading that changed with nothing said. A reduce/reduce conflict fails the build, and
+    `block.1` settles the one there is.
+  - *A rule derives every tree an edit can leave*, not only those parsing gives: every `ws*`
+    stays a `*`, since deleting an assignment between two commas leaves two `ws` side by side.
+  - *A run of assignments is a repetition*, never a rule that ends by calling itself. LALR reads
+    both alike, but the reconstructor matches a line's children against its rule, and over such
+    a rule took 8 s to write a line of 800 assignments back, against 1 s.
+    `test_the_assignments_of_a_line_are_a_repetition` pins it.
+
+  Two things Lark does are worked around there. A string literal is folded into a regex terminal
+  of its own priority that matches it (`"$"` into `ANYTHING`, hence `ANYTHING.1`). And a rule
+  used in two places has one end state, where the lexer is offered what may follow either use:
+  `line_end_closed` is `line_end` under another name, so that a `!` line after a group is free
+  text. A namelist that does not parse raises `UnexpectedToken`, often naming an `ANYTHING`
+  token: where no terminal of the place matches, Lark lexes with all of them to have a token to
+  report. Its position is that of the token the parser could not use, which a lookahead can put
+  before the text that is wrong: at the blank or the name before it, or at the line break before
+  a line that is no continuation.
 - `load` and `save` are `parse` and `str` on a file read and written as UTF-8, with no newline
   translation, so neither the locale's encoding nor its line endings come into it. `load` adds a
   note naming the file to whatever `parse` raises. `save` goes through `_write_file`: a path that
@@ -614,9 +658,12 @@ header in `__init__.py`. Structure is a review matter; line length is not.
 - `Lark` is built with `start=["start", "block"]` (just `["start"]` for a grammar with no
   `block` rule), plus `key` where a grammar defines it (`OPTIONAL_START_RULES`), so **every**
   `parse()` call must pass `start=` explicitly or Lark raises `ConfigurationError`.
-- `compile_grammar` is `functools.cache`d on the grammar text, so parsers sharing a grammar
-  share the compiled result and a test that changes a grammar between parses needs nothing done
-  (`compile_grammar.cache_clear()` forgets them all). `ConfigStore` holds the `ParseContext`
+- `compile_grammar` is `functools.cache`d on the grammar text and the algorithm, so parsers
+  sharing a grammar share the compiled result and a test that changes a grammar between parses
+  needs nothing done (`compile_grammar.cache_clear()` forgets them all). The cache goes by the
+  arguments as written: `parse` passes both, and so does a test compiling a shipped parser's
+  grammar (`compile_grammar(parser.grammar, parser.algorithm)`), which with the grammar alone
+  would compile the Fortran one for Earley. `ConfigStore` holds the `ParseContext`
   because insertion needs the `Lark` instance long after parsing. `GRAMMAR_DIR` from the same
   module resolves `%import config...`; do not hardcode that path.
 - **Candidate order is style, never correctness.** Every candidate is parsed and read back, and

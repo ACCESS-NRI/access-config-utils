@@ -82,6 +82,20 @@ class TestCompileGrammar:
         """Test that the key is the grammar text, so two formats do not share a parser."""
         assert compile_grammar(WITHOUT_BLOCK) is not compile_grammar(WITH_BLOCK)
 
+    @pytest.mark.parametrize("grammar", [WITH_BLOCK, "start: integer\n%import config.integer"])
+    def test_builds_the_algorithm_asked_for(self, grammar: str) -> None:
+        """Test that Lark is built for Earley unless LALR is asked for.
+
+        A grammar with a ``block`` or a ``key`` rule is built twice, the other one once.
+        """
+        assert compile_grammar(grammar).lark.options.parser == "earley"
+        assert compile_grammar(grammar, "lalr").lark.options.parser == "lalr"
+
+    def test_each_algorithm_gets_its_own_result(self) -> None:
+        """Test that the algorithm is part of the key: a text may be compiled for both."""
+        assert compile_grammar(WITHOUT_BLOCK, "lalr") is compile_grammar(WITHOUT_BLOCK, "lalr")
+        assert compile_grammar(WITHOUT_BLOCK, "lalr") is not compile_grammar(WITHOUT_BLOCK)
+
 
 class TestStartSymbols:
     """The probe deciding whether a grammar gets ``block`` as a second start symbol."""

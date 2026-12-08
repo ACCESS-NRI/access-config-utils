@@ -205,7 +205,7 @@ class ParseContext:
 
 
 @functools.cache
-def compile_grammar(grammar: str) -> CompiledGrammar:
+def compile_grammar(grammar: str, algorithm: str = "earley") -> CompiledGrammar:
     """Compile a grammar, or return the result already compiled for the same text.
 
     The result is cached on the text rather than on the parser class, because
@@ -213,6 +213,11 @@ def compile_grammar(grammar: str) -> CompiledGrammar:
     class, and because parsers sharing a grammar should share the compiled result.
     Concurrent first use may compile twice and discard one result, which is wasteful but
     harmless. ``compile_grammar.cache_clear()`` forgets every result.
+
+    *algorithm* is the parsing algorithm Lark builds, ``"earley"`` or ``"lalr"``: see
+    ``ConfigParser.algorithm``. It is part of what the result is cached on, and the cache
+    goes by the arguments as they are written, so a grammar compiled with and without the
+    default spelled out is compiled twice.
 
     The parser is built with ``"block"`` as an additional start symbol, so the text of an
     entry can be parsed in the context it will live in. That is only possible when the
@@ -222,14 +227,14 @@ def compile_grammar(grammar: str) -> CompiledGrammar:
     Because the result has more than one start symbol, **every** ``parse()`` call on it must
     name one explicitly, or Lark raises ``ConfigurationError``.
     """
-    lark = _build(grammar, [START_RULE])
+    lark = _build(grammar, [START_RULE], algorithm)
     defined = {str(rule.origin.name) for rule in lark.rules}
     extra = [name for name in OPTIONAL_START_RULES if name in defined]
     if extra:
-        lark = _build(grammar, [START_RULE, *extra])
+        lark = _build(grammar, [START_RULE, *extra], algorithm)
     return CompiledGrammar(lark, Reconstructor(lark), GrammarInfo.from_lark(lark))
 
 
-def _build(grammar: str, start: list[str]) -> Lark:
-    """Build a Lark parser for a grammar with the given start symbols."""
-    return Lark(grammar, import_paths=[GRAMMAR_DIR], maybe_placeholders=False, start=start)
+def _build(grammar: str, start: list[str], algorithm: str) -> Lark:
+    """Build a Lark parser for a grammar with the given start symbols and algorithm."""
+    return Lark(grammar, import_paths=[GRAMMAR_DIR], maybe_placeholders=False, start=start, parser=algorithm)

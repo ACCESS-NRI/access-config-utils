@@ -33,7 +33,8 @@ from access.config.tree_navigation import entries_of
 @pytest.fixture(scope="module")
 def fortran() -> CompiledGrammar:
     """Return the compiled Fortran namelist grammar."""
-    return compile_grammar(FortranNMLParser().grammar)
+    parser = FortranNMLParser()
+    return compile_grammar(parser.grammar, parser.algorithm)
 
 
 @pytest.fixture(scope="module")

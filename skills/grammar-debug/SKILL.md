@@ -17,7 +17,7 @@ from access.config.fortran_nml import FortranNMLParser   # or the parser under t
 from access.config.grammar_compiled import compile_grammar
 
 p = FortranNMLParser()
-lark = compile_grammar(p.grammar).lark   # built exactly as parse() builds it
+lark = compile_grammar(p.grammar, p.algorithm).lark   # built exactly as parse() builds it
 # start= is required: the parser has more than one start symbol, so an unqualified parse()
 # raises ConfigurationError. parse() appends a newline, so do the same.
 tree = lark.parse(text + "\n", start="start")
@@ -39,6 +39,29 @@ print(tree.pretty())
 - Whitespace: if the grammar captures `ws` explicitly (it should), then *every* place the format
   permits a space needs a `ws*`. A missing one shows up as an unexpected-token error on a space.
 - Blank and comment-only lines need their own alternative in the line rule.
+
+A grammar compiled for LALR (`algorithm = "lalr"`: `fortran_nml.py` only) fails in ways of its
+own, because the parser decides on one token and the lexer takes the first terminal that matches:
+
+- `GrammarError: Reduce/Reduce collision` when compiling: two rules can end at the same place on
+  the same token. Rewrite them so that one can, or give one a priority (`block.1`).
+- A text a rule covers is refused: the lexer handed the parser a token of the wrong type. Print the
+  types of the tokens of a text that parses,
+  `[(t.type, str(t)) for t in tree.scan_values(lambda v: isinstance(v, Token))]`, and check the
+  blanks, commas and line breaks: `WS_MORE`, `COMMA_MORE`, `NEWLINE_MORE` and `COMMENT_MORE` where
+  a list goes on, `WS_KEY` before a key, `WS_END` before the closing delimiter, the plain terminal
+  anywhere else. A wrong type is a wrong lookahead or a wrong priority.
+- `Unexpected token Token('ANYTHING', ...)` in the body of a group: no terminal the parser could
+  use matched, so Lark lexed the text with every terminal of the grammar, and free text matches
+  nearly anything. The expected terminals are still those of the place.
+- The error is reported before the problem: its position is that of the token the parser could not
+  use, and a token is typed by what follows it. Expect the blank or the name before the bad text,
+  and the line break before a line that cannot be the continuation it looks like (about one
+  refused file in thirteen, in a run of generated ones, had the error one line early).
+- A file reads differently after a grammar change, with no error: a new shift/reduce conflict,
+  which Lark settles silently as a shift.
+  `test_the_conflicts_lark_settles_are_the_known_ones` fails when one appears; to list them,
+  compile with `lark.logger` at `DEBUG`.
 
 ## 2. It parses, but a key is missing from the dict
 

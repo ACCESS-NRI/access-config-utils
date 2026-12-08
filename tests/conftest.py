@@ -140,7 +140,7 @@ def assert_canonical_entry(
     template, the value type chosen and the rendering against a real grammar. *values*
     gives the value to write per category where the usual cannot be held; *keys* the path.
     """
-    compiled = compile_grammar(parser.grammar)
+    compiled = compile_grammar(parser.grammar, parser.algorithm)
     candidates = iter_entry_snippets(
         category,
         keys,

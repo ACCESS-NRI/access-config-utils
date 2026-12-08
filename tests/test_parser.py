@@ -61,6 +61,7 @@ def test_parser_declares_defaults() -> None:
 
     assert parser.entry_templates == {}
     assert parser.key_case == "keep"
+    assert parser.algorithm == "earley"
     assert parser.config_class is Config
     assert type(parser.parse("a=1")) is Config
 
@@ -69,6 +70,26 @@ def test_parser_declares_defaults() -> None:
     assert ctx.entry_templates == {}
     assert ctx.key_case == "keep"
     assert ctx.type_changes == "refuse"
+    assert ctx.lark.options.parser == "earley"
+
+
+def test_a_parser_may_have_its_grammar_compiled_for_lalr() -> None:
+    """Test that the algorithm a format declares is the one its file is read with."""
+
+    class OnePass(ConfigParser):
+        @property
+        def algorithm(self) -> str:
+            return "lalr"
+
+        @property
+        def grammar(self) -> str:
+            return 'start: line*\nline: key "=" integer NEWLINE -> key_value\n%import config (key, integer, NEWLINE)'
+
+    config = OnePass().parse("a=1\nb=2")
+
+    assert config._store.ctx.lark.options.parser == "lalr"
+    assert dict(config) == {"a": 1, "b": 2}
+    assert str(config) == "a=1\nb=2"
 
 
 def test_a_parser_refuses_a_value_of_another_type_by_default(parser) -> None:
