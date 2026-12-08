@@ -58,6 +58,22 @@ the line a comment. On a line of its own, the comment runs to the end of the fir
 
 As this example shows, a line may also start with blanks, which MOM6 ignores.
 
+A line that is not a parameter, a block's first or last line or a comment is kept as it is, and
+gives no key. MOM6 skips such a line with a warning, because it names no parameter. A Fortran
+namelist group, for example, is read as its parameters, which MOM6 takes like any others:
+
+```text
+&MOM_memory_nml
+    SYMMETRIC_MEMORY = True
+/
+```
+
+MOM6 stops on such a line if it names a parameter that MOM6 reads, as `DT_THERM 3600.0` does with
+its `=` left out. The parser cannot know which parameters those are, so it reads that line as
+nothing. A line that MOM6 reads in another way, or always stops on, is refused. That is a line
+holding, before any comment, `=`, `%`, `define`, `undef`, `#override`, `//` or a quote that is not
+closed, and a line ending in `&` or `\`, which MOM6 joins to the next line.
+
 ## Values
 
 | Written | Read as |
