@@ -522,7 +522,7 @@ class SavesAtomically:
     def test_a_symbolic_link_not_followed_to_a_file_the_caller_may_not_write_is_replaced(
         self, written: tuple[Any, str], tmp_path: Path
     ) -> None:
-        """Test that the link becomes a file its owner may write, its target left alone.
+        """Test that the link becomes a file its owner may read and write; its target stays.
 
         A link to a read-only file another user owns is the main case for not following one.
         """
@@ -531,7 +531,7 @@ class SavesAtomically:
         (tmp_path / "repo").mkdir()
         target, link = tmp_path / "shared" / "config", tmp_path / "repo" / "config"
         target.write_text("old\n")
-        target.chmod(0o444)
+        target.chmod(0o044)
         link.symlink_to(target)
 
         with patch("os.access", side_effect=lambda name, mode: mode != os.W_OK or Path(name) != target):
@@ -542,6 +542,74 @@ class SavesAtomically:
         assert stat.S_IMODE(link.stat().st_mode) == 0o644
         assert target.read_text() == "old\n"
         assert list((tmp_path / "repo").iterdir()) == [link]
+
+    def test_a_symbolic_link_not_followed_to_nothing_is_replaced_by_the_file(
+        self, written: tuple[Any, str], tmp_path: Path
+    ) -> None:
+        """Test that a link to no file becomes a file, rather than creating its target."""
+        config, text = written
+        (tmp_path / "shared").mkdir()
+        (tmp_path / "repo").mkdir()
+        target, link = tmp_path / "shared" / "config", tmp_path / "repo" / "config"
+        link.symlink_to(target)
+
+        config.save(link, follow_symlinks=False)
+
+        assert not link.is_symlink()
+        assert link.read_bytes() == text.encode()
+        assert not target.exists()
+
+    @pytest.mark.parametrize("follow_symlinks", [True, False])
+    def test_a_file_that_is_no_link_keeps_a_mode_without_leave_to_write(
+        self, written: tuple[Any, str], tmp_path: Path, follow_symlinks: bool
+    ) -> None:
+        """Test that only what takes a link's place is given leave to read and write it."""
+        config, text = written
+        target = tmp_path / "old"
+        target.write_text("old\n")
+        target.chmod(0o444)
+
+        with patch("os.access", return_value=True):
+            config.save(target, follow_symlinks=follow_symlinks)
+
+        assert target.read_bytes() == text.encode()
+        assert stat.S_IMODE(target.stat().st_mode) == 0o444
+
+    @pytest.mark.parametrize("follow_symlinks", [True, False])
+    def test_a_file_that_is_no_link_the_caller_may_not_write_is_refused(
+        self, written: tuple[Any, str], tmp_path: Path, follow_symlinks: bool
+    ) -> None:
+        """Test that a regular file is refused whether links are followed or not."""
+        config, _ = written
+        target = tmp_path / "old"
+        target.write_text("old\n")
+        inode = target.stat().st_ino
+
+        with (
+            patch("os.access", side_effect=lambda _, mode: mode != os.W_OK),
+            pytest.raises(PermissionError),
+        ):
+            config.save(target, follow_symlinks=follow_symlinks)
+
+        assert (target.read_text(), target.stat().st_ino) == ("old\n", inode)
+
+    def test_a_symbolic_link_followed_to_a_file_the_caller_may_not_write_is_refused(
+        self, written: tuple[Any, str], tmp_path: Path
+    ) -> None:
+        """Test that the file it points to is left alone, and the link stays one."""
+        config, _ = written
+        target, link = tmp_path / "target", tmp_path / "link"
+        target.write_text("old\n")
+        link.symlink_to(target)
+
+        with (
+            patch("os.access", side_effect=lambda _, mode: mode != os.W_OK),
+            pytest.raises(PermissionError),
+        ):
+            config.save(link)
+
+        assert link.is_symlink()
+        assert target.read_text() == "old\n"
 
     def test_a_path_that_is_no_link_is_saved_alike_whether_links_are_followed_or_not(
         self, written: tuple[Any, str], tmp_path: Path

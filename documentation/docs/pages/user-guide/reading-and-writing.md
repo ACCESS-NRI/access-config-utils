@@ -146,14 +146,15 @@ symbolic link is followed, and the file it points to is replaced. With `follow_s
 link itself is replaced by the new file instead, and the file it pointed to is left as it was: use it
 for a configuration kept in a repository, so that the edit stays in the repository rather than
 reaching a file outside it that others share. That works even when you may not write the file the
-link points to, and the new file has its permissions, plus leave for you to write it. Any other file
-that you may not write is refused with `PermissionError`, as writing over it would be. Because the file is replaced rather than written
-over, other hard links to it go on holding the old text, and the new file belongs to whoever saves
-it. A path that is not a regular file, such as `/dev/stdout`, and a file in a directory where you
-cannot create a file, are written over in place instead, except that a link that is not followed is
-refused there. With `atomic=True`, such a file is refused with `PermissionError` too, so that it is
-never written over in place, where a write that fails would leave it cut short. Here we change the
-time step and write the file back:
+link points to, and the new file has its permissions, plus leave for you to read and write it. A
+link that points to no file is replaced by a new file too, rather than followed to create one. Any
+other file that you may not write is refused with `PermissionError`, as writing over it would be.
+Because the file is replaced rather than written over, other hard links to it go on holding the old
+text, and the new file belongs to whoever saves it. A path that is not a regular file, such as
+`/dev/stdout`, and a file in a directory where you cannot create a file, are written over in place
+instead, except that a link that is not followed is refused there. With `atomic=True`, such a file
+is refused with `PermissionError` too, so that it is never written over in place, where a write that
+fails would leave it cut short. Here we change the time step and write the file back:
 
 ```python
 path = Path("MOM_input")

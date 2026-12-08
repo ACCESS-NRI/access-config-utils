@@ -240,6 +240,9 @@ def _write_file(path: str | os.PathLike[str], text: str, follow_symlinks: bool, 
     target = Path(path).resolve()
     if not target.is_file():
         # Nothing to replace: a new file, or no regular file at all, as /dev/stdout is.
+        if not follow_symlinks and Path(path).is_symlink() and not Path(path).exists():
+            # A link to nothing is not followed to make its target: a new file replaces it.
+            Path(path).unlink()
         Path(path).write_bytes(data)
         return
     if os.access(target, os.R_OK) and target.read_bytes() == data:
@@ -265,8 +268,8 @@ def _write_file(path: str | os.PathLike[str], text: str, follow_symlinks: bool, 
             os.fsync(stream.fileno())
         mode = stat.S_IMODE(target.stat().st_mode)
         if place != target:
-            # What takes a link's place is the caller's own file: let them write it again.
-            mode |= stat.S_IWUSR
+            # What takes a link's place is the caller's own file, to read and write.
+            mode |= stat.S_IRUSR | stat.S_IWUSR
         temporary.chmod(mode)
         temporary.replace(place)
     finally:
@@ -319,18 +322,19 @@ class YAMLConfig(CommentedMap):
         from. The text is written as UTF-8, with the line endings the configuration holds.
 
         A file that already holds the text is not written at all. Any other is replaced
-        whole or not at all: the text is written to a new file beside it, given its mode and
-        flushed to the disk, which then takes its place, so that a failed write, as on a
-        full disk, leaves the file as it was. A symbolic link is followed, and the file it
+        whole or not at all: the text is written to a new file beside it, given its mode
+        and flushed to the disk, which then takes its place, so that a failed write, as on
+        a full disk, leaves the file as it was. A symbolic link is followed, and the file it
         points to replaced, unless *follow_symlinks* is false: the link itself is then
         replaced by the new file, and the file it pointed to left as it was, even one the
-        caller may not write; the new file has its mode, with leave for its owner to write
-        it. Any other file the caller may not write is refused, as writing it would be.
-        Other hard links to the file go on holding the old text, and the new file belongs to
-        whoever saves it. A path that is no regular file, such as ``/dev/stdout``, and a
-        file in a directory where no new file can be made, are written over in place
-        instead; a link that is not followed, or a file when *atomic* is true, is refused in
-        such a directory.
+        caller may not write; the new file has its mode, with leave for its owner to read
+        and write it. A link to no file is replaced by a new file too, rather than followed
+        to make one. Any other file the caller may not write is refused, as writing it would
+        be. Other hard links to the file go on holding the old text, and the new file
+        belongs to whoever saves it. A path that is no regular file, such as
+        ``/dev/stdout``, and a file in a directory where no new file can be made, are
+        written over in place instead; a link that is not followed, or a file when *atomic*
+        is true, is refused in such a directory.
 
         Args:
             path (str | os.PathLike[str]): The file to write, replaced if it exists.
