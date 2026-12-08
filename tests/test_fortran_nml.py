@@ -1414,6 +1414,42 @@ class TestAddingAnEntry:
         assert str(config) == expected
         assert dict(parser.parse(str(config))) == dict(config)
 
+    @pytest.mark.parametrize(
+        ("key", "value", "added"),
+        [("NEW", 5, "  NEW      = 5\n"), ("L", [1, 2], "  L = 1, 2\n"), ("S", "x", '  S      = "x"\n')],
+    )
+    def test_a_new_key_after_a_line_a_comma_opens_is_indented_like_that_line(self, parser, key, value, added) -> None:
+        """Test that the blanks before CICE's comma are the indent, not the one after it.
+
+        The comma ends the line above, so the entry it opens starts with a single blank.
+        """
+        source = "&setup_nml\n    days_per_year  = 365\n  , year_init      = 0001\n/\n"
+        config = parser.parse(source)
+
+        config["SETUP_NML"][key] = value
+
+        assert str(config) == source.replace("/\n", added + "/\n")
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    def test_a_new_key_after_a_comma_left_by_a_deletion_is_spaced_after_it(self, parser) -> None:
+        """Test that a comma the deleted last line of a CICE group leaves is followed."""
+        config = parser.parse("&setup_nml\n    days_per_year  = 365\n  , year_init      = 0001\n  , istep0 = 0\n/\n")
+
+        del config["SETUP_NML"]["ISTEP0"]
+        config["SETUP_NML"]["NEW"] = 5
+
+        assert str(config) == "&setup_nml\n    days_per_year  = 365\n  , year_init      = 0001\n  , NEW      = 5\n/\n"
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    def test_a_new_group_after_a_group_whose_lines_a_comma_opens(self, parser) -> None:
+        """Test that the new group's contents are indented like the lines of the last."""
+        config = parser.parse("&setup_nml\n    days_per_year  = 365\n  , year_init      = 0001\n/\n")
+
+        config["NEW"] = {"A": 1}
+
+        assert str(config).endswith("/\n&NEW\n  A      = 1\n/\n")
+        assert dict(parser.parse(str(config))) == dict(config)
+
     def test_a_new_group_copies_the_delimiters_of_the_last(self, parser) -> None:
         """Test that a file written with ``$`` and ``$end`` gets a new group written so."""
         config = parser.parse("$L\n  X = 1\n$end\n")

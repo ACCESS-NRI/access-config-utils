@@ -47,7 +47,8 @@ case, and read in upper case. A key that you add is written as you spelled it.
 A group opens with `&` or the older `$`, and closes with `/`, `&end` or `$end`. Comments start
 with `!`. Text between the groups, which Fortran ignores, is kept in the file but not read. Two
 assignments may share a line, parted by a comma or a blank, and the comma may also begin the line
-of the second one, as CICE writes `  , year_init = 0001`.
+of the second one, as CICE writes `  , year_init = 0001`. A variable that you add to such a group is
+written on a line of its own without the comma, indented like the comma of the line above.
 
 ## Values
 

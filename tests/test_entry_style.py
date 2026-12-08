@@ -123,6 +123,31 @@ class TestProbeEntryStyle:
         assert probe_entry_style(body, fortran.reconstructor, upto=1).indent == "  "
         assert probe_entry_style(body, fortran.reconstructor, upto=0) == EntryStyle()
 
+    def test_reads_the_indent_of_a_line_the_one_above_opens(self, fortran) -> None:
+        """Test that a CICE line's indent is the blanks before its comma, the copy's too.
+
+        The comma ends the line above, and the entry holds only the blank after it.
+        """
+        style = probe_entry_style(group_body(fortran, "&g\n    a = 1\n  , b = 2\n/\n"), fortran.reconstructor)
+
+        assert style.indent == "  "
+        assert shown(style.donor(1, "key_value")) == "  {K0} = {V}\n"
+
+    def test_after_text_the_line_above_leaves_keeps_the_spacing_of_the_entry(self, fortran) -> None:
+        """Test a new entry after the comma a deleted CICE line leaves, spaced after it."""
+        body = group_body(fortran, "&g\n    a = 1\n  , b = 2\n  ,/\n")
+
+        style = probe_entry_style(body, fortran.reconstructor)
+
+        assert style.indent == " "
+        assert shown(style.donor(1, "key_value")) == " {K0} = {V}\n"
+
+    def test_text_above_with_no_line_break_is_no_indent(self, fortran) -> None:
+        """Test two entries on a line, which the line above writes nothing of."""
+        style = probe_entry_style(group_body(fortran, "&g\n  a = 1 b = 2\n/\n"), fortran.reconstructor)
+
+        assert style.indent == " "
+
 
 class TestProbeSiblingBlockStyle:
     """The style a block created this session inherits from the blocks around it."""
