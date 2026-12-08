@@ -16,15 +16,16 @@ One end-to-end test closes the file. The focused tests prove each rule; that one
 compose, over a file carrying comments, blank lines, free text and several groups at once.
 """
 
+import logging
+import re
 from pathlib import Path
 
 import pytest
 from conftest import assert_canonical_entry, canonical_rows, chain_rows
-from lark import Lark
 from lark.exceptions import UnexpectedInput
 
 from access.config.fortran_nml import FortranNMLParser
-from access.config.grammar_compiled import GRAMMAR_DIR, compile_grammar
+from access.config.grammar_compiled import compile_grammar
 from access.config.grammar_values import UnsupportedEntryError
 
 
@@ -37,6 +38,36 @@ def parser():
 # =============================================================================
 # The grammar
 # =============================================================================
+
+
+class TestOneTokenOfLookahead:
+    """The grammar as LALR reads it: what Lark builds, and what it settles on its own."""
+
+    def test_the_grammar_is_compiled_for_lalr(self, parser) -> None:
+        """Test that a namelist is read by LALR: Earley took 40 s over a UM file."""
+        assert compile_grammar(parser.grammar, parser.algorithm).lark.options.parser == "lalr"
+
+    def test_the_conflicts_lark_settles_are_the_known_ones(self, parser, caplog) -> None:
+        """Test that Lark goes on reading, where it could close a rule, only where meant.
+
+        It settles such a choice without a word, so a new one is a reading nobody chose.
+        """
+        with caplog.at_level(logging.DEBUG, logger="lark"):
+            compile_grammar.__wrapped__(parser.grammar, parser.algorithm)
+        log = "\n".join(caplog.messages)
+        settled = re.findall(r"Shift/Reduce conflict for terminal (\w+): \(resolving as shift\)\n \* <(\w+) :", log)
+        ends_a_line = {"COMMENT", "NEWLINE", "WS"}
+        starts_a_key = {"WS_KEY", "config__CNAME"}
+
+        assert len(settled) == log.count("Shift/Reduce")
+        assert set(settled) == {
+            # A line goes on to its separator and its line break: it does not stop short.
+            *((terminal, rule) for terminal in ends_a_line for rule in ("nml_line", "_rest")),
+            # The line break after the name of a group is the group's, not its body's.
+            *((terminal, "empty_line") for terminal in ends_a_line | starts_a_key),
+            # A comma before an assignment joins it to the line: it does not end the line.
+            *((terminal, "separator") for terminal in starts_a_key),
+        }
 
 
 class TestGroupDelimiters:
@@ -109,6 +140,36 @@ class TestGroupDelimiters:
         config = parser.parse(source)
 
         assert list(config) == ["A", "B"]
+        assert str(config) == source
+
+    @pytest.mark.parametrize("source", ["&g x = 1 /", "&g x = 1 &end", "&g x = 1\t$END", "&g\n x = 1 &End\n"])
+    def test_a_blank_may_come_before_the_terminator(self, parser, source) -> None:
+        """Test ``WS_END``: the blank after the last value goes with any terminator."""
+        config = parser.parse(source)
+
+        assert dict(config["G"]) == {"X": 1}
+        assert str(config) == source
+
+    @pytest.mark.parametrize(
+        "source",
+        ["&g\n x = 1\n/  \n", "&g\n x = 1\n&end ! c\n", "&g\n x = 1\n$end\t\n", "&g\n x = 1\n/! c\n&h\n/\n"],
+    )
+    def test_a_blank_or_a_comment_may_follow_the_terminator(self, parser, source) -> None:
+        """Test ``line_end_closed``: the rest of the terminator's line closes the group."""
+        config = parser.parse(source)
+
+        assert dict(config["G"]) == {"X": 1}
+        assert str(config) == source
+
+    def test_a_comment_line_after_a_group_is_free_text(self, parser) -> None:
+        """Test that a ``!`` line between two groups is read, as any text there is.
+
+        Lexed with the terminals of a body, it was a comment where no body could take it.
+        """
+        source = "&g\n x = 1\n/\n! between the two\n  ! and indented\n&h\n y = 2\n/\n! after them\n"
+        config = parser.parse(source)
+
+        assert dict(config) == {"G": {"X": 1}, "H": {"Y": 2}}
         assert str(config) == source
 
 
@@ -296,16 +357,6 @@ class TestAssignmentForms:
         assert config["L"]["V"] == expected
         assert str(config) == source
 
-    @pytest.mark.parametrize("text", ["V = 1, , 3", "V = 1, , 'x'", "V = 1, , 2*3"])
-    def test_a_null_a_value_follows_is_read_one_way(self, parser, text) -> None:
-        """Test that the lookahead of ``last_null`` leaves an entry a single derivation.
-
-        A null before a value is an ``elided``; a ``last_null`` there would read the same.
-        """
-        lark = Lark(parser.grammar, import_paths=[GRAMMAR_DIR], start="block", ambiguity="explicit")
-
-        assert not list(lark.parse(f"{text}\n").children[0].find_data("_ambig"))
-
     @pytest.mark.parametrize("text", ["V = 1, ,\n , B = 2", "V = , ,\n , B = 2", "V = 1, , ! one\n , B = 2"])
     def test_a_comma_opening_the_line_after_a_null_is_refused(self, parser, text) -> None:
         """Test that no comma may open the line after a list's last null.
@@ -402,7 +453,7 @@ class TestSeveralPerLine:
         ],
     )
     def test_a_line_may_end_with_a_separator(self, parser, body, expected) -> None:
-        """Test the ``(ws* separator)?`` closing ``_items``, which files write freely."""
+        """Test the ``ws* separator`` that closes a line, which files write freely."""
         source = f"&LIST\n{body}\n/\n"
         config = parser.parse(source)
 
@@ -527,23 +578,16 @@ class TestSeveralPerLine:
         assert str(deleted) == written
         assert str(filled) == source.replace("y =", "y = 5")
 
-    def test_a_new_line_is_predicted_through_few_rules(self, parser) -> None:
-        """Test that predicting a new line reaches at most 35 of the compiled rules.
+    def test_the_blanks_before_two_joining_commas_are_all_kept(self, parser) -> None:
+        """Test that deleting what stood between two commas leaves the blanks of both.
 
-        Earley predicts one after every value: the 53 of a one-rule ``nml_line`` were #104.
+        A comma takes any number of blanks before it: taking one at most, it lost one here.
         """
-        rules: dict[str, list] = {}
-        for rule in compile_grammar(parser.grammar).lark.rules:
-            rules.setdefault(rule.origin.name, []).append(rule)
-        predicted, pending = set(), ["nml_line"]
-        while pending:
-            for rule in rules[pending.pop()]:
-                if rule not in predicted:
-                    predicted.add(rule)
-                    if rule.expansion and not rule.expansion[0].is_term:
-                        pending.append(rule.expansion[0].name)
+        config = parser.parse("&g\n x = 'a' , y=  , z = 1\n/")
 
-        assert len(predicted) <= 35
+        del config["G"]["Y"]
+
+        assert str(config) == "&g\n x = 'a'   , z = 1\n/"
 
 
 class TestDerivedTypes:
@@ -679,7 +723,7 @@ class TestArrayQualifiers:
         ],
     )
     def test_a_blank_may_come_before_the_qualifier(self, parser, lines, expected) -> None:
-        """Test the ``ws*`` of ``_qualified_key``: the entries are still gathered as one."""
+        """Test the ``ws index eq`` of ``_lhs``: the entries are still gathered as one."""
         source = "&L\n" + "".join(f"{line}\n" for line in lines) + "/\n"
         config = parser.parse(source)
 
@@ -696,7 +740,7 @@ class TestArrayQualifiers:
         ],
     )
     def test_a_blank_may_come_before_the_qualifier_in_any_assignment(self, parser, text, expected) -> None:
-        """Test that a derived, valueless or wrapped entry reads ``_qualified_key`` too."""
+        """Test that a derived, valueless or wrapped entry takes the same blank too."""
         source = f"&L\n{text}\n/\n"
         config = parser.parse(source)
 
@@ -833,6 +877,16 @@ class TestValueTypes:
         assert isinstance(config["L"]["A"], complex)
         assert str(config) == source
 
+    @pytest.mark.parametrize(("text", "rule"), [("(1.0, 2.0)", "complex"), ("(1.0d0, 2.0)", "double_complex")])
+    def test_a_complex_is_a_double_only_with_an_exponent_letter(self, parser, text, rule) -> None:
+        """Test that ``(1.0, 2.0)`` is a ``complex`` node, though ``DCMPLX`` matches it too.
+
+        Nothing read or written tells the two apart there; the tree is what would change.
+        """
+        tree = compile_grammar(parser.grammar, parser.algorithm).lark.parse(f"A = {text}\n", start="block")
+
+        assert [node.data for node in tree.iter_subtrees() if "complex" in node.data] == [rule]
+
     @pytest.mark.parametrize(
         ("text", "expected"),
         [("inf", float("inf")), ("-inf", float("-inf")), ("Infinity", float("inf"))],
@@ -955,7 +1009,7 @@ class TestBareWords:
         ],
     )
     def test_a_word_is_a_string_unless_another_type_claims_it(self, parser, text, expected) -> None:
-        """Test the ``-1`` priority: the logical spellings and numbers still win.
+        """Test the priorities: the logical spellings and numbers still win.
 
         CICE has "runtype=continue"; the CESM data models "import_data_fields = none".
         """
@@ -963,6 +1017,38 @@ class TestBareWords:
         config = parser.parse(source)
 
         assert config["L"]["X"] == expected
+        assert str(config) == source
+
+    @pytest.mark.parametrize("word", ["nan1", "true1", "f_icedir", "infinite", "t2m"])
+    def test_a_word_opening_like_another_type_is_one_word(self, parser, word) -> None:
+        """Test that a logical or an IEEE spelling ends where its word does, not before."""
+        source = f"&L\n  X={word}\n/\n"
+        config = parser.parse(source)
+
+        assert config["L"]["X"] == word
+        assert str(config) == source
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("z = 1", {"Z": 1}),
+            ("t = 1", {"T": 1}),
+            ("false = 1", {"FALSE": 1}),
+            ("nan = 1", {"NAN": 1}),
+            ("f(1) = 2", {"F": [2]}),
+            ("inf (1) = 3", {"INF": [3]}),
+            ("t%a = 1", {"T": {"A": 1}}),
+        ],
+    )
+    def test_a_word_right_after_an_equals_may_be_the_next_key(self, parser, text, expected) -> None:
+        """Test that a name being assigned is no value, whatever value it spells.
+
+        With no blank between, the word is offered to the value terminals before ``key``.
+        """
+        source = f"&L\n  Y ={text}\n/\n"
+        config = parser.parse(source)
+
+        assert config["L"] == {"Y": None, **expected}
         assert str(config) == source
 
     def test_a_word_cannot_be_read_as_the_key_that_follows_it(self, parser) -> None:

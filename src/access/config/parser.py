@@ -79,6 +79,25 @@ class ConfigParser(ABC):
         """
 
     @property
+    def algorithm(self) -> str:
+        """The parsing algorithm Lark builds the grammar for.
+
+        ``"earley"``, the default, takes any grammar: where a text can be read in several
+        ways it tries them all, so a grammar may leave a choice to what comes later in the
+        file. That makes a grammar easy to write and slow to run, by a factor that grows
+        with the alternatives it leaves open.
+
+        ``"lalr"`` reads a file in one pass, a hundred times faster on a long one, and
+        takes only a grammar that settles every choice on the next token. It is for a format
+        whose files run to thousands of lines, as a Fortran namelist does, and it has to be
+        written for: see ``FortranNMLParser`` for what that asks of a grammar.
+
+        Returns:
+            str: ``"earley"`` or ``"lalr"``.
+        """
+        return "earley"
+
+    @property
     def key_case(self) -> str:
         """The case a key is stored in.
 
@@ -177,7 +196,7 @@ class ConfigParser(ABC):
             Config: instance of the Config class storing the parsed data.
         """
         ctx = ParseContext(
-            compile_grammar(self.grammar),
+            compile_grammar(self.grammar, self.algorithm),
             self.entry_templates,
             tuple(self.block_rules),
             self.repeated_blocks,

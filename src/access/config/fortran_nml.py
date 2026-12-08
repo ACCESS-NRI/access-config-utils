@@ -5,6 +5,12 @@
 
 Fortran namelists allow format-free I/O of variables by key-value assignements. Initially
 they were an extension to the languages, but became part of the standard in Fortran 90.
+
+The grammar is written for Lark's LALR parser, which no other format here uses: a namelist
+of the UM runs to thousands of lines, and Earley took most of a minute and over a gigabyte
+to read one. LALR settles every choice on the next token, so what Earley left to the rest
+of the line is settled by the lexer here, with terminals that look ahead. The comments in
+the grammar say which reading each of them decides.
 """
 
 from collections.abc import Mapping, Sequence
@@ -52,6 +58,11 @@ class FortranNMLParser(ConfigParser):
     """
 
     @property
+    def algorithm(self) -> str:
+        """str: ``"lalr"``, a hundred times faster than Earley on a long namelist."""
+        return "lalr"
+
+    @property
     def key_case(self) -> str:
         """str: ``"upper"``, the case a namelist reads every name in."""
         return "upper"
@@ -95,7 +106,32 @@ class FortranNMLParser(ConfigParser):
 
     @property
     def grammar(self) -> str:
-        return """
+        return _GRAMMAR
+
+
+# What the lexer looks ahead for. The tree a namelist is read into holds the separators of a
+# list inside the list, and whatever follows its last value outside it. After a value, the
+# next token is a blank, a comma, a line break or a comment either way: "x = 1 2" and
+# "x = 1 y = 2", "x = 1,\n 2" and "x = 1,\n y = 2". LALR has one token to decide on, so
+# that token has to say which of the two it is: it is lexed as a terminal of its own where
+# the list goes on. The lookaheads of those terminals are put together from these.
+
+# What makes a name a key being assigned: an optional array qualifier, then "=", or the "%"
+# of a derived type.
+_ASSIGNED = r"[ \t]*(\([-+0-9:,\t ]*\)[ \t]*)?[=%]"
+_KEY_AHEAD = rf"[A-Za-z_][A-Za-z0-9_]*{_ASSIGNED}"
+# The first character of a value. A name being assigned is not one: "t" is a logical in
+# "x = 1 t", and a key in "x = 1 t = 2".
+_VALUE_AHEAD = rf"(?!{_KEY_AHEAD})[-+.0-9'\"(A-Za-z_]"
+# A line that carries a list on: any commas it opens with, then a value.
+_LIST_LINE_AHEAD = rf"[ \t]*(,[ \t]*)*{_VALUE_AHEAD}"
+# What a comma inside a list is followed by: a value, another comma, or the end of a line
+# that the next line carries on.
+_LIST_AHEAD = rf"[ \t]*({_VALUE_AHEAD}|,|(![^\n]*)?\r?\n{_LIST_LINE_AHEAD})"
+# Where a bare word that is a value ends: not inside a longer word, and not as a key.
+_WORD_END = rf"(?![A-Za-z0-9_])(?!{_ASSIGNED})"
+
+_GRAMMAR = rf"""
 // "start" must be a non-transparent rule: the root node is the container that new entries
 // are added to, and a transparent rule collapses away for a single-namelist file.
 start: random_text? namelist (random_text? namelist)* random_text?
@@ -106,74 +142,80 @@ start: random_text? namelist (random_text? namelist)* random_text?
 // an alternation of literals, because Lark filters an anonymous literal out of the tree and
 // the reconstructor would then have nothing to tell "&" from "$" -- rewriting one as the
 // other. This is the same device as "separator" and "eq"; see grammar_contract.
-namelist.2: nml_start key line_end? block nml_end -> key_block
+namelist: nml_start key line_end? block nml_end -> key_block
 nml_start: ws* (amp_open | dollar_open)
 amp_open: "&"
 dollar_open: "$"
-nml_end:  ws* (slash_close | amp_close | dollar_close) line_end
+nml_end: ws_end* (slash_close | amp_close | dollar_close) line_end_closed
 slash_close: "/"
 amp_close: /&end/i
-dollar_close: /\\$end/i
+dollar_close: /\$end/i
+
+// The blank before the delimiter that closes a group is lexed as a terminal of its own. A
+// plain blank after the last value would be read as the one before a comma or a line break,
+// and the delimiter then refused.
+ws_end: WS_END -> ws
+WS_END.5: /[ \t]+(?=\/|(?i:&end|\$end))/
+
+// What follows the closing delimiter on its line. It is what "line_end" is, and a rule of
+// its own all the same: LALR keeps one state for the end of a rule wherever the rule is
+// used, and the lexer is offered every terminal that state may be followed by. A
+// "line_end" shared with the body offered the body's terminals after a group too, where a
+// "!" line was then lexed as a comment and not as free text.
+line_end_closed: (fortran_comment | ws)? NEWLINE -> line_end
 
 // The block contents rule must be *named* "block", not aliased to it, so that the name can
 // be used as a Lark start symbol when parsing the text of a new entry.
-block: (nml_line | empty_line)*
+//
+// The line break after the name of the group is the group's own and not an empty line of
+// its body. Before the closing delimiter the two readings are two reductions, and the
+// priority chooses the empty body; anywhere else Lark goes on reading, which is the same
+// choice.
+block.1: (nml_line | empty_line)*
 
 // The comma between two assignments may also open the line of the second, as CICE writes
 // "  , year_init = 1" below the line before it. It ends the line above, as its separator
 // does, so the line of an assignment deleted goes with it: left in the line before, the
 // comma would stand between two line breaks, which no line derives. One terminal holds the
-// comma and the blanks before it: as "ws* separator", every line break of the file was one
-// more place for Earley to try, and a namelist took a seventh longer to parse.
+// comma and the blanks before it.
 //
-// A line may stop short of its line break, before "/" or another assignment, so Earley
-// predicts a new line after every value and a new assignment after every comma. A prediction
-// makes an item for each alternative a rule compiles to, and again for every item expecting
-// the rule, so what a long namelist costs is set by these rules. Written as one rule,
-// "nml_line" compiled to sixteen alternatives, each predicting every assignment rule anew:
-// a new line predicted 53 rules rather than 31, and a long UM namelist took half as long
-// again and two fifths as much memory again. Hence the inlined "_" rules here and below.
-//
+// A line may stop short of its line break, before "/" or another assignment, so
 // "a = 1, b = 2" also reads as a line ending at the comma and a second line with no break
-// before it. Lark chose between the two by the order it happened to find them, and split now
-// and then, so that deleting "b" took the line break with it. The priority of "_join" makes
-// one line of it, always.
-?nml_line: _items line_end?
-_items: _joined (ws* separator | line_end line_comma)?
-_joined: assignment _join*
-_join.1: ws* "," assignment
+// before it, and deleting "b" would take the line break with it. Wherever a line may go on
+// or stop, LALR has a shift/reduce conflict, which Lark settles by going on: it is one
+// line, always. A test pins those conflicts, so that an edit to the grammar cannot add one
+// unseen.
+?nml_line: assignment _rest?
+_rest: ws* "," assignment _rest?
+     | ws* separator line_end?
+     | line_end (line_comma line_end?)?
 line_comma: LINE_COMMA
-LINE_COMMA: /[ \t]*,/
+LINE_COMMA.6: /[ \t]*,/
 
 ?assignment: key_value | key_list | key_null | key_derived | wrapped_value | wrapped_list
 
 // A derived-type component assignment: "a%b = 1" is the block "a" holding "b = 1", so it
 // reuses the key_block machinery and nests for free ("a%b%c" is a block in a block).
 // "dtype_body" holds exactly one assignment. Reusing the namelist's own "block" rule here
-// instead would be greedy -- it swallows the lines that follow, mis-nests them, and costs an
-// order of magnitude in parse time.
-key_derived: _kref "%" dtype_body -> key_block
+// instead would be greedy -- it swallows the lines that follow and mis-nests them.
+key_derived: _kref ("%" | index "%" | ws index "%") dtype_body -> key_block
 dtype_body: key_value | key_list | key_null | key_derived
 
 // Two values may be parted by a comma, by a line break, or by whitespace alone: Fortran
 // treats a blank as a value separator, and WW3's inputs use it throughout ("v = 1 2 3", and
-// "MODEL(4)%FORCING = 'ocn' 'ocn' 'atm'"). A bare "ws" here and not a newline: a list that ran
+// "MODEL(4)%FORCING = 'ocn' 'ocn' 'atm'"). A blank here and not a newline: a list that ran
 // on across a line break with nothing between the values would swallow the line below it.
 //
 // A valueless assignment ends at its "=". A blank after it belongs to what follows: the
-// indent of the next assignment, the blank before a comma, or the end of the line. Were
-// "key_null" to take it too, Lark would put it in either, and deleting or filling the
-// assignment moved it.
+// indent of the next assignment, the blank before a comma, or the end of the line.
 key_value: _lhs _rhs
 key_list: _lhs (_rhs _list_item+ | elided+ last_null)
 key_null: _lhs
 
 // The value may also start on the line after the "=", which MOM6's test inputs do for their
-// longer lists. Separate rules with a *required* line_end rather than an optional one in the
-// rules above: optional, it doubles the derivations Earley explores for every assignment in
-// the file, and costs five times the parse time on a large namelist.
-wrapped_value: _lhs line_end _rhs -> key_value
-wrapped_list: _lhs line_end _rhs _list_item+ -> key_list
+// longer lists.
+wrapped_value: _lhs line_end_more _rhs -> key_value
+wrapped_list: _lhs line_end_more _rhs _list_item+ -> key_list
 
 // Each value of a list after its first, with the separator before it. A list may be carried
 // to the next line by a comma ending this one, or by one opening the next, which
@@ -181,13 +223,16 @@ wrapped_list: _lhs line_end _rhs _list_item+ -> key_list
 // separator; a comma at both ends of the break is a skipped position, an "elided". Inlined,
 // so that its children are the list's own, and the separator and the value one rule, so that
 // a list ending in nulls (below) shares the comma before them with a list going on.
-_list_item: line_break elided* _rhs | ws* separator elided* (_rhs | last_null) | ws _rhs
-line_break: ws* separator line_end | line_end ws* separator
+_list_item: line_break elided* _rhs | ws_more* separator_more elided* (_rhs | last_null) | ws_more value
+line_break: ws_more* separator_more line_end_more | line_end_more ws_more* separator_more
 
-// What every assignment starts with, and a value with the blank before it.
-_kref: ws* _qualified_key
-_lhs: _kref eq
-_rhs: ws* value
+// What every assignment starts with, and a value with the blank before it. After the name,
+// a blank is the one before the qualifier or the one before the "=": the alternatives are
+// written out here, and in "key_derived", so that LALR need not close a rule before it has
+// seen which.
+_kref: ws_key* key
+_lhs: _kref (eq | index eq | ws index eq)
+_rhs: ws_more* value
 
 // A list may also end in skipped positions: f90nml writes [1, None] as "v = 1, ,", and the UM
 // writes "v = , ," for two nulls. Each comma ends the position before it, so "v = 1," is the
@@ -196,25 +241,17 @@ _rhs: ws* value
 // of the line or of the group, or the next assignment. Another comma would let the same text
 // read as a null fewer and a trailing separator, and a value would let it end a null in the
 // middle of a list. A comma opening the next line, which f90nml reads as a null more, is
-// refused. As an "elided" of the list's own items, it costs a fiftieth more parse time; a
-// list rule of its own, for a list ending in nulls, doubled it.
+// refused.
 last_null: LAST_COMMA -> elided
-LAST_COMMA: /[ \\t]*,(?![ \\t]*(!.*)?\\r?\\n[ \\t]*,)/ _BEFORE_END
-_BEFORE_END: /(?=[ \\t]*([\\r\\n!\\/&$]|[A-Za-z_][A-Za-z0-9_]*[ \\t]*(\\([-+0-9:,\\t ]*\\)[ \\t]*)?[=%]))/
+LAST_COMMA.7: /[ \t]*,(?![ \t]*(!.*)?\r?\n[ \t]*,)(?=[ \t]*([\r\n!\/&$]|{_KEY_AHEAD}))/
 
 // An array qualifier: "v(3)", "v(2:5)", "v(1:7:2)" or "v(1,2)". Deliberately one opaque
 // token rather than a structured rule -- built out of "integer" nodes its numbers would be
 // collected as part of the entry's values, since values are found by rule name. A blank may
 // come between the name and the qualifier ("canst1   (  1 )", in pft_params.nml); it is
 // written before the "index" node rather than in it, whose first child is the qualifier.
-//
-// The name and its qualifier are one inlined rule, so they stay children of the entry, and
-// each entry rule names it once. Written out in each, "(ws* index)?" multiplies the
-// alternatives Earley predicts at the start of every assignment, and costs half as much
-// parse time again on a large namelist.
-_qualified_key: key (ws* index)?
 index: "(" INDEX_SPEC ")"
-INDEX_SPEC: /[-+0-9:,\\t ]+/
+INDEX_SPEC: /[-+0-9:,\t ]+/
 
 // The whitespace before "=" belongs to a rule of its own. Left as a bare "ws*" beside the
 // "ws*" that follows "=", it is ambiguous which slot a single space falls in, and the
@@ -226,7 +263,7 @@ eq: ws* "="
 // handler reads -- the repetition is the only thing this rule adds.
 ?value: repeat | scalar
 repeat: REPEAT_COUNT scalar?
-REPEAT_COUNT: /[0-9]+\\*/
+REPEAT_COUNT.9: /[0-9]+\*/
 
 ?scalar: logical
       | integer
@@ -242,11 +279,45 @@ REPEAT_COUNT: /[0-9]+\\*/
 // the second element unset, which gfortran reports as the variable's previous value and this
 // reads as a null, exactly like a position no indexed entry wrote. One "elided" node per
 // position skipped, so the count survives into the tree.
-elided: ws* separator
+elided: ws_more* separator_more
 
 empty_line: line_end
-line_end: (fortran_comment|ws*) NEWLINE
+line_end: (fortran_comment | ws)? NEWLINE
 separator: ","
+
+// A blank, a comma, a line break and a comment after which the assignment has more values.
+// The lookahead is what tells each from the one that ends the assignment, and the alias
+// gives it the node the other has: the tree does not say which terminal a node was read
+// from, and the reconstructor writes either. The comment looks ahead for a bare "\n", its
+// own text taking the "\r" of a line that ends in two characters.
+//
+// The priority puts each before the plain terminal that matches the same text, here and
+// for the other terminals that look ahead. Lark tries the longer of two patterns first as
+// it is, so most of these priorities change nothing today; they are there so that the
+// order does not rest on the length of a pattern.
+ws_more: WS_MORE -> ws
+separator_more: COMMA_MORE -> separator
+comment_more: COMMENT_MORE -> fortran_comment
+line_end_more: comment_more NEWLINE -> line_end
+             | ws_more NEWLINE -> line_end
+             | NEWLINE_MORE -> line_end
+WS_MORE.5: /[ \t]+(?={_VALUE_AHEAD}|,{_LIST_AHEAD}|\r?\n{_LIST_LINE_AHEAD})/
+COMMA_MORE.5: /,(?={_LIST_AHEAD})/
+NEWLINE_MORE.5: /\r?\n(?={_LIST_LINE_AHEAD})/
+COMMENT_MORE.9: /[ \t]*![^\n]*(?=\n{_LIST_LINE_AHEAD})/
+
+// The blank before a key, which is the indent of an assignment or what parts it from the
+// one before it on the line. A plain blank is what is left: one before a comma that is not
+// a list's, before the end of a line, or before an array qualifier.
+ws_key: WS_KEY -> ws
+WS_KEY.5: /[ \t]+(?={_KEY_AHEAD})/
+ws: WS
+WS: /[ \t]+/
+NEWLINE: /\r?\n/
+
+// A comment takes the blanks before it, so it comes before every terminal that is a blank.
+fortran_comment: COMMENT
+COMMENT.8: /[ \t]*![^\n]*/
 
 // Free text between namelist groups. A line starting with a group delimiter is never part of
 // it: without that, a group whose body the grammar cannot derive is quietly read as text
@@ -256,47 +327,64 @@ separator: ","
 // "$" is excluded only when a name follows it, which is what makes it a group. WW3's inputs
 // use a bare "$" as their own comment marker -- 884 lines of it in the namelists on hand --
 // and those are ordinary free text.
-random_text: (ANYTHING|NEWLINE)*
-ANYTHING: /(?![ \\t]*&)(?![ \\t]*\\$[A-Za-z])[^\\n]+/
+//
+// The priority is there to differ from that of the "$" opening a group. Lark folds a literal
+// into a terminal of its own priority that matches the same text, and "$" was then lexed as
+// free text wherever it stood.
+random_text: (ANYTHING|NEWLINE)+
+ANYTHING.1: /(?![ \t]*&)(?![ \t]*\$[A-Za-z])[^\n]+/
+
+// The values. LALR's lexer takes the first terminal that matches, in the order of their
+// priorities, where Earley tried every one the grammar had a use for. So the priorities
+// put a terminal before the ones that match the start of its text, or all of it: a repeat
+// count before every number, "1+0" and "1.5" before "1", a real before a double and a
+// complex before a double complex, which "1.5" and "(1.0, 2.0)" also are, and a logical
+// before a bare word. An integer and a double complex are the imported rules: with no
+// priority, they come after all the others.
 
 // Fortran writes an infinity or a not-a-number as a bare word. Read as one, rather than as
-// the string "inf", which is what the bare-word rule below would otherwise make of it.
-float: SIGNED_FLOAT | IEEE
-IEEE.2: /[-+]?(inf(inity)?|nan)(?![A-Za-z0-9_])/i
+// the string "inf", which is what the bare-word rule below would otherwise make of it. A
+// number with a "d" after it is no real: the lookahead leaves "1.5d0" whole, for "double".
+float: REAL | IEEE
+REAL.3: SIGNED_FLOAT /(?![0-9dD.])/
+IEEE.4: /[-+]?(inf(inity)?|nan){_WORD_END}/i
 
 // The exponent letter may be left out when the exponent carries a sign, so "1+0" is 1.0 and
 // "5-1" is 0.5 -- confirmed against gfortran. A value-type rule of its own rather than a
 // wider "float": the registry is keyed by rule name, so folding it in would teach every
 // format's "float" a notation only this one can write.
 bare_exponent: BARE_EXPONENT
-BARE_EXPONENT.2: /[-+]?[0-9]+(\\.[0-9]*)?[-+][0-9]+(?![A-Za-z0-9_.])/
+BARE_EXPONENT.4: /[-+]?[0-9]+(\.[0-9]*)?[-+][0-9]+(?![A-Za-z0-9_.])/
+
+double: DOUBLE_PRECISION
+DOUBLE_PRECISION.2: SIGNED_DOUBLE
+complex: COMPLEX
+COMPLEX.3: CMPLX
 
 // Fortran writes a logical as an optional dot, T or F, and an optional rest of the word: all
 // of ".true.", "true", ".t.", ".t" and a bare "T" mean the same thing, in either case. This
 // is defined here rather than imported, because "config.lark"'s narrower version is shared
 // with nuopc.runconfig, where a bare "T" is a plain identifier.
 // The lookahead is what keeps a bare logical from claiming the start of a name: after a
-// continuation comma, "f_icedir" would otherwise read as .false. followed by "_icedir".
+// continuation comma, "f_icedir" would otherwise read as .false. followed by "_icedir". It
+// keeps it from claiming a key too: "t = 1" assigns to a variable named T.
 logical: FTRUE | FFALSE
-FTRUE: /\\.?t(rue)?\\.?(?![A-Za-z0-9_])/i
-FFALSE: /\\.?f(alse)?\\.?(?![A-Za-z0-9_])/i
+FTRUE.3: /\.?t(rue)?\.?{_WORD_END}/i
+FFALSE.3: /\.?f(alse)?\.?{_WORD_END}/i
 
 // An unquoted string value: CICE writes "runtype=continue", and the CESM data models write
 // "import_data_fields = none". The lower priority leaves the spellings above to "logical",
 // and the lookaheads stop it matching part of a word, or a key that is about to be assigned
 // to. Defined here rather than imported because "config.lark"'s identifier is a bare CNAME,
-// which would do both.
+// which would do both. Its priority is still above that of the name a key is.
 fortran_identifier: BAREWORD
-BAREWORD.-1: /[A-Za-z_][A-Za-z0-9_]*(?![A-Za-z0-9_])(?![ \\t]*=)/
+BAREWORD.1: /[A-Za-z_][A-Za-z0-9_]*{_WORD_END}/
 
 %import config.key
 %import config.integer
-%import config.SIGNED_FLOAT
-%import config.double
-%import config.complex
 %import config.double_complex
 %import config.fortran_string
-%import config.fortran_comment
-%import config.ws
-%import config.NEWLINE
+%import config.SIGNED_FLOAT
+%import config.SIGNED_DOUBLE
+%import config.CMPLX
 """

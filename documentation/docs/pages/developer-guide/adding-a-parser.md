@@ -187,8 +187,11 @@ declare one for every kind.
 
 ## The other properties
 
-Three more properties have defaults. Override them where the defaults do not fit:
+Four more properties have defaults. Override them where the defaults do not fit:
 
+- `algorithm`: the parsing algorithm that Lark builds the grammar for. `"earley"`, the default,
+  takes any grammar. `"lalr"` is far faster on a long file, but it takes only a grammar written for
+  it. See [Choosing the algorithm](#choosing-the-algorithm) below.
 - `key_case`: `"keep"`, the default, for a format whose keys are case-sensitive. Use `"upper"` or
   `"lower"` for a format whose reader matches names in any case, as Fortran (`"upper"`) and the FMS
   field manager (`"lower"`) do.
@@ -200,6 +203,74 @@ Three more properties have defaults. Override them where the defaults do not fit
   one block that holds both. With `"separate"`, each is kept as a block of its own, in a
   `ConfigBlockList`. This is for a format whose reader stops at the first block of a name, as the
   `READ` of Fortran does.
+
+## Choosing the algorithm
+
+Lark can build the parser of a grammar in two ways, and the `algorithm` property says which.
+
+`"earley"` is the default. An Earley parser takes any grammar. Where a text can be read in several
+ways, it follows all of them until the rest of the file leaves only one. You can therefore write the
+grammar as the format is described and leave a choice open, such as whether a comma ends a list or
+carries it on. The price is time, which grows with the number of readings that are open at once. For
+a file of a few hundred lines this does not matter.
+
+`"lalr"` reads the file once, and decides on each token as it comes. This is much faster: the
+namelists of the UM atmosphere in ACCESS-ESM1.6, a file of 129 KB, take about 40 seconds to parse
+with Earley and about 0.3 seconds with LALR. In return, the next token alone has to settle every
+choice, which a grammar written for Earley rarely does. `FortranNMLParser` is the one parser of the
+package that uses LALR.
+
+Start with Earley. Move a format to LALR only when its files are long enough for the time to matter,
+and expect to rewrite the grammar when you do. The grammar in `fortran_nml` shows what this takes:
+
+- **The lexer looks ahead where the parser cannot.** After a value, a blank may be followed by one
+  more value of the list or by the next assignment: `x = 1 2` and `x = 1 y = 2`. The parser has to
+  know which it is when it reads the blank. The grammar therefore has several terminals for a blank.
+  The one that carries a list on, `WS_MORE`, is a regular expression with a lookahead that asks for
+  a value. Each terminal has a rule that is aliased to the same name (`ws_more: WS_MORE -> ws`), so
+  the parse tree is the one that a single terminal would give, and the shared code needs nothing.
+- **Terminals need priorities.** The lexer of Earley tries every terminal that the parser can use at
+  a place. The lexer of LALR takes the first that matches, in the order of their priorities. A
+  terminal that matches the start of the text of another therefore needs the lower priority: `1.5`
+  has to be tried as a real before its `1` is read as an integer.
+- **Lark settles some choices silently.** Where a rule can end or go on with the same token, LALR
+  has a *shift/reduce conflict*, and Lark goes on. Check that this is the reading you want for each
+  one, and pin them with a test, as `test_the_conflicts_lark_settles_are_the_known_ones` does in
+  `tests/test_fortran_nml.py`. Otherwise a later change to the grammar can add one that nobody
+  sees. Where two rules can both end, there is a *reduce/reduce conflict*, and the grammar does not
+  compile until one of the rules has a priority (`block.1`).
+- **The trees must stay derivable.** An edit leaves a tree that the reconstructor still has to
+  write, so a rule must derive every tree that an edit can leave, and not only the ones that parsing
+  gives. For example, deleting an assignment between two commas leaves two `ws` nodes side by side.
+  A `ws*` derives them, and a `ws?` does not.
+
+Lark reports the conflicts that it settles in its log, at the `DEBUG` level. To see them, compile
+the grammar with the logger of Lark set to that level:
+
+```python
+import logging
+
+import lark
+
+from access.config import FortranNMLParser
+from access.config.grammar_compiled import compile_grammar
+
+parser = FortranNMLParser()
+lark.logger.setLevel(logging.DEBUG)
+compile_grammar(parser.grammar, parser.algorithm)
+```
+
+This prints two lines for each conflict, in an order that changes from one run to the next: the
+token, and the rule that could have ended there. Among them are these two:
+
+```text
+Shift/Reduce conflict for terminal NEWLINE: (resolving as shift)
+ * <nml_line : assignment>
+```
+
+Here a line of a namelist group could end after an assignment, which would leave the line break to
+be an empty line of its own, or go on to the line break. Lark goes on, so the line break belongs to
+the line.
 
 ## Steps
 

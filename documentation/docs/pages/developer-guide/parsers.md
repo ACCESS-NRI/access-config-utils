@@ -16,10 +16,12 @@ the reference, give the reasoning behind each step.
 
 1. It compiles the grammar of the parser with `compile_grammar`. This builds the `Lark` parser, the
    `Reconstructor` that writes a tree back out, and `GrammarInfo`, which is an index of the rules of
-   the grammar. Compiling costs far more than parsing, so the result is cached on the grammar text,
-   and parsers with the same grammar share it. A `ParseContext` pairs the result with what the
-   parser class declares: how keys are cased, the templates of new entries, the block rules and what
-   a repeated block means.
+   the grammar. The `Lark` parser is built for the `algorithm` of the parser class. This is Earley
+   for every format but Fortran namelists, whose files are long enough to need LALR (see [Choosing
+   the algorithm](adding-a-parser.md#choosing-the-algorithm)). Compiling costs far more than
+   parsing, so the result is cached on the grammar text and the algorithm, and parsers with the same
+   grammar share it. A `ParseContext` pairs the result with what the parser class declares: how keys
+   are cased, the templates of new entries, the block rules and what a repeated block means.
 2. It parses the text with a newline added, so that no grammar has to handle a last line without
    one. It names the start symbol, `start`, because a grammar has several.
 3. It annotates every node of the tree with its parent (`AddParent`), because Lark gives no way of

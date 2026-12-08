@@ -6,12 +6,12 @@ description: Add a round-trip parser for a new configuration file format to acce
 # Adding a configuration file parser
 
 A parser is a `ConfigParser` subclass supplying a Lark `grammar` string and the text of the first
-entry of each kind it can write (`entry_templates`). Three more properties have defaults, to
+entry of each kind it can write (`entry_templates`). Four more properties have defaults, to
 override where they do not fit: `key_case`, `block_rules` and `repeated_blocks` (see [Key
-addition](#key-addition)). Everything else — dict construction, round-trip reconstruction,
-in-place editing, key addition, list resizing — is inherited. The cost of that leverage is that the
-grammar must follow an exact naming contract, because `EntryReader` (a Lark `Interpreter`)
-dispatches on rule names.
+addition](#key-addition)), and `algorithm` (see [Earley or LALR](#earley-or-lalr)). Everything
+else — dict construction, round-trip reconstruction, in-place editing, key addition, list
+resizing — is inherited. The cost of that leverage is that the grammar must follow an exact naming
+contract, because `EntryReader` (a Lark `Interpreter`) dispatches on rule names.
 
 A format a standard library already reads and writes (YAML, JSON) needs none of this: wrap the
 library instead, as `yaml_config.py` and `json_config.py` do.
@@ -173,6 +173,41 @@ Import each terminal and rule you use explicitly; there is no wildcard:
 
 Lark prefixes imported terminals internally (`CNAME` → `config__CNAME`). This is invisible for
 parsing and reconstruction, but matters to any code that inspects `token.type`.
+
+## Earley or LALR
+
+`algorithm` is `"earley"` by default, and that is what a new parser uses: Earley takes any grammar
+and follows every reading of a text until the rest of the file leaves one, so a grammar can be
+written as the format is described. Its cost grows with the readings left open, which only matters
+for long files: a 129 KB UM namelist took 40 s.
+
+`"lalr"` reads the same file in about 0.3 s, and takes only a grammar in which the next
+token settles every choice. Only `fortran_nml.py` declares it. Move a format to LALR when its real
+files are too slow, not before, and treat it as a rewrite of the grammar that keeps the tree
+contract (rule names, aliases and node shapes) as it is:
+
+- **Let the lexer look ahead where the parser cannot.** Where the same text (a blank, a comma, a
+  line break) continues one rule or ends it, give the continuing case a terminal of its own with a
+  regex lookahead, in a rule aliased to the node the plain one makes (`ws_more: WS_MORE -> ws`).
+  The tree and the reconstructor then see one kind of node.
+- **Give overlapping terminals priorities.** The LALR lexer takes the first terminal that matches,
+  by priority; it does not try each one the parser has a use for, as Earley's does.
+- **Read the conflicts.** Lark settles a shift/reduce conflict silently, as a shift. List them
+  (compile with `lark.logger` at `DEBUG`), check each is the reading wanted, and pin them with a
+  test like `test_the_conflicts_lark_settles_are_the_known_ones`. A reduce/reduce conflict fails
+  the build until a rule priority settles it.
+- **Keep every tree an edit can leave derivable**: the reconstructor writes trees parsing never
+  produced. Do not turn a `ws*` into a `ws?`.
+- **Compare against the Earley grammar** before dropping it: the same files and a few thousand
+  generated ones must give the same values, the same text and the same trees, before and after a
+  deletion, an addition and a change.
+
+Two things Lark does that cost time in `fortran_nml.py`: it folds a string literal into a regex
+terminal of the same priority that matches it (`"$"` into the free-text terminal, hence
+`ANYTHING.1`); and a rule used in two places has one end state, so the lexer is offered the
+terminals that may follow either use (hence `line_end_closed`, which is `line_end` under another
+name). A test that compiles a shipped parser's grammar passes `parser.algorithm` to
+`compile_grammar`, as `parse` does.
 
 ## Tests
 
