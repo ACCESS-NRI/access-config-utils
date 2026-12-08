@@ -408,6 +408,7 @@ The first of the two elements could have been changed, but the second could not,
 | Adding a key the format does not allow as a name | `ValueError` |
 | Adding a value the format cannot write, such as `None` in a MOM6 parameter file, an infinite or NaN `float`, or a string holding both quote characters in a format with no way of escaping them | `UnsupportedEntryError` |
 | Writing a string of several lines in a Rose configuration, other than the value already there | `UnsupportedEntryError` |
+| Writing a value over another whose text reads back as something else there, such as `Path("1e+05")`, which a nuopc.runconfig reads as a number | `UnsupportedEntryError` |
 | Assigning a dict to a block that exists | `SyntaxError` |
 | Changing a field of a field table record, rather than replacing the record | `TypeError` |
 

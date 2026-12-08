@@ -15,6 +15,7 @@ unlinks.
 
 from collections.abc import Iterator
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -44,13 +45,14 @@ GRAMMAR = """
     // One record of a list, each written by an entry of its own: r: "name", "a=1".
     record: ws* key colon ws* named_assignments line_end -> key_value
     colon: ws* ":"
-    ?value: integer | string
+    ?value: integer | string | path
     empty_line: line_end
     line_end: ws* NEWLINE
 
     %import config.key
     %import config.integer
     %import config.string
+    %import config.path
     %import config.named_assignments
     %import config.ws
     %import config.NEWLINE
@@ -153,6 +155,99 @@ class TestReplace:
         """Test that only a list has a length to change."""
         with pytest.raises(TypeError, match="change the type"):
             store.replace("a", [1, 2], [0, None])
+
+
+class TestReadingBackInPlace:
+    """A value written in place is first written in a copy of its line, and read back."""
+
+    @staticmethod
+    def store_of(ctx: ParseContext, text: str) -> ConfigStore:
+        """Return a store over *text*."""
+        tree = ctx.lark.parse(text, start="start")
+        AddParent().visit(tree)
+        return ConfigStore(tree, ctx)
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            pytest.param(Path("1"), id="another-value"),
+            pytest.param(Path("1, 2"), id="a-list"),
+            pytest.param(Path("1\nb = 2"), id="another-key"),
+            pytest.param(Path("a b"), id="no-parse"),
+        ],
+    )
+    def test_refuses_text_that_reads_back_as_something_else(self, ctx, value) -> None:
+        """Test that a path written bare where it reads otherwise is refused, unwritten."""
+        store = self.store_of(ctx, "a = x.nc\n")
+
+        with pytest.raises(UnsupportedEntryError, match="read back"):
+            store.replace("a", value)
+
+        assert store.render() == "a = x.nc"
+
+    def test_writes_text_that_reads_back(self, ctx) -> None:
+        """Test that a path that reads back as itself is written."""
+        store = self.store_of(ctx, "a = x.nc\n")
+
+        store.replace("a", Path("y.nc"))
+
+        assert store.render() == "a = y.nc"
+
+    def test_refuses_a_list_one_element_of_which_reads_back_otherwise(self, ctx) -> None:
+        """Test that no element is written when one of them cannot be."""
+        store = self.store_of(ctx, "a = x.nc, y.nc\n")
+
+        with pytest.raises(UnsupportedEntryError):
+            store.replace("a", [Path("z.nc"), Path("1")])
+
+        assert store.render() == "a = x.nc, y.nc"
+
+    def test_a_value_in_a_block_is_read_back_with_the_line_holding_the_block(self, chain_ctx) -> None:
+        """Test a component of a chain, whose line is the entry for the whole chain."""
+        store = self.store_of(chain_ctx, "a%b = x.nc\n")
+        child = store.child(store.refs["A"])
+
+        with pytest.raises(UnsupportedEntryError):
+            child.replace("B", Path("1"))
+        child.replace("B", Path("y.nc"))
+
+        assert store.render() == "a%b = y.nc"
+
+    def test_a_position_with_no_node_is_left_out(self, ctx) -> None:
+        """Test an array position the file never wrote, which has no line to read back."""
+        store = self.store_of(ctx, "a = x.nc, y.nc\n")
+        ref = store.refs["a"]
+        store.refs["a"] = replace(ref, value_nodes=(ref.value_nodes[0], None), values=(Path("x.nc"), None))
+
+        store.replace("a", [Path("z.nc"), None])
+
+        assert store.render() == "a = z.nc, y.nc"
+
+    @pytest.mark.parametrize(
+        ("first", "second"),
+        [
+            pytest.param("a = 1\nb = 2\n", "a = 1\n", id="a-key-more"),
+            pytest.param("a = 1\n", "a = 1\nb = 2\n", id="a-key-fewer"),
+            pytest.param("b = 2\na = 1\n", "a = 1\nb = 2\n", id="another-order"),
+        ],
+    )
+    def test_readings_of_other_keys_are_not_alike(self, ctx, first, second) -> None:
+        """Test that two readings have to hold the same keys, in order, to be alike.
+
+        Every write found to read back with other keys changes a value too, so the
+        comparison is asked directly.
+        """
+        readings = [config_store.read_entries(ctx.lark.parse(text, start="start"), ctx) for text in (first, second)]
+
+        assert not config_store._reads_alike(*readings, ctx)
+
+    def test_a_line_left_as_it_was_is_not_read_back(self, store) -> None:
+        """Test that a value written over itself costs no parse."""
+        with patch.object(ConfigStore, "_reads_back") as reads_back:
+            store.replace("a", 1)
+
+        reads_back.assert_not_called()
+        assert store.render() == "a = 1\nb = 2"
 
 
 class TestAdd:
@@ -411,6 +506,21 @@ class TestResizingRecords:
 
         with pytest.raises(UnsupportedEntryError, match="no body"):
             store.replace("r", [rec(1), rec(2)], [0, None])
+
+    def test_reads_back_the_records_that_stay_before_adding_any(self, ctx) -> None:
+        """Test that a record kept but refused leaves the file as it was, new records too.
+
+        No record the type check takes reads back otherwise, so the reading is faked.
+        """
+        store = self.store_of(ctx, 'r: "f", "a=1"\nx = 1\n')
+
+        with (
+            patch.object(ConfigStore, "_reads_back", return_value=False),
+            pytest.raises(UnsupportedEntryError, match="read back"),
+        ):
+            store.replace("r", [rec(5), rec(2)], [0, None])
+
+        assert store.render() == 'r: "f", "a=1"\nx = 1'
 
     def test_takes_back_the_records_it_wrote_when_one_cannot_be(self, ctx) -> None:
         """Test that a list the file cannot take leaves it as it was."""

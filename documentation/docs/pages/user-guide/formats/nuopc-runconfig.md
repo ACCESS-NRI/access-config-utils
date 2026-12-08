@@ -84,9 +84,10 @@ the dotted spellings, `.true.` and `.false.`, are logicals: `true` is a name.
 
 The type of a value cannot change, so a value that was read as a `Path` has to be given a `Path`. A
 new value that contains a `/`, a `.`, a `-` or a `+` has to be a `Path` too. There is no way of
-writing it as a `str`, so assigning one raises `UnsupportedEntryError`. A `Path` is written as
-`pathlib` spells it, which drops a leading `./`. Here we change three values and add a component to
-the list:
+writing it as a `str`, so assigning one raises `UnsupportedEntryError`. So does a `Path` whose text
+reads as something else, such as `Path("1e+05")`, which is a number, or `Path("a b")`, which is two
+values. A `Path` is written as `pathlib` spells it, which drops a leading `./`. Here we change three
+values and add a component to the list:
 
 ```python
 attributes = config["ALLCOMP_attributes"]

@@ -26,7 +26,7 @@ new entry spells, and normalises it itself.
 from __future__ import annotations
 
 import copy
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from lark import Tree
@@ -42,7 +42,7 @@ from access.config.entry_style import (
     probe_sibling_block_style,
 )
 from access.config.grammar_contract import KEY_BLOCK, KEY_LIST, KEY_NULL, KEY_VALUE
-from access.config.grammar_values import VALUE_TYPE_HANDLER_REGISTRY, UnsupportedEntryError
+from access.config.grammar_values import VALUE_TYPE_HANDLER_REGISTRY, UnsupportedEntryError, identical_values
 from access.config.list_layout import align_values
 from access.config.tree_edits import parse_entry_nodes, remove_entry_node, rewrite_key, update_node_value, write_values
 from access.config.tree_navigation import (
@@ -64,6 +64,28 @@ if TYPE_CHECKING:
 def _types(value: Any) -> set[type]:
     """Return the types of a scalar, or of the elements of a list."""
     return {type(item) for item in value} if isinstance(value, list) else {type(value)}
+
+
+def _reads_alike(first: Mapping[str, EntryRef], second: Mapping[str, EntryRef], ctx: ParseContext) -> bool:
+    """Report whether two readings hold the same keys, in order, with identical values."""
+    return list(first) == list(second) and all(_same_entry(first[key], second[key], ctx) for key in first)
+
+
+def _same_entry(first: EntryRef, second: EntryRef, ctx: ParseContext) -> bool:
+    """Report whether two entries of a key hold the same, a block's contents included.
+
+    Values of two other categories are never identical: ``None``, a scalar and a list.
+    """
+    if KEY_BLOCK not in (first.category, second.category):
+        return identical_values(entry_value(first), entry_value(second))
+    return (
+        first.category == second.category
+        and len(first.block_nodes) == len(second.block_nodes)
+        and all(
+            _reads_alike(read_entries(mine, ctx), read_entries(theirs, ctx), ctx)
+            for mine, theirs in zip(first.block_nodes, second.block_nodes, strict=True)
+        )
+    )
 
 
 class ConfigStore:
@@ -160,7 +182,8 @@ class ConfigStore:
                 records), or the entry's values are not written one per node in a single
                 entry.
             UnsupportedEntryError: If the format cannot write the list asked for, or the
-                value asked for into an entry that has none or where the old one was.
+                value asked for into an entry that has none or where the old one was, or a
+                value written in place would read back as something else.
         """
         ref = self.refs[key]
         if ref.category == KEY_NULL and not isinstance(value, list):
@@ -184,8 +207,10 @@ class ConfigStore:
             # A None node means an array position the file never wrote, which only a
             # key_list entry can have; a key_value always has the one node it names.
             assert node is not None
+            self._check_in_place(key, value, [node], [value])
             update_node_value(node, value)
         elif len(ref.value_nodes) == len(value):
+            self._check_in_place(key, value, ref.value_nodes, value)
             write_values(ref.value_nodes, value)
         else:
             origins = align_values(entry_value(ref), value) if origins is None else origins
@@ -193,6 +218,43 @@ class ConfigStore:
                 self._resize_records(key, value, origins)
             else:
                 self.refs[key] = resize_entry(ref, self.ctx, key, value, origins)
+
+    def _check_in_place(self, key: str, value: Any, nodes: Sequence[Tree | None], values: Sequence[Any]) -> None:
+        """Refuse to write *values* through *nodes* where they would read back otherwise.
+
+        Text a value's rule writes can mean something else where it stands:
+        ``Path("1e+05")`` written bare reads back as a float, and ``Path("x#y")`` as a path
+        and a comment. So the write is made first in a copy of each line it changes, which
+        is written out and parsed back, and has to read as the copy does, as a new entry
+        has to. Nothing changes until every line has; what ``write_values`` raises is raised
+        here first.
+
+        Raises:
+            UnsupportedEntryError: If a line changed does not read back as written.
+        """
+        lines: dict[int, tuple[Tree, Tree, Tree]] = {}
+        probes: list[Tree | None] = []
+        for node in nodes:
+            if node is None:
+                probes.append(None)
+                continue
+            container, line, path = locate_entry(node, self.ctx.lark.options.start)
+            _, _, probe = lines.setdefault(id(line), (container, line, copy.deepcopy(line)))
+            probes.append(node_at(probe, path))
+        write_values(probes, values)
+        for container, line, probe in lines.values():
+            if probe != line and not self._reads_back(Tree(container.data, [probe])):
+                raise UnsupportedEntryError(f"Cannot write {value!r} to '{key}': it would read back as something else")
+
+    def _reads_back(self, container: Tree) -> bool:
+        """Report whether *container*, written out and parsed back, reads as it does."""
+        text = self.ctx.reconstructor.reconstruct(container)
+        try:
+            nodes = parse_entry_nodes(self.ctx.lark, str(container.data), text)
+            read = read_entries(Tree(container.data, list(nodes)), self.ctx)
+        except (UnexpectedInput, ValueError, TypeError):
+            return False
+        return _reads_alike(read, read_entries(container, self.ctx), self.ctx)
 
     def _takes(self, ref: EntryRef, value: Any) -> bool:
         """Report whether the parser's ``type_changes`` lets *ref*'s entry take *value*.
@@ -221,11 +283,12 @@ class ConfigStore:
         # Check everything first, and have a new record that cannot be written take the ones
         # written before it back out: a refused list must leave the file as it was.
         nodes = self._check_records(key, values, origins)
+        kept = [(nodes[origin], value) for value, origin in zip(values, origins, strict=True) if origin is not None]
+        self._check_in_place(key, values, [node for node, _ in kept], [value for _, value in kept])
         entries = self.refs[key].entry_nodes
         written = self._insert_records(key, values, origins)
-        for value, origin in zip(values, origins, strict=True):
-            if origin is not None:
-                update_node_value(nodes[origin], value)
+        for node, value in kept:
+            update_node_value(node, value)
         for entry in entries:
             if not any(entry is kept for kept in written):
                 remove_entry_node(entry, self.ctx.info, self.ctx.reconstructor)
