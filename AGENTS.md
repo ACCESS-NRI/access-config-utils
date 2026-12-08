@@ -412,7 +412,10 @@ header in `__init__.py`. Structure is a review matter; line length is not.
     the one before the closing delimiter (`WS_END`), with a regex lookahead put together from
     the fragments above the grammar (`_KEY_AHEAD`, `_VALUE_AHEAD` and the rest). Each sits in a
     rule aliased to the node the plain terminal makes (`ws_more: WS_MORE -> ws`), so the reader
-    and the reconstructor see one kind of node.
+    and the reconstructor see one kind of node. So does the comma ending a null that a list of
+    nulls goes on from, on a line a comma opens (`NULL_ON`); and the comment and blank lines
+    between a group's name and a comma opening its first line are one terminal with that comma
+    (`LEAD_COMMA`), since as empty lines they would be the body's before the comma was seen.
   - *Priorities order the terminals.* LALR's lexer takes the first that matches, where Earley's
     tried each one the parser had a use for. A terminal that matches the start of another's text
     has the lower priority, and a word (`FTRUE`, `FFALSE`, `IEEE`, `BAREWORD`) ends with
@@ -434,7 +437,8 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   of its own priority that matches it (`"$"` into `ANYTHING`, hence `ANYTHING.1`). And a rule
   used in two places has one end state, where the lexer is offered what may follow either use:
   `line_end_closed` is `line_end` under another name, so that a `!` line after a group is free
-  text. A namelist that does not parse raises `UnexpectedToken`, often naming an `ANYTHING`
+  text, and `line_end_null` is too, so that a null's terminals are not offered after each line.
+  A namelist that does not parse raises `UnexpectedToken`, often naming an `ANYTHING`
   token: where no terminal of the place matches, Lark lexes with all of them to have a token to
   report. Its position is that of the token the parser could not use, which a lookahead can put
   before the text that is wrong: at the blank or the name before it, or at the line break before

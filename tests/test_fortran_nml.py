@@ -36,6 +36,10 @@ def parser():
     return FortranNMLParser()
 
 
+# A group every line of which a comma opens, the first included, as f90nml formats CICE's.
+FIRST_COMMA_GROUP = "&setup_nml\n  , histfreq = 'd', 'm'\n  , hist_avg = .true.\n/\n"
+
+
 # =============================================================================
 # The grammar
 # =============================================================================
@@ -366,15 +370,43 @@ class TestAssignmentForms:
         assert str(config) == source
 
     @pytest.mark.parametrize(
-        "text", ["V = 1, ,\n , B = 2", "V = , ,\n , B = 2", "V = 1, , ! one\n , B = 2", "V = 1, ,\r\n , B = 2"]
+        "text", ["V = 1, ,\n , B = 2", "V = 1, , ! one\n , B = 2", "V = 1, ,\r\n , B = 2", "V = 1, ,\n , ,"]
     )
-    def test_a_comma_opening_the_line_after_a_null_is_refused(self, parser, text) -> None:
-        """Test that no comma may open the line after a list's last null.
+    def test_a_comma_opening_the_line_after_a_value_and_its_nulls_is_refused(self, parser, text) -> None:
+        """Test that no comma may open the line after the last null of a list with a value.
 
         f90nml reads it as one null more; read as CICE's separator, it would be one fewer.
         """
         with pytest.raises(UnexpectedInput):
             parser.parse(f"&L\n{text}\n/\n")
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("V(1:4) = , ,\n , ,", {"V": [None] * 4}),
+            ("V = , , ! two\n , ,\n ,", {"V": [None] * 5}),
+            ("V = , ,\n , B = 2", {"V": [None] * 3, "B": 2}),
+            ("V = , ,\r\n , ,", {"V": [None] * 4}),
+        ],
+    )
+    def test_a_list_of_nulls_goes_on_to_a_line_a_comma_opens(self, parser, text, expected) -> None:
+        """Test that each comma is one null more, on whichever line, as f90nml reads it.
+
+        The UM writes a long list of nulls over lines of commas alone.
+        """
+        source = f"&L\n{text}\n/\n"
+        config = parser.parse(source)
+
+        assert dict(config["L"]) == expected
+        assert str(config) == source
+
+    def test_a_list_of_nulls_over_several_lines_is_deleted_whole(self, parser) -> None:
+        """Test that its lines go with it, and the lines around it stay."""
+        config = parser.parse("&L\n a = 1\n v(1:4) = , ,\n , ,\n b = 2\n/\n")
+
+        del config["L"]["V"]
+
+        assert str(config) == "&L\n a = 1\n b = 2\n/\n"
 
     def test_a_list_ending_in_nulls_is_written_where_it_has_values(self, parser) -> None:
         """Test that its value is rewritten in place, and its nulls cannot be written."""
@@ -564,6 +596,63 @@ class TestSeveralPerLine:
         rules = compile_grammar(parser.grammar, parser.algorithm).lark.rules
 
         assert [rule for rule in rules if rule.expansion and rule.expansion[-1] == rule.origin] == []
+
+    @pytest.mark.parametrize(
+        ("source", "expected"),
+        [
+            (FIRST_COMMA_GROUP, {"HISTFREQ": ["d", "m"], "HIST_AVG": True}),
+            ("&setup_nml, a = 1 /\n", {"A": 1}),
+            ("&setup_nml\n  ,\n  a = 1\n/\n", {"A": 1}),
+            ("&setup_nml\n! history\n  , a = 1\n/\n", {"A": 1}),
+            ("&setup_nml ! h\n\n! c\n  \n  , a = 1\n/\n", {"A": 1}),
+            ("&setup_nml\r\n! c\r\n\r\n  , a = 1\r\n/\r\n", {"A": 1}),
+        ],
+    )
+    def test_the_separator_may_open_the_line_of_the_first_assignment(self, parser, source, expected) -> None:
+        """Test that a comma may come before the first assignment of a group too.
+
+        The CICE history namelists formatted by f90nml open every group so.
+        """
+        config = parser.parse(source)
+
+        assert dict(config["SETUP_NML"]) == expected
+        assert str(config) == source
+
+    def test_the_line_a_comma_opening_a_group_starts_is_edited_in_place(self, parser) -> None:
+        """Test that the values after the comma are rewritten, and nothing else."""
+        config = parser.parse(FIRST_COMMA_GROUP)
+
+        config["SETUP_NML"]["HISTFREQ"] = ["d", "m", "y"]
+        config["SETUP_NML"]["HIST_AVG"] = False
+
+        assert str(config) == "&setup_nml\n  , histfreq = 'd', 'm', 'y'\n  , hist_avg = .false.\n/\n"
+
+    @pytest.mark.parametrize(
+        ("key", "expected"),
+        [
+            ("HISTFREQ", "&setup_nml\n  , hist_avg = .true.\n/\n"),
+            ("HIST_AVG", "&setup_nml\n  , histfreq = 'd', 'm'\n  ,/\n"),
+        ],
+    )
+    def test_the_comma_opening_a_group_stays_when_an_assignment_is_deleted(self, parser, key, expected) -> None:
+        """Test that it belongs to the group, so it opens the next assignment's line."""
+        config = parser.parse(FIRST_COMMA_GROUP)
+
+        del config["SETUP_NML"][key]
+
+        assert str(config) == expected
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    def test_the_lines_above_the_comma_opening_a_group_stay_when_its_assignment_is_deleted(self, parser) -> None:
+        """Test that the comment and blank lines between the name and the comma stay too.
+
+        Fortran skips them, and a comment there is what a person adds to a CICE namelist.
+        """
+        config = parser.parse("&setup_nml\n! history\n\n  , histfreq = 'd'\n/\n")
+
+        del config["SETUP_NML"]["HISTFREQ"]
+
+        assert str(config) == "&setup_nml\n! history\n\n  ,/\n"
 
     def test_a_comma_at_both_ends_of_a_line_break_does_not_part_two_assignments(self, parser) -> None:
         """Test that ``a = 1,`` above ``, b = 2`` is refused, as before CICE's form."""
@@ -1659,6 +1748,50 @@ class TestAddingAnEntry:
         config["SETUP_NML"]["NEW"] = 5
 
         assert str(config) == "&setup_nml\n    days_per_year  = 365\n  , year_init      = 0001\n  , NEW      = 5\n/\n"
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    def test_a_new_key_in_a_group_a_comma_opens_is_indented_like_its_last_line(self, parser) -> None:
+        """Test that the comma before the first assignment changes nothing below it."""
+        config = parser.parse(FIRST_COMMA_GROUP)
+
+        config["SETUP_NML"]["NEW"] = 5
+
+        assert str(config) == FIRST_COMMA_GROUP.replace("/\n", "  NEW = 5\n/\n")
+
+    def test_a_new_key_below_the_one_line_a_comma_opens_is_indented_like_the_comma(self, parser) -> None:
+        """Test a group of one assignment, whose comma is the group's, not a line's."""
+        config = parser.parse("&g\n    , a = 1\n/\n")
+
+        config["G"]["B"] = 2
+
+        assert str(config) == "&g\n    , a = 1\n    B = 2\n/\n"
+
+    def test_a_new_key_below_the_first_in_an_emptied_group_is_indented_like_the_comma(self, parser) -> None:
+        """Test a group a comma opens whose assignments were all deleted, then refilled.
+
+        The first new assignment follows the comma as the template writes it.
+        """
+        config = parser.parse(FIRST_COMMA_GROUP)
+        config["SETUP_NML"].clear()
+
+        config["SETUP_NML"].update({"A": 1, "B": [1, 2]})
+
+        assert str(config) == "&setup_nml\n  ,A = 1\n  B = 1, 2\n/\n"
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    @pytest.mark.parametrize("value", [{"A": 1}, {"A": [1, 2]}, {"A": 1, "B": 2}])
+    def test_a_new_group_after_one_a_comma_opens_copies_the_comma(self, parser, value) -> None:
+        """Test that the comma is copied with the group, and the new group reads back.
+
+        How the first assignment is spaced after it is left open: the lines a comma opens
+        are indented like it, and the first takes that indent too, where one blank would
+        match the group copied.
+        """
+        config = parser.parse(FIRST_COMMA_GROUP)
+
+        config["NEW"] = value
+
+        assert str(config).startswith(FIRST_COMMA_GROUP + "&NEW\n  ,")
         assert dict(parser.parse(str(config))) == dict(config)
 
     def test_a_new_group_after_a_group_whose_lines_a_comma_opens(self, parser) -> None:

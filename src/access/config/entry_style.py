@@ -21,6 +21,7 @@ import copy
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from itertools import takewhile
 from typing import TYPE_CHECKING
 
 from lark import Token, Tree
@@ -98,9 +99,10 @@ def probe_entry_style(container: Tree, reconstructor: Reconstructor, upto: int |
 
     The indentation is that of the line, which an entry need not start: in a CICE namelist
     the comma opening ``  , b = 2`` ends the line above, and only the blank after it is the
-    entry's. A new entry starting a line takes the blanks before such a comma, and a copied
-    entry is moved to them. One that follows such a comma itself, left by a deletion, keeps
-    the spacing of the entry it copies.
+    entry's. The comma opening the first line of a group is the group's, written before
+    *container*. A new entry starting a line takes the blanks before such a comma, and a
+    copied entry is moved to them. One that follows such a comma itself, left by a deletion,
+    keeps the spacing of the entry it copies.
 
     Falls back to a style with no indentation when the container holds no entries at all,
     which is the case for a block that was empty in the file. A block that was *just
@@ -114,9 +116,12 @@ def probe_entry_style(container: Tree, reconstructor: Reconstructor, upto: int |
     if not entries:
         return EntryStyle()
     starts_line = _line_indent(lines, len(lines)) is None
+    opening = _opening(container)
     index, entry = entries[-1]
-    indent = _line_indent(lines, index) if starts_line else None
-    return EntryStyle(indent_of(entry) if indent is None else indent, _donors(lines, reconstructor, starts_line))
+    indent = _line_indent(lines, index, opening) if starts_line else None
+    return EntryStyle(
+        indent_of(entry) if indent is None else indent, _donors(lines, reconstructor, starts_line, opening)
+    )
 
 
 def probe_sibling_block_style(container: Tree, reconstructor: Reconstructor, upto: int | None = None) -> EntryStyle:
@@ -152,20 +157,34 @@ def probe_sibling_block_style(container: Tree, reconstructor: Reconstructor, upt
     return EntryStyle()
 
 
-def _line_indent(lines: Sequence[Tree | Token], index: int) -> str | None:
-    """Return the blanks starting the line of ``lines[index]``, if the child above has them.
+def _line_indent(lines: Sequence[Tree | Token], index: int, opening: str = "") -> str | None:
+    """Return the blanks starting the line of ``lines[index]``, if the text above has them.
 
     It has where it ends with text after its last line break, as the comma opening a CICE
-    line does. ``None`` where it does not, and the entry starts its line with its own.
+    line does. Above the first line is *opening*, as ``_opening`` reads it. ``None`` where
+    it does not, and the entry starts its line with its own.
     """
-    if index == 0:
-        return None
-    above = lines[index - 1]
-    tokens = above.scan_values(lambda value: isinstance(value, Token)) if isinstance(above, Tree) else [above]
-    _, newline, lead = "".join(str(token) for token in tokens).rpartition("\n")
+    _, newline, lead = (_text(lines[index - 1]) if index else opening).rpartition("\n")
     if not newline or not lead.strip():
         return None
     return lead[: len(lead) - len(lead.lstrip(" \t"))]
+
+
+def _opening(container: Tree) -> str:
+    """Return what the node holding *container* writes before it: a group's opening comma.
+
+    The root, which nothing holds, has none.
+    """
+    parent = getattr(container, "parent", None)
+    if parent is None:
+        return ""
+    return "".join(_text(child) for child in takewhile(lambda child: child is not container, parent.children))
+
+
+def _text(node: Tree | Token) -> str:
+    """Return the text of the tokens a node holds: less any literal lark dropped."""
+    tokens = node.scan_values(lambda value: isinstance(value, Token)) if isinstance(node, Tree) else [node]
+    return "".join(str(token) for token in tokens)
 
 
 def indent_of(entry: Tree) -> str:
@@ -192,14 +211,14 @@ _MARKERS = re.compile("\x00(K[0-9]+|V)\x00")
 
 
 def _donors(
-    lines: Sequence[Tree | Token], reconstructor: Reconstructor, starts_line: bool
+    lines: Sequence[Tree | Token], reconstructor: Reconstructor, starts_line: bool, opening: str
 ) -> tuple[tuple[DonorSignature, EntryTemplate], ...]:
     """Return a template copied from the last entry of each kind on *lines*.
 
     The search runs from the last line upwards, so only one entry of each kind is copied
     unless an entry cannot be, when the one above it is tried. Where the new entry
-    *starts_line*, each copy is indented like the line of its entry; see
-    ``probe_entry_style``.
+    *starts_line*, each copy is indented like the line of its entry, the first line after
+    *opening*; see ``probe_entry_style``.
     """
     found: dict[DonorSignature, EntryTemplate] = {}
     for index in reversed(range(len(lines))):
@@ -210,7 +229,7 @@ def _donors(
         chain = entry_chain(entries[0])
         signature = (len(chain), str(chain[-1].data))
         if signature not in found:
-            indent = _line_indent(lines, index) if starts_line else None
+            indent = _line_indent(lines, index, opening) if starts_line else None
             template = donor_template(line, entries[0], reconstructor, indent)
             if template is not None:
                 found[signature] = template
