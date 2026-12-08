@@ -66,13 +66,15 @@ start: lines*
 
 // MOM6 drops the blanks a line starts with, so an entry may be indented.
 key_value: ws* key eq ws* value line_end
-key_list: ws* key eq ws* value (ws* "," ws* value)+ line_end
+key_list: ws* key eq ws* value (comma ws* value)+ line_end
 key_block: ws* key "%" line_end block ws* "%" key line_end
 
 // The whitespace before "=" belongs to a rule of its own. Left as a bare "ws*" beside the
 // "ws*" that follows "=", it is ambiguous which slot a single space falls in, and the
 // reconstructor moves it: "A= 1" is written back as "A =1".
 eq: ws* "="
+// The same for the blanks before a list's ",": "A = 1 ,2" would be written as "A = 1, 2".
+comma: ws* ","
 
 block: (key_value | key_list | empty_line)*
 

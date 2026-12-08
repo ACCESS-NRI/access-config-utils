@@ -327,6 +327,14 @@ class TestAssignmentSpacing:
         """
         assert str(parser.parse(source)) == source
 
+    @pytest.mark.parametrize("source", ["A = 1 ,2\n", "A = 1 , 2,3\n", "A = 1,2\n"])
+    def test_whitespace_stays_on_its_side_of_a_comma(self, parser, source) -> None:
+        """Test that a list's blanks are written back where they were around each ",".
+
+        Lark drops the "," literal, so the reconstructor put "1 ,2" back as "1, 2".
+        """
+        assert str(parser.parse(source)) == source
+
 
 class TestEditingAValue:
     """Writing a value back into the file, changing that and nothing else."""
@@ -407,6 +415,15 @@ class TestResizingAList:
 
 class TestAddingAnEntry:
     """Writing a key the file does not have, in the format's own syntax."""
+
+    def test_a_c_comment_is_not_copied_with_the_entry_above(self, parser) -> None:
+        """Test that a new key copies the parameter above it, but not its ``/* */`` comment."""
+        config = parser.parse("A = 1 /* x */\n")
+
+        config["B"] = 2
+
+        assert str(config) == "A = 1 /* x */\nB = 2\n"
+        assert dict(parser.parse(str(config))) == dict(config)
 
     def test_a_new_key_is_never_indented(self, parser) -> None:
         """Test that the indentation of a blank line is not copied.

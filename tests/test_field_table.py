@@ -493,7 +493,7 @@ class TestAddingAMethod:
         ],
     )
     def test_the_lines_above_are_left_as_they_were(self, parser, source: str, expected: str) -> None:
-        """Test that adding a method writes the new line only, blanks ending a line staying."""
+        """Test that adding a method writes the new line only, other lines left alone."""
         config = parser.parse(source)
 
         config["t"]["m"]["n"]["h"] = "x"
