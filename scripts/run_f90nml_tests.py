@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import importlib.util
 import json
 import math
 import shutil
@@ -604,6 +605,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         raise SystemExit(f"error: --source is required.\n\n{SOURCE_HINT}")
 
     tests, package = locate(args.source.expanduser())
+    if package is None and importlib.util.find_spec("f90nml") is None:
+        raise SystemExit(
+            f"error: {args.source} ships no f90nml package beside its tests, and none is installed: "
+            f"use a source tree that holds the package, or pip install f90nml.\n\n{SOURCE_HINT}"
+        )
     with tempfile.TemporaryDirectory() as workspace:
         staged = staged_copy(tests, package, Path(workspace))
         if package is not None:
