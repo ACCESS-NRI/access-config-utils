@@ -606,6 +606,23 @@ class TestArrayQualifiers:
         assert config["L"]["V"] == expected
         assert str(config) == source
 
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("a (1)%b = 1", {"A(1)": {"B": 1}}),
+            ("v (1) =", {"V": [None]}),
+            ("v (1) =\n 5", {"V": [5]}),
+            ("v (1) =\n 5, 6", {"V": [5, 6]}),
+        ],
+    )
+    def test_a_blank_may_come_before_the_qualifier_in_any_assignment(self, parser, text, expected) -> None:
+        """Test that a derived, valueless or wrapped entry reads ``_qualified_key`` too."""
+        source = f"&L\n{text}\n/\n"
+        config = parser.parse(source)
+
+        assert config["L"] == expected
+        assert str(config) == source
+
     def test_a_qualifier_after_a_blank_on_a_derived_type_component(self, parser) -> None:
         """Test the pft_params.nml line, with a blank after the ``%`` and before the ``(``.
 
