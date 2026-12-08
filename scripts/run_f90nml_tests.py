@@ -394,6 +394,10 @@ def run_child(tests: Path, shimmed: bool, out: Path) -> None:
     The result goes to a file rather than to stdout because upstream's CLI tests replace
     ``sys.stdout`` and never restore it, silently swallowing anything printed afterwards.
     """
+    # The package staged beside the tests, where the source tree ships one: ahead of an
+    # installed f90nml, as in the parent, and before the shim imports it.
+    if (tests.parent / "f90nml").is_dir():
+        sys.path.insert(0, str(tests.parent))
     if shimmed:
         install_shim()
 
