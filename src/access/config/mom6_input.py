@@ -19,11 +19,12 @@ specification: <https://github.com/mom-ocean/MOM6/blob/main/src/framework/MOM_fi
 It drops the blanks a line starts with, so an entry may be indented. A line opened by
 ``#override`` gives the parameter after it, so ``#override DT = 900.0`` is the key ``DT``.
 It reads an unquoted word, which may hold dots as a file name such as ``ocean_hgrid.nc``
-does, as a string: ``GRID_CONFIG = mosaic`` is a ``str`` here too. A spelling of a logical
-(``true``, ``F``, ``T.``) is not one, since MOM6 reads a logical by Fortran's list-directed
-``READ``. And it skips C-style comments, which the configurations used by CESM and
-ACCESS-OM3 hold: after an entry, ``/*`` makes the rest of the line a comment, and on a line
-with nothing before it, the comment runs to the end of the first line holding ``*/``.
+does and a ``*`` as the coordinate mode ``Z*`` does, as a string: ``GRID_CONFIG = mosaic``
+is a ``str`` here too. A spelling of a logical (``true``, ``F``, ``T.``) is not one, since
+MOM6 reads a logical by Fortran's list-directed ``READ``. And it skips C-style comments,
+which the configurations used by CESM and ACCESS-OM3 hold: after an entry, ``/*`` makes the
+rest of the line a comment, and on a line with nothing before it, the comment runs to the
+end of the first line holding ``*/``.
 
 Note: a new string is still written in quotes, and an unquoted one is only written over
 with another such word: by default, any other string raises ``TypeError``. MOM6 also opens a
@@ -95,11 +96,12 @@ block: (key_value | key_list | empty_line)*
       | string
       | mom6_word
 
-// An unquoted word, which MOM6 reads as a string: "GRID_CONFIG = mosaic", or a file name,
-// "GRID_FILE = ocean_hgrid.nc". MOM6 reads a logical by Fortran's list-directed READ, so a
-// spelling of one (true, F, T.) is left out, as are "True" and "False", which are "bool".
+// An unquoted word, which MOM6 reads as a string: "GRID_CONFIG = mosaic", a file name,
+// "GRID_FILE = ocean_hgrid.nc", or "REGRIDDING_COORDINATE_MODE = Z*". MOM6 reads a logical by
+// Fortran's list-directed READ, so a spelling of one (true, F, T.) is left out, as are "True"
+// and "False", which are "bool". A "/" is never part of a word, since "/*" opens a comment.
 mom6_word: MOM6_WORD
-MOM6_WORD: /(?!(?i:t|f|true|false)\\.?(?![A-Za-z0-9_.]))[A-Za-z_][A-Za-z0-9_.]*/
+MOM6_WORD: /(?!(?i:t|f|true|false)\\.?(?![A-Za-z0-9_.*]))[A-Za-z_][A-Za-z0-9_.*]*/
 
 // A C-style comment. After an entry, "/*" makes the rest of the line a comment. On a line
 // with nothing before it, the comment runs to the end of the first line holding a "*/",
