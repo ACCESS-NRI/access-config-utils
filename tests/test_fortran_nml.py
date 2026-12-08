@@ -360,6 +360,31 @@ class TestSeveralPerLine:
         assert str(config) == "&setup_nml\n    days_per_year  = 360\n  , year_init      = 2000\n/\n"
         assert dict(parser.parse(str(config))) == dict(config)
 
+    @pytest.mark.parametrize(
+        ("key", "expected"),
+        [
+            ("DAYS_PER_YEAR", "&setup_nml\n year_init      = 0001\n  , istep0 = 0\n/\n"),
+            ("YEAR_INIT", "&setup_nml\n    days_per_year  = 365\n  , istep0 = 0\n/\n"),
+            ("ISTEP0", "&setup_nml\n    days_per_year  = 365\n  , year_init      = 0001\n  ,/\n"),
+        ],
+    )
+    def test_an_assignment_after_a_line_closed_by_the_separator_is_deleted(self, parser, key, expected) -> None:
+        """Test that deleting any assignment of a CICE group leaves text that parses.
+
+        Left in the line above, the comma would stand between two line breaks.
+        """
+        config = parser.parse("&setup_nml\n    days_per_year  = 365\n  , year_init      = 0001\n  , istep0 = 0\n/\n")
+
+        del config["SETUP_NML"][key]
+
+        assert str(config) == expected
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    def test_a_comma_at_both_ends_of_a_line_break_does_not_part_two_assignments(self, parser) -> None:
+        """Test that ``a = 1,`` above ``, b = 2`` is refused, as before CICE's form."""
+        with pytest.raises(UnexpectedInput):
+            parser.parse("&g\n a = 1,\n , b = 2\n/\n")
+
 
 class TestDerivedTypes:
     """``key_derived`` and ``dtype_body``: ``a%b = 1`` is block ``a`` holding ``b = 1``."""

@@ -119,9 +119,15 @@ dollar_close: /\\$end/i
 block: (nml_line | empty_line)*
 
 // The comma between two assignments may also open the line of the second, as CICE writes
-// "  , year_init = 1" below the line before it.
-?nml_line: assignment ((ws* "," | line_end ws* separator) assignment)* (ws* separator)? line_end?
+// "  , year_init = 1" below the line before it. It ends the line above, as its separator
+// does, so the line of an assignment deleted goes with it: left in the line before, the
+// comma would stand between two line breaks, which no line derives. One terminal holds the
+// comma and the blanks before it: as "ws* separator", every line break of the file was one
+// more place for Earley to try, and a namelist took a seventh longer to parse.
+?nml_line: assignment (ws* "," assignment)* (ws* separator | line_end line_comma)? line_end?
          | null_list line_end?
+line_comma: LINE_COMMA
+LINE_COMMA: /[ \t]*,/
 
 ?assignment: key_value | key_list | key_null | key_derived | wrapped_value | wrapped_list
 
