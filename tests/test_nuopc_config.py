@@ -21,6 +21,7 @@ import pytest
 from conftest import assert_canonical_entry, canonical_rows
 from lark.exceptions import UnexpectedInput
 
+from access.config.grammar_values import UnsupportedEntryError
 from access.config.nuopc_config import NUOPCParser
 
 
@@ -473,6 +474,27 @@ class TestEditingAValue:
 
         assert str(config) == "TOP: c d\nT::\n a = 3:4\n::\n"
         assert dict(parser.parse(str(config))) == dict(config)
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            pytest.param(Path("1e+05"), id="a-number"),
+            pytest.param(Path("a b"), id="two-values"),
+            pytest.param(Path("x#y"), id="a-comment"),
+        ],
+    )
+    def test_a_path_that_reads_back_as_something_else_is_refused(self, parser, path) -> None:
+        """Test that a path is written over another only where it reads back as itself.
+
+        Adding the same path as a new key is refused already (#110).
+        """
+        config = parser.parse("A: x.nc\n")
+
+        with pytest.raises(UnsupportedEntryError):
+            config["A"] = path
+
+        assert str(config) == "A: x.nc\n"
+        assert config["A"] == Path("x.nc")
 
 
 class TestResizingAList:

@@ -109,6 +109,11 @@ The parse and round-trip are fine, but assignment writes to the wrong place.
   qualifiers, skipped positions or in several assignments. `UnsupportedEntryError` "No layout of
   ... reads back as the list requested" means every layout `list_layout` offered failed the
   parse-and-read-back check; look at the separator and line breaks of the entry being resized.
+- `UnsupportedEntryError` "Cannot write ... it would read back as something else" means a string
+  or a `Path` written in place made its line parse to something else (`ConfigStore._check_in_place`
+  writes the line in a copy and reads it back). Write the copy's line out and parse it with the
+  container's rule as the start symbol to see what it reads as: usually a bare rule whose text holds
+  a number, a separator or a comment character.
 - `AssertionError` in `AddParent.__default__` means a `Tree` was reached twice, i.e. the same node
   object appears in two places. Any code building tree nodes must create a **fresh object** for
   every position, never reuse one instance.

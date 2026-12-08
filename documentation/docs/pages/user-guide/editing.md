@@ -390,6 +390,14 @@ Trying to change value type
 
 The first of the two elements could have been changed, but the second could not, so neither was.
 
+Text is checked once more. A string or a `Path` written over another value is first written in a
+copy of its line, which is parsed back, so that text which would read as something else there is
+refused rather than written. That costs a parse of the line, which for a list is the line holding
+the whole list: a few milliseconds for one value, and for a long list of strings about what reading
+that line took when the file was parsed. Assigning such a list whole parses it once, where changing
+its elements one at a time parses it once for each. Numbers, logicals and field table records are
+not parsed back, because their text cannot read as anything else.
+
 ## What cannot be done
 
 | Edit | Raises |
@@ -408,6 +416,7 @@ The first of the two elements could have been changed, but the second could not,
 | Adding a key the format does not allow as a name | `ValueError` |
 | Adding a value the format cannot write, such as `None` in a MOM6 parameter file, an infinite or NaN `float`, or a string holding both quote characters in a format with no way of escaping them | `UnsupportedEntryError` |
 | Writing a string of several lines in a Rose configuration, other than the value already there | `UnsupportedEntryError` |
+| Writing a value over another whose text reads back as something else there, such as `Path("1e+05")`, which a nuopc.runconfig reads as a number | `UnsupportedEntryError` |
 | Assigning a dict to a block that exists | `SyntaxError` |
 | Changing a field of a field table record, rather than replacing the record | `TypeError` |
 

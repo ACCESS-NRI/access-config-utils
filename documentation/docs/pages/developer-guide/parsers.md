@@ -54,7 +54,15 @@ keys. It then asks the store to `replace` the value. The store writes the new va
 of the value node, through the handler of the rule of that node. The handler checks the type,
 exactly, and writes the value in the notation of the token it replaces: its quotes, its spelling of
 a logical, the exponent of a real and how its mantissa ends. Nothing else in the tree changes, so
-nothing else in the text does.
+nothing else in the text does. The text a handler writes can still mean something else where it
+stands: a `Path` is written bare, and `Path("1e+05")` would read back as a number. So the line is
+first changed in a copy, written out and parsed back, and it has to read as the copy does, as a new
+entry has to read as the value asked for. A value that does not read back raises
+`UnsupportedEntryError`, and nothing changes. That costs a parse of the line, the whole of a list's,
+once per assignment, so only text is read back: a number or a logical is written by a rule whose
+terminal settles both where its text ends and what it means, and a record's type check refuses
+everything its control parts on. Without that, changing the elements of a list of numbers one at a
+time would cost a parse of the list for each.
 
 A list of the same length is written in the same way, one element at a time. A list of another
 length is written afresh around the elements that stay. `config_resize` first checks that a new

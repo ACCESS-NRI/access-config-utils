@@ -553,8 +553,14 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   value does not contain — keeping the one already in use where it can — and raises
   `UnsupportedEntryError` when the value contains both. Non-finite floats raise the same,
   because Python writes them as `inf`/`nan`, which no supported format reads back as a number.
-  Both checks live in `grammar_values.py`, so updating a value is exactly as strict as adding
-  one.
+  Both checks live in `grammar_values.py`. The text a value's rule writes can still read as
+  something else where it stands (`Path("1e+05")` written bare is a float), so a value written
+  in place is first written in a copy of its line, which has to read back as the copy does
+  (`ConfigStore._check_in_place`). Both that and a new entry refuse text that reads as something
+  else, though a new entry is compared with the value asked for, and a value written in place with
+  the copy's own reading. Only text is read back: a number, a logical or a record cannot read
+  otherwise, and a parse per write would make a loop over a list's elements quadratic. The cost
+  of text, a parse of its whole line, is stated in the user guide.
 
 ## Invariants — key addition
 
