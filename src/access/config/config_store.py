@@ -61,10 +61,10 @@ if TYPE_CHECKING:
     from access.config.grammar_compiled import ParseContext
 
 # A number or a logical is written by a rule whose terminal settles both where its text ends
-# and what it means, so writing one in place cannot make it read as something else, and
-# nothing at all writes no text. Only text and records are read back: that is what a bare
-# rule can write as another value, and it keeps a list of numbers free of a parse per write.
-_SETTLED_TYPES = (bool, int, float, complex, type(None))
+# and what it means, a record's type check refuses everything its control parts on, and
+# nothing at all writes no text, so none of them can be written as something else. Only text
+# is read back, which also keeps a list of numbers free of a parse per write.
+_SETTLED_TYPES = (bool, int, float, complex, dict, type(None))
 
 
 def _types(value: Any) -> set[type]:
@@ -80,17 +80,14 @@ def _reads_alike(first: Mapping[str, EntryRef], second: Mapping[str, EntryRef], 
 def _same_entry(first: EntryRef, second: EntryRef, ctx: ParseContext) -> bool:
     """Report whether two entries of a key hold the same, a block's contents included.
 
-    Values of two other categories are never identical: ``None``, a scalar and a list.
+    Values of two other categories are never identical: ``None``, a scalar and a list. Only
+    a block has block nodes, so counting them also tells a block from what is not one.
     """
     if KEY_BLOCK not in (first.category, second.category):
         return identical_values(entry_value(first), entry_value(second))
-    return (
-        first.category == second.category
-        and len(first.block_nodes) == len(second.block_nodes)
-        and all(
-            _reads_alike(read_entries(mine, ctx), read_entries(theirs, ctx), ctx)
-            for mine, theirs in zip(first.block_nodes, second.block_nodes, strict=True)
-        )
+    return len(first.block_nodes) == len(second.block_nodes) and all(
+        _reads_alike(read_entries(mine, ctx), read_entries(theirs, ctx), ctx)
+        for mine, theirs in zip(first.block_nodes, second.block_nodes, strict=True)
     )
 
 
@@ -226,19 +223,10 @@ class ConfigStore:
                 self.refs[key] = resize_entry(ref, self.ctx, key, value, origins)
 
     def _check_in_place(self, key: str, value: Any, nodes: Sequence[Tree | None], values: Sequence[Any]) -> None:
-        """Refuse to write *values* through *nodes* where they would read back otherwise.
+        """Refuse to write text through *nodes* where it would read as something else.
 
-        Text a value's rule writes can mean something else where it stands:
-        ``Path("1e+05")`` written bare reads back as a float, and ``Path("x#y")`` as a path
-        and a comment. So the write is made first in a copy of each line it changes, which
-        is written out and parsed back, and has to read as the copy does, as a new entry
-        has to. Nothing changes until every line has; what ``write_values`` raises is raised
-        here first. Values that are all numbers, logicals or ``None`` are not read back
-        (``_SETTLED_TYPES``); otherwise each line is parsed once, the whole of a list
-        written on it.
-
-        Raises:
-            UnsupportedEntryError: If a line changed does not read back as written.
+        Each line changed is written in a copy, whose text has to parse back to what the
+        copy reads. Only text is checked (``_SETTLED_TYPES``); nothing changes before then.
         """
         if all(type(item) in _SETTLED_TYPES for item in values):
             return
@@ -263,7 +251,7 @@ class ConfigStore:
         try:
             nodes = parse_entry_nodes(self.ctx.lark, str(container.data), text)
             read = read_entries(Tree(container.data, list(nodes)), self.ctx)
-        except (UnexpectedInput, ValueError, TypeError):
+        except (UnexpectedInput, ValueError):
             return False
         return _reads_alike(read, read_entries(container, self.ctx), self.ctx)
 
@@ -294,12 +282,11 @@ class ConfigStore:
         # Check everything first, and have a new record that cannot be written take the ones
         # written before it back out: a refused list must leave the file as it was.
         nodes = self._check_records(key, values, origins)
-        kept = [(nodes[origin], value) for value, origin in zip(values, origins, strict=True) if origin is not None]
-        self._check_in_place(key, values, [node for node, _ in kept], [value for _, value in kept])
         entries = self.refs[key].entry_nodes
         written = self._insert_records(key, values, origins)
-        for node, value in kept:
-            update_node_value(node, value)
+        for value, origin in zip(values, origins, strict=True):
+            if origin is not None:
+                update_node_value(nodes[origin], value)
         for entry in entries:
             if not any(entry is kept for kept in written):
                 remove_entry_node(entry, self.ctx.info, self.ctx.reconstructor)

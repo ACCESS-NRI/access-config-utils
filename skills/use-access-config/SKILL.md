@@ -67,7 +67,7 @@ Two shapes to expect:
 
 | Edit | How | If refused |
 |---|---|---|
-| Change a value, same type | `cfg[key] = value` | `TypeError` for another type |
+| Change a value, same type | `cfg[key] = value` | `TypeError` for another type; `UnsupportedEntryError` for text that would read back as something else there, such as `Path("1e+05")` in a nuopc.runconfig |
 | Change a value's type, in place | make the parser with `type_changes="shape"` (scalar ↔ list, same type) or `"any"`, then assign | `TypeError` where the policy refuses it, or for a block or records; `ValueError` for a key assigned twice, or written with qualifiers, skipped positions, a repeat count or over several lines |
 | Change a list, any length | assign, `append`, slices, `del` | `ValueError` under two elements, or for a namelist list written with repeat counts, qualifiers or several assignments |
 | Add a key, a list, a block | `cfg[new] = value`, `cfg[new] = {...}` | `ValueError` for an unusable name, `UnsupportedEntryError` for a value the format cannot write |

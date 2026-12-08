@@ -556,10 +556,11 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   Both checks live in `grammar_values.py`. The text a value's rule writes can still read as
   something else where it stands (`Path("1e+05")` written bare is a float), so a value written
   in place is first written in a copy of its line, which has to read back as the copy does
-  (`ConfigStore._check_in_place`), as a new entry has to. That is what makes updating a value
-  exactly as strict as adding one. Only text and records are read back: a number or a logical
-  cannot read otherwise, and a parse per write would make a loop over a list's elements
-  quadratic. The cost of text, a parse of its whole line, is stated in the user guide.
+  (`ConfigStore._check_in_place`). Both that and a new entry refuse text that reads as something
+  else, though a new entry is compared with the value asked for, and a value written in place with
+  the copy's own reading. Only text is read back: a number, a logical or a record cannot read
+  otherwise, and a parse per write would make a loop over a list's elements quadratic. The cost
+  of text, a parse of its whole line, is stated in the user guide.
 
 ## Invariants — key addition
 

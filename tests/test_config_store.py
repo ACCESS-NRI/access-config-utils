@@ -213,6 +213,25 @@ class TestReadingBackInPlace:
 
         assert store.render() == "a%b = y.nc"
 
+    def test_refuses_text_the_reader_refuses(self, ctx) -> None:
+        """Test that text the reader refuses, a key both a value and a block, is refused."""
+        store = self.store_of(ctx, "a = x.nc\n")
+
+        with pytest.raises(UnsupportedEntryError):
+            store.replace("a", Path("y\na<\n>"))
+
+        assert store.render() == "a = x.nc"
+
+    def test_refuses_text_that_makes_a_block_read_as_a_value(self, chain_ctx) -> None:
+        """Test a chain whose key reads back as a value, told apart by its block nodes."""
+        store = self.store_of(chain_ctx, "a%b = x.nc\n")
+        child = store.child(store.refs["A"])
+
+        with pytest.raises(UnsupportedEntryError):
+            child.replace("B", Path("y.nc\na = 1"))
+
+        assert store.render() == "a%b = x.nc"
+
     def test_a_position_with_no_node_is_left_out(self, ctx) -> None:
         """Test an array position the file never wrote, which has no line to read back."""
         store = self.store_of(ctx, "a = x.nc, y.nc\n")
@@ -251,9 +270,9 @@ class TestReadingBackInPlace:
         reads_back.assert_not_called()
         assert store.render() == "a = x.nc"
 
-    @pytest.mark.parametrize("value", [True, 2, 2.5, 1j, None], ids=type)
-    def test_numbers_logicals_and_nothing_are_not_read_back(self, store, value) -> None:
-        """Test that a value whose text cannot read otherwise is not even written in a copy.
+    @pytest.mark.parametrize("value", [True, 2, 2.5, 1j, {"value": "f", "a": 1}, None], ids=type)
+    def test_values_whose_text_cannot_read_otherwise_are_not_read_back(self, store, value) -> None:
+        """Test that a number, a logical, a record or nothing is not even written in a copy.
 
         Written in a copy, none of them would fit the integer node, so each would raise.
         """
@@ -538,21 +557,6 @@ class TestResizingRecords:
 
         with pytest.raises(UnsupportedEntryError, match="no body"):
             store.replace("r", [rec(1), rec(2)], [0, None])
-
-    def test_reads_back_the_records_that_stay_before_adding_any(self, ctx) -> None:
-        """Test that a record kept but refused leaves the file as it was, new records too.
-
-        No record the type check takes reads back otherwise, so the reading is faked.
-        """
-        store = self.store_of(ctx, 'r: "f", "a=1"\nx = 1\n')
-
-        with (
-            patch.object(ConfigStore, "_reads_back", return_value=False),
-            pytest.raises(UnsupportedEntryError, match="read back"),
-        ):
-            store.replace("r", [rec(5), rec(2)], [0, None])
-
-        assert store.render() == 'r: "f", "a=1"\nx = 1'
 
     def test_takes_back_the_records_it_wrote_when_one_cannot_be(self, ctx) -> None:
         """Test that a list the file cannot take leaves it as it was."""

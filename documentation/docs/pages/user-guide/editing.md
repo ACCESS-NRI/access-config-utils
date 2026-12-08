@@ -390,13 +390,13 @@ Trying to change value type
 
 The first of the two elements could have been changed, but the second could not, so neither was.
 
-Text is checked once more. A string, a `Path` or a field table record written over another value is
-first written in a copy of its line, which is parsed back, so that text which would read as
-something else there is refused rather than written. That costs a parse of the line, which for a
-list is the line holding the whole list: a few milliseconds for one value, and for a long list of
-strings about what reading that line took when the file was parsed. Assigning such a list whole
-parses it once, where changing its elements one at a time parses it once for each. Numbers and
-logicals are not parsed back, because their text cannot read as anything else.
+Text is checked once more. A string or a `Path` written over another value is first written in a
+copy of its line, which is parsed back, so that text which would read as something else there is
+refused rather than written. That costs a parse of the line, which for a list is the line holding
+the whole list: a few milliseconds for one value, and for a long list of strings about what reading
+that line took when the file was parsed. Assigning such a list whole parses it once, where changing
+its elements one at a time parses it once for each. Numbers, logicals and field table records are
+not parsed back, because their text cannot read as anything else.
 
 ## What cannot be done
 
