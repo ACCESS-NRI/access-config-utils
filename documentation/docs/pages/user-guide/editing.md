@@ -286,7 +286,7 @@ except UnsupportedEntryError as error:
 This prints:
 
 ```text
-This format cannot store None as 'DT_THERM' here: there is no way to write a key_null in 'start' with this value (value types this format writes: ['bool', 'float', 'integer', 'string'])
+This format cannot store None as 'DT_THERM' here: there is no way to write a key_null in 'start' with this value (value types this format writes: ['bool', 'float', 'fortran_identifier', 'integer', 'string'])
 ```
 
 You cannot replace an existing block by assigning a dict to it: this raises `SyntaxError`. Edit its

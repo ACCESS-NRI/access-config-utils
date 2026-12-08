@@ -14,8 +14,19 @@ It has similarities with a Fortran namelist, but with some notable differences:
  - some character, like '*', are allowed in the MOM6 parameter files, but not in namelists
  - keys are case-sensitive
 
-We have also found MOM6 parameter files with C-style comments in files used by CESM. These
-are ignored by MOM6, but are actually not part of the specifications.
+What is read follows ``MOM_file_parser.F90``, which is more lenient than the
+specification: <https://github.com/mom-ocean/MOM6/blob/main/src/framework/MOM_file_parser.F90>.
+It drops the blanks a line starts with, so an entry may be indented. It reads an unquoted
+word, ``GRID_CONFIG = mosaic``, as a string, which is a ``str`` here too; a spelling of a
+logical (``true``, ``F``) is not one, since MOM6 reads a logical by Fortran's list-directed
+``READ``. And it skips C-style comments, which the configurations used by CESM and
+ACCESS-OM3 hold: after an entry, ``/*`` makes the rest of the line a comment, and on a line
+with nothing before it, the comment runs to the end of the first line holding ``*/``.
+
+Note: a new string is still written in quotes, and an unquoted one is only written over
+with another word: any other string raises ``TypeError``. MOM6 also opens a C-style comment
+at a ``/*`` inside a ``!`` comment that has a line to itself, which is read here as part of
+that ``!`` comment, and it reads ``//`` as a comment, which is not read here.
 """
 
 from collections.abc import Mapping
@@ -53,14 +64,17 @@ start: lines*
       | key_block
       | empty_line
 
-key_value: key eq ws* value line_end
-key_list: key eq ws* value (ws* "," ws* value)+ line_end
-key_block: key "%" line_end block "%" key line_end
+// MOM6 drops the blanks a line starts with, so an entry may be indented.
+key_value: ws* key eq ws* value line_end
+key_list: ws* key eq ws* value (comma ws* value)+ line_end
+key_block: ws* key "%" line_end block ws* "%" key line_end
 
 // The whitespace before "=" belongs to a rule of its own. Left as a bare "ws*" beside the
 // "ws*" that follows "=", it is ambiguous which slot a single space falls in, and the
 // reconstructor moves it: "A= 1" is written back as "A =1".
 eq: ws* "="
+// The same for the blanks before a list's ",": "A = 1 ,2" would be written as "A = 1, 2".
+comma: ws* ","
 
 block: (key_value | key_list | empty_line)*
 
@@ -68,9 +82,23 @@ block: (key_value | key_list | empty_line)*
       | integer
       | float
       | string
+      | fortran_identifier
 
-empty_line: line_end
-line_end: (fortran_comment|ws*) NEWLINE
+// An unquoted word, which MOM6 reads as a string: "GRID_CONFIG = mosaic". MOM6 reads a
+// logical by Fortran's list-directed READ, so a spelling of one (true, F) is left out, as
+// are "True" and "False", which are "bool".
+fortran_identifier: BAREWORD
+BAREWORD: /(?!(?i:t|f|true|false)(?![A-Za-z0-9_]))[A-Za-z_][A-Za-z0-9_]*/
+
+// A C-style comment. After an entry, "/*" makes the rest of the line a comment. On a line
+// with nothing before it, the comment runs to the end of the first line holding a "*/",
+// all of that line included, as MOM6 skips it.
+empty_line: (fortran_comment|c_comment_lines|ws*) NEWLINE
+line_end: (fortran_comment|c_comment|ws*) NEWLINE
+c_comment: C_COMMENT -> comment
+C_COMMENT: /[ \\t]*\\/\\*[^\\n]*/
+c_comment_lines: C_COMMENT_LINES -> comment
+C_COMMENT_LINES: /[ \\t]*\\/\\*[\\s\\S]*?\\*\\/[^\\n]*/
 
 %import config.key
 %import config.bool

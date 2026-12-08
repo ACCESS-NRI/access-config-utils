@@ -60,6 +60,8 @@ This prints:
 
 Keys are matched in any case, and read in lower case, as the field manager reads them. The field
 type `"TRACER"` is therefore the key `tracer`. A `#` at the start of a line makes it a comment.
+Blanks at the end of a line are not part of a value, because the field manager trims them. A field
+name may hold a `/` and a `*`, as `"generic_wombatlite/*global*"` does, and is one key.
 
 A method is written in one of three ways:
 

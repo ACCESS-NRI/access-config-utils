@@ -73,6 +73,24 @@ class TestAssignmentForms:
         """Test that ``line_end`` is satisfied by the end of the file."""
         assert dict(parser.parse("TEST = 1")) == {"TEST": 1}
 
+    @pytest.mark.parametrize(
+        ("source", "expected"),
+        [
+            (" USE_generic_tracer = True\n", {"USE_generic_tracer": True}),
+            ("\tA = 1, 2\n", {"A": [1, 2]}),
+            ("  B%\n    X = 1\n  %B\n", {"B": {"X": 1}}),
+        ],
+    )
+    def test_an_entry_may_be_indented(self, parser, source, expected) -> None:
+        """Test the ``ws*`` that starts every entry, and the line closing a block.
+
+        MOM6 drops the blanks a line starts with; ACCESS-OM3 indents ``USE_generic_tracer``.
+        """
+        config = parser.parse(source)
+
+        assert dict(config) == expected
+        assert str(config) == source
+
 
 class TestBlocks:
     """``key_block``: ``NAME%`` opens a block and ``%NAME`` closes it."""
@@ -130,7 +148,7 @@ class TestBlocks:
 
 
 class TestValueTypes:
-    """The four alternatives of ``?value``: bool, integer, float, string."""
+    """The five alternatives of ``?value``: bool, integer, float, string and a bare word."""
 
     @pytest.mark.parametrize(
         ("text", "expected"),
@@ -146,17 +164,31 @@ class TestValueTypes:
             ('"a"', "a"),
             ("'a b'", "a b"),
             ("'2*3'", "2*3"),
+            ("mosaic", "mosaic"),
+            ("MatchGradient", "MatchGradient"),
+            ("_x1", "_x1"),
+            ("Truex", "Truex"),
+            ("tea", "tea"),
         ],
     )
     def test_each_value_type_reads_and_writes_back_unchanged(self, parser, text, expected) -> None:
         """Test one case per value type.
 
-        Booleans are ``True``/``False`` only, and a string may hold a ``*``.
+        Booleans are ``True``/``False`` only, a string may hold a ``*``, and a word without
+        quotes is a string, as MOM6 reads ``GRID_CONFIG = mosaic``.
         """
         source = f"A = {text}\n"
         config = parser.parse(source)
 
         assert config["A"] == expected
+        assert str(config) == source
+
+    def test_a_list_may_hold_unquoted_words(self, parser) -> None:
+        """Test that a word is parted from the next value by a comma, as MOM6 splits it."""
+        source = "A = a,b, 1\n"
+        config = parser.parse(source)
+
+        assert config["A"] == ["a", "b", 1]
         assert str(config) == source
 
 
@@ -201,6 +233,32 @@ class TestCommentsAndBlankLines:
         """
         assert str(parser.parse(source)) == source
 
+    @pytest.mark.parametrize(
+        ("source", "expected"),
+        [
+            ("/* A comment\n   over two lines */\nDT = 1800.0\n", {"DT": 1800.0}),
+            ("/* one line */\nA = 1\n", {"A": 1}),
+            ("A = 1 /* after a value */\n", {"A": 1}),
+            ("A = mosaic/* touching it\n", {"A": "mosaic"}),
+            ("A = 1 /* opens nothing\nB = 2\n", {"A": 1, "B": 2}),
+            ("/* a */ A = 1\nB = 2\n", {"B": 2}),
+            ("  /* x\nA = 1 ! */\nB = 2\n", {"B": 2}),
+            ("/* x\n */ A = 1\nB = 2\n", {"B": 2}),
+            ("/* a\n*/\nA = 1\n/* b\n*/\n", {"A": 1}),
+            ("B%\n/* x\nX = 1 */\nY = 2\n%B\n", {"B": {"Y": 2}}),
+        ],
+    )
+    def test_a_c_style_comment_is_skipped_as_mom6_skips_it(self, parser, source, expected) -> None:
+        """Test both forms of C-style comment, and what each takes in.
+
+        After an entry ``/*`` ends the line; on a line of its own it runs to the end of the
+        first line holding ``*/``, assignments and all, as ``MOM_file_parser`` drops them.
+        """
+        config = parser.parse(source)
+
+        assert dict(config) == expected
+        assert str(config) == source
+
 
 class TestRejected:
     """Input this format refuses, rather than reading as something else."""
@@ -208,22 +266,24 @@ class TestRejected:
     @pytest.mark.parametrize(
         "source",
         [
-            " TEST = a",
-            "TEST = a",
             "TEST : a",
             "TEST = true",
             "TEST = false",
+            "TEST = T",
+            "TEST = f",
+            "TEST = a.b",
             "%TEST\na=1\n%TEST",
             "TEST%\na=1\nTEST%",
             "BLOCK%\n TEST ='a'",
             "#override TEST = 1\n",
-            "TEST = 1 /* a C-style comment */\n",
+            "/* never closed\nTEST = 1\n",
         ],
     )
     def test_malformed_input_raises(self, parser, source) -> None:
         """Test that each of these raises rather than parsing.
 
-        Assignments cannot be indented; ``#override`` and C-style comments are unsupported.
+        ``#override`` is unsupported, an unquoted word is not a logical's spelling and holds
+        only what a name does, and MOM6 stops on a C-style comment never closed.
         """
         with pytest.raises(UnexpectedInput):
             parser.parse(source)
@@ -267,6 +327,14 @@ class TestAssignmentSpacing:
         """
         assert str(parser.parse(source)) == source
 
+    @pytest.mark.parametrize("source", ["A = 1 ,2\n", "A = 1 , 2,3\n", "A = 1,2\n"])
+    def test_whitespace_stays_on_its_side_of_a_comma(self, parser, source) -> None:
+        """Test that a list's blanks are written back where they were around each ",".
+
+        Lark drops the "," literal, so the reconstructor put "1 ,2" back as "1, 2".
+        """
+        assert str(parser.parse(source)) == source
+
 
 class TestEditingAValue:
     """Writing a value back into the file, changing that and nothing else."""
@@ -278,6 +346,29 @@ class TestEditingAValue:
         config["A"] = 7
 
         assert str(config) == "A = 7  ! note\nB = 2\n"
+
+    def test_an_unquoted_word_stays_unquoted(self, parser) -> None:
+        """Test that a word is written over as a word, in a scalar and in a list."""
+        config = parser.parse(" A = mosaic ! grid\nB = a, b\n")
+
+        config["A"] = "MatchGradient"
+        config["B"] = ["c", "d"]
+
+        assert str(config) == " A = MatchGradient ! grid\nB = c, d\n"
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    @pytest.mark.parametrize("value", ["two words", "true", "T", "a.b", ""])
+    def test_an_unquoted_word_takes_only_a_word(self, parser, value) -> None:
+        """Test that a string with no unquoted spelling is refused, and nothing changes.
+
+        Written bare, ``true`` would read back as no string at all.
+        """
+        config = parser.parse("A = mosaic\n")
+
+        with pytest.raises(TypeError):
+            config["A"] = value
+
+        assert str(config) == "A = mosaic\n"
 
     def test_a_value_inside_a_block_reaches_its_own_line(self, parser) -> None:
         """Test that editing through a block writes to the entry, not to the block."""
@@ -325,10 +416,19 @@ class TestResizingAList:
 class TestAddingAnEntry:
     """Writing a key the file does not have, in the format's own syntax."""
 
+    def test_a_c_comment_is_not_copied_with_the_entry_above(self, parser) -> None:
+        """Test that a new key copies the parameter above, but not its ``/* */`` comment."""
+        config = parser.parse("A = 1 /* x */\n")
+
+        config["B"] = 2
+
+        assert str(config) == "A = 1 /* x */\nB = 2\n"
+        assert dict(parser.parse(str(config))) == dict(config)
+
     def test_a_new_key_is_never_indented(self, parser) -> None:
         """Test that the indentation of a blank line is not copied.
 
-        The file ends with a whitespace-only line; copying its indent would not parse.
+        The file ends with a whitespace-only line; only an entry's indentation is read.
         """
         config = parser.parse("BOOL = True\n  \n")
 
@@ -336,6 +436,41 @@ class TestAddingAnEntry:
 
         # The new entry follows the last assignment, so it precedes the trailing blank line.
         assert str(config) == "BOOL = True\nNEW = 1\n  \n"
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    def test_a_new_key_is_indented_like_the_entry_above(self, parser) -> None:
+        """Test that an indented entry lends its indent, at the top level and in a block.
+
+        A new parameter goes after the block, copying the parameter above it whole.
+        """
+        config = parser.parse(" A = 1\n  B%\n    X = 1\n  %B\n")
+
+        config["C"] = 2
+        config["B"]["Y"] = 3
+
+        assert str(config) == " A = 1\n  B%\n    X = 1\n    Y = 3\n  %B\n C = 2\n"
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    def test_a_new_string_is_quoted_after_an_unquoted_one(self, parser) -> None:
+        """Test that a word above does not make a new string a word.
+
+        ``string`` comes before ``fortran_identifier`` in the registry.
+        """
+        config = parser.parse("A = mosaic\n")
+
+        config["B"] = "x"
+        config["C"] = ["y", "z"]
+
+        assert str(config) == 'A = mosaic\nB = "x"\nC = "y", "z"\n'
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    def test_a_new_key_lands_after_a_c_style_comment(self, parser) -> None:
+        """Test that a C-style comment on lines of its own is stepped over."""
+        config = parser.parse("A = 1\n/* x\n y */\n")
+
+        config["B"] = 2
+
+        assert str(config) == "A = 1\n/* x\n y */\nB = 2\n"
         assert dict(parser.parse(str(config))) == dict(config)
 
     def test_a_new_string_is_quoted_like_its_neighbour(self, parser) -> None:
@@ -350,7 +485,7 @@ class TestAddingAnEntry:
     def test_a_new_block_copies_the_spacing_of_the_block_above(self, parser) -> None:
         """Test what carries over to a block created by an assignment.
 
-        MOM6 cannot indent assignments, so only the spacing around ``=`` carries over.
+        The new block has no entry above it, so only the spacing around ``=`` carries over.
         """
         config = parser.parse("BLK%\nX=1\n%BLK\n")
 

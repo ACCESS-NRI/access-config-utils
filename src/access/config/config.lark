@@ -52,7 +52,7 @@ FORTRAN_STRING: /'([^'\n]|'')*'|"([^"\n]|"")*"/
 
 // Unix-like filesystem paths
 path: PATH
-PATH_COMPONENT : /[a-zA-Z0-9._-]+/
+PATH_COMPONENT : /[a-zA-Z0-9._+-]+/
 PATH           : ("/" | "./" | "../")? PATH_COMPONENT ("/" PATH_COMPONENT)* ("/")?
 
 // A line of free text: everything up to a comment or the end of the line, without the
