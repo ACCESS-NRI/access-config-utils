@@ -23,6 +23,7 @@ other.
 
 from __future__ import annotations
 
+import copy
 import difflib
 import errno
 import math
@@ -32,17 +33,20 @@ import stat
 import sys
 import tempfile
 from collections.abc import Callable
+from functools import partial
 from io import StringIO
 from itertools import pairwise
 from pathlib import Path
 from typing import Any, TypeVar
 
 from ruamel.yaml import YAML, CommentedMap
-from ruamel.yaml.comments import Comment, CommentedKeyMap, CommentedSet, TaggedScalar
+from ruamel.yaml.comments import Comment, CommentedBase, CommentedKeyMap, CommentedSet, Format, TaggedScalar
 from ruamel.yaml.events import DocumentEndEvent, DocumentStartEvent
 from ruamel.yaml.representer import RoundTripRepresenter
 
 _T = TypeVar("_T")
+# What undoes a change made to a configuration for a dump.
+_Undo = Callable[[], object]
 
 # Indentation used where the text does not show it, e.g. a file with no nested mapping or
 # no block sequence. A sequence's dash is indented by two, as in the ACCESS configurations.
@@ -281,26 +285,99 @@ def _head(text: str, marker: bool) -> str:
     return text[: start.start_mark.index] + ("---\n" if marker else "")
 
 
-def _clear_marks(data: Any, seen: set[int]) -> None:
-    """Clear the marks ruamel.yaml leaves on the comments it writes, all through *data*.
+def _prepare_comments(data: Any, seen: set[int], owners: dict[int, Any], taken: list[_Undo]) -> None:
+    """Clear the marks on the comments all through *data*, and take out those not to write.
 
-    *seen* holds the collections cleared, so that one reached twice, by an alias or by
-    holding itself, is cleared once.
+    *seen* holds the collections reached, so that one reached twice, by an alias or by
+    holding itself, is prepared once. *owners* maps each comment before the first entry of a
+    collection to the first collection written after it. What is changed for the dump goes
+    into *taken*, as a function that undoes it once the configuration is written.
     """
     if not isinstance(data, (dict, list)) or id(data) in seen:
         return
     seen.add(id(data))
     comments = getattr(data, Comment.attrib, None)
+    records = comments.items if comments is not None else {}
     # ruamel.yaml clears the collection's own record, so only those of its keys or items
     # are cleared here: in the lists of the comments before a key, an item or a value,
     # which hold the comments it marks
-    for record in comments.items.values() if comments is not None else []:
+    for record in records.values():
         for entry in record:
             if isinstance(entry, list):
                 for token in entry:
                     token.reset()
-    for child in data.values() if isinstance(data, dict) else data:
-        _clear_marks(child, seen)
+    for key, child in data.items() if isinstance(data, dict) else enumerate(data):
+        if isinstance(child, (dict, list)):
+            record = records.get(key) if isinstance(data, dict) else None
+            _take_comments(record, child, owners, taken)
+        _prepare_comments(child, seen, owners, taken)
+
+
+def _take_comments(record: list[Any] | None, value: Any, owners: dict[int, Any], taken: list[_Undo]) -> None:
+    """Take out for a dump the comments before the first entry of *value* not to be written.
+
+    Those of an empty collection, from the *record* of the key holding it and from its own,
+    which ruamel.yaml writes with the ``[]`` or ``{}`` after them at the start of a line;
+    the collection is given no style too. And those in the record that belong to another
+    collection, as an alias's target's do once the key holds something else, which
+    ruamel.yaml writes again or not at all.
+    """
+    if not value and isinstance(value, CommentedBase):
+        own = getattr(value, Comment.attrib, None)
+        if own is not None and own.comment and own.comment[1]:
+            taken.append(partial(own.comment.__setitem__, 1, own.comment[1]))
+            own.comment[1] = None
+        # Given no style, as an empty collection assigned has, it is written in flow style,
+        # the comment on the key's line after its ``[]`` or ``{}``. In block style, as read,
+        # the comment comes first and the ``[]`` or ``{}`` starts the next line.
+        if value.fa.flow_style() is False:
+            taken.append(partial(setattr, value, Format.attrib, value.fa))
+            setattr(value, Format.attrib, Format())
+    if record is None or len(record) < 4 or not record[3]:
+        return
+    # An empty collection claims no comment, which another key may hold the target of.
+    kept = [token for token in record[3] if value and owners.setdefault(id(token), value) is value]
+    if len(kept) < len(record[3]):
+        taken.append(partial(record.__setitem__, 3, record[3]))
+        # None rather than nothing: a sequence written after an empty list of comments
+        # starts on the key's line
+        record[3] = kept or None
+
+
+def _read_back(dumped: str) -> str:
+    """Return *dumped*, what ruamel.yaml writes for a configuration, if it reads.
+
+    Otherwise the error is raised with a note saying so, as when the ``yaml`` it was written
+    with puts the first key of a mapping in a sequence further in than the others.
+    """
+    try:
+        _round_trip_yaml().load(dumped)
+    except Exception as error:
+        error.add_note("ruamel.yaml writes the configuration as a text that does not read")
+        raise
+    return dumped
+
+
+def _copy_comments(original: Any, copied: Any, memo: dict[int, Any], seen: set[int]) -> None:
+    """Give each collection in *copied* a copy of its original's comments, made with *memo*.
+
+    ruamel.yaml copies each collection's comments on their own, so a comment that two
+    records share, as an alias's target and its key do, becomes two in a deep copy. *seen*
+    holds the collections reached, as for ``_prepare_comments``.
+    """
+    if not isinstance(original, (dict, list)) or id(original) in seen:
+        return
+    seen.add(id(original))
+    comments = getattr(original, Comment.attrib, None)
+    if comments is not None:
+        setattr(copied, Comment.attrib, copy.deepcopy(comments, memo))
+    pairs = (
+        ((original[key], copied[key]) for key in original)
+        if isinstance(original, dict)
+        else zip(original, copied, strict=True)
+    )
+    for child, copied_child in pairs:
+        _copy_comments(child, copied_child, memo, seen)
 
 
 def _dump(data: CommentedMap, yaml: YAML | None) -> str:
@@ -311,10 +388,17 @@ def _dump(data: CommentedMap, yaml: YAML | None) -> str:
     # record of the key that holds the collection, though, which is the same list only as
     # the text was read: in a deep copy, or once another collection has taken the key's
     # place, nothing clears the mark, and the dump leaves the comment out, or writes the
-    # sequence after it as text that does not read. So every mark is cleared first.
-    _clear_marks(data, set())
+    # sequence after it as text that does not read. So every mark is cleared first, and the
+    # comments it cannot write where they stand are taken out for the dump, as is the style
+    # of an empty collection.
+    taken: list[_Undo] = []
+    _prepare_comments(data, set(), {}, taken)
     output = StringIO("")
-    (yaml if yaml is not None else _round_trip_yaml()).dump(data, output)
+    try:
+        (yaml if yaml is not None else _round_trip_yaml()).dump(data, output)
+    finally:
+        for undo in reversed(taken):
+            undo()
     return output.getvalue()
 
 
@@ -391,8 +475,13 @@ class YAMLConfig(CommentedMap):
     comments and directives that stand before the ``---`` starting the document, nor that
     ``---``, so the text's are put before what it writes, as long as the whole still reads
     as the configuration: under a ``%YAML 1.1`` directive, a value written for YAML 1.2 may
-    not. What ruamel.yaml writes is read back too, and the error raised if it does not read,
-    as when a collection with a comment before its first entry has been emptied in place.
+    not. A collection emptied in place is written as ``[]`` or ``{}`` after its key, as an
+    empty one assigned is, followed by the comment on the key's line, and without the
+    comment before its first entry until it has an entry again: ruamel.yaml would write
+    either comment first and the ``[]`` or ``{}`` at the start of the line after it.
+    Whatever ruamel.yaml writes whole, for a configuration read from a text or not, is read
+    back, and the error raised if it does not read, as when ``yaml`` offsets a sequence's
+    dashes so far that a mapping in it starts further in than its other keys.
 
     A document of a stream, as ``YAMLParser.parse_all`` reads it, is written out with the
     ``---`` that starts it and the ``...`` that ends it where its text has them, by
@@ -422,7 +511,7 @@ class YAMLConfig(CommentedMap):
     def __str__(self) -> str:
         dumped = _dump(self, self.yaml)
         if self._text is None:
-            return dumped
+            return _read_back(dumped)
         # the configuration as it was read, written as the parser set it up to be, shows
         # what has changed: the data, or the settings of ``yaml``
         if self._before is None:
@@ -441,12 +530,7 @@ class YAMLConfig(CommentedMap):
         head = _head(self._text, not self._explicit[0] and not dumped.startswith("---"))
         if head and _reads_as(head + dumped, self):
             return head + dumped
-        try:
-            _round_trip_yaml().load(dumped)
-        except Exception as error:
-            error.add_note("ruamel.yaml writes the configuration as a text that does not read")
-            raise
-        return dumped
+        return _read_back(dumped)
 
     def save(self, path: str | os.PathLike[str], *, follow_symlinks: bool = True, atomic: bool = False) -> None:
         """Write the configuration to the file at *path*, as ``str`` gives it.
@@ -486,6 +570,12 @@ class YAMLConfig(CommentedMap):
         """
         # Written out first, so that a configuration that cannot be leaves the file alone.
         _write_file(path, str(self), follow_symlinks, atomic)
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> YAMLConfig:
+        """Override method so that a comment the original shares is shared in the copy."""
+        copied = super().__deepcopy__(memo)
+        _copy_comments(self, copied, memo, set())
+        return copied
 
     def copy_attributes(self, t: Any, memo: Any = None) -> Any:
         """Override method so that a copy is written back out like the original."""

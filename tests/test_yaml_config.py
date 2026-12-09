@@ -14,7 +14,6 @@ from ruamel.yaml import YAML, CommentedMap
 from ruamel.yaml.composer import ComposerError
 from ruamel.yaml.constructor import DuplicateKeyError
 from ruamel.yaml.parser import ParserError
-from ruamel.yaml.scanner import ScannerError
 
 from access.config import yaml_config
 from access.config.yaml_config import DEFAULT_INDENT, YAMLConfig, YAMLParser, YAMLStream, _reads_as, guess_indent
@@ -306,30 +305,202 @@ def test_deep_copy_writes_the_comment_after_a_dump_by_another_yaml_instance(pars
 
 
 @pytest.mark.parametrize(
-    ("layout", "value", "expected"),
+    ("layout", "path", "value", "expected"),
     [
-        pytest.param("mapping", {"v": 3}, "g:\n    # c\n    v: 3\n", id="mapping"),
-        pytest.param("sequence", [3, 4], "g:\n    # c\n    - 3\n    - 4\n", id="sequence"),
+        pytest.param("mapping", ["g"], {"v": 3}, "g:\n    # c\n    v: 3\n", id="mapping"),
+        pytest.param("sequence", ["g"], [3, 4], "g:\n    # c\n    - 3\n    - 4\n", id="sequence"),
+        pytest.param(
+            "deeper", ["g", 1, "h"], [3, 4], "g:\n  - x\n  - h:\n      # c\n      - 3\n      - 4\n", id="deeper"
+        ),
     ],
 )
 def test_a_collection_assigned_to_a_key_after_str_keeps_its_comment(
-    parser: YAMLParser, layout: str, value: dict[str, int] | list[int], expected: str
+    parser: YAMLParser, layout: str, path: list[str | int], value: dict[str, int] | list[int], expected: str
 ) -> None:
     """Test that a collection that takes the place of one written out keeps its comment."""
     config = parser.parse(LEADING_COMMENT[layout])
     str(config)
 
-    config["g"] = value
+    *above, key = path
+    holder = config
+    for step in above:
+        holder = holder[step]
+    holder[key] = value
 
     assert [str(config), str(config)] == [expected, expected]
 
 
-def test_a_configuration_that_holds_itself_is_written_out(parser: YAMLParser) -> None:
-    """Test that a configuration that holds itself is written out with an alias."""
-    config = parser.parse("a: 1\n")
-    config["b"] = config
+def _holding_itself(config: YAMLConfig) -> None:
+    """Add a list that holds itself to *config*."""
+    looped: list[object] = [1]
+    looped.append(looped)
+    config["l"] = looped
 
-    assert str(config) == "&id001\na: 1\nb: *id001\n"
+
+@pytest.mark.parametrize(
+    ("edit", "expected"),
+    [
+        pytest.param(lambda config: config.update(b=config), "&id001\na: 1\nb: *id001\n", id="mapping"),
+        pytest.param(_holding_itself, "a: 1\nl: &id001\n  - 1\n  - *id001\n", id="sequence"),
+    ],
+)
+def test_a_configuration_that_holds_itself_is_written_out(
+    parser: YAMLParser, edit: Callable[[YAMLConfig], None], expected: str
+) -> None:
+    """Test that a mapping or a sequence that holds itself is written out with an alias.
+
+    So is a deep copy, whose comments are copied by a walk that must reach each once too.
+    """
+    config = parser.parse("a: 1\n")
+    edit(config)
+
+    assert [str(config), str(copy.deepcopy(config))] == [expected, expected]
+
+
+def _copied_after_str(config: YAMLConfig) -> YAMLConfig:
+    """Return a deep copy of *config* taken after ``str``."""
+    str(config)
+    return copy.deepcopy(config)
+
+
+def _reassigned_after_str(config: YAMLConfig) -> YAMLConfig:
+    """Return *config* after ``str``, with ``a`` given a copy of itself."""
+    str(config)
+    config["a"] = copy.deepcopy(config["a"])
+    return config
+
+
+def _rebuilt(config: YAMLConfig) -> YAMLConfig:
+    """Return a configuration read from no text, holding what *config* does."""
+    rebuilt = YAMLConfig()
+    rebuilt.update(config)
+    return rebuilt
+
+
+# A collection with a comment before its first entry, or on the line of its key, and what
+# it is written as once emptied.
+EMPTIED = {
+    "sequence": ("a:\n    # c\n    - x\nb: 1\n", "a: []\nb: 1\n"),
+    "mapping": ("a:\n    # c\n    k: 1\nb: 1\n", "a: {}\nb: 1\n"),
+    "sequence-on-the-key-line": ("a:  # c\n    - x\nb: 1\n", "a: [] # c\nb: 1\n"),
+    "mapping-on-the-key-line": ("a:  # c\n    k: 1\nb: 1\n", "a: {} # c\nb: 1\n"),
+}
+
+
+@pytest.mark.parametrize(
+    "prepare",
+    [lambda config: config, _copied_after_str, _reassigned_after_str, _rebuilt],
+    ids=["as-read", "deep-copy", "reassigned", "read-from-no-text"],
+)
+@pytest.mark.parametrize("kind", EMPTIED)
+def test_a_collection_emptied_below_a_comment_is_written_as_text_that_reads(
+    parser: YAMLParser, kind: str, prepare: Callable[[YAMLConfig], YAMLConfig]
+) -> None:
+    """Test that a collection emptied in place is written ``[]`` or ``{}``, after its key.
+
+    ruamel.yaml wrote the comment, then the ``[]`` or ``{}`` at the start of a line, where
+    it does not read; a stale mark hid one before the first entry in a deep copy.
+    """
+    text, expected = EMPTIED[kind]
+    config = prepare(parser.parse(text))
+    config["a"].clear()
+
+    assert [str(config), str(config)] == [expected, expected]
+
+
+@pytest.mark.parametrize(
+    ("kind", "add", "expected"),
+    [
+        pytest.param("sequence", lambda value: value.append("y"), "a:\n    # c\n    - y\nb: 1\n", id="sequence"),
+        pytest.param("mapping", lambda value: value.update(y=2), "a:\n    # c\n    y: 2\nb: 1\n", id="mapping"),
+        pytest.param(
+            "mapping-on-the-key-line",
+            lambda value: value.update(y=2),
+            "a:  # c\n    y: 2\nb: 1\n",
+            id="mapping-on-the-key-line",
+        ),
+    ],
+)
+def test_the_comment_is_written_again_once_the_emptied_collection_has_an_entry(
+    parser: YAMLParser, kind: str, add: Callable[[list[str] | dict[str, int]], None], expected: str
+) -> None:
+    """Test that an emptied collection given an entry again is written with its comment."""
+    config = parser.parse(EMPTIED[kind][0])
+    config["a"].clear()
+    str(config)
+
+    add(config["a"])
+
+    assert str(config) == expected
+
+
+def test_an_emptied_collection_given_an_entry_is_written_in_block_style_still(parser: YAMLParser) -> None:
+    """Test that an emptied collection is written in flow style only while it is empty.
+
+    Under a ``yaml`` that leaves the style to ruamel.yaml, it stayed in flow style.
+    """
+    config = parser.parse(EMPTIED["mapping-on-the-key-line"][0])
+    config.yaml = YAML()
+    config.yaml.default_flow_style = None
+    config["a"].clear()
+    str(config)
+
+    config["a"]["y"] = 2
+
+    assert str(config) == "a:  # c\n  y: 2\nb: 1\n"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        pytest.param([1, 2], "a:\n  # c\n  p: 1\nb:\n  - 1\n  - 2\n", id="sequence"),
+        pytest.param({"q": 2}, "a:\n  # c\n  p: 1\nb:\n  q: 2\n", id="mapping"),
+    ],
+)
+def test_an_alias_replaced_leaves_the_comment_with_its_target(
+    parser: YAMLParser, value: list[int] | dict[str, int], expected: str
+) -> None:
+    """Test that the comment before an alias's target is not written for what replaced it.
+
+    The key's record keeps the target's comment: a sequence was written on the key's line.
+    """
+    config = parser.parse("a: &x\n  # c\n  p: 1\nb: *x\n")
+    config["b"] = value
+
+    assert [str(config), str(config)] == [expected, expected]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        pytest.param([], "a: []\nb:\n  # c\n  - 1\n", id="sequence"),
+        pytest.param({}, "a: {}\nb:\n  # c\n  p: 1\n", id="mapping"),
+    ],
+)
+def test_an_alias_target_replaced_by_an_empty_collection_leaves_the_comment_to_the_alias(
+    parser: YAMLParser, value: list[int] | dict[str, int], expected: str
+) -> None:
+    """Test that the comment is written for the collection the alias still holds."""
+    first = "- 1" if isinstance(value, list) else "p: 1"
+    config = parser.parse(f"a: &x\n  # c\n  {first}\nb: *x\n")
+    config["a"] = value
+
+    assert str(config) == expected
+
+
+def test_a_deep_copy_writes_an_alias_targets_comment_once(parser: YAMLParser) -> None:
+    """Test that a deep copy shares a comment where the original does, and writes it once.
+
+    ruamel.yaml copies each collection's comments apart: the copy wrote it under the alias.
+    """
+    config = parser.parse("a: &x\n  # c\n  p: 1\nn:\n  b: *x\n")
+    str(config)
+    config["n"]["b"] = {"q": 2}
+    expected = str(config)
+
+    duplicate = copy.deepcopy(config)
+
+    assert [str(duplicate), str(duplicate), str(config)] == [expected] * 3
 
 
 def test_round_trip_root_merge(parser) -> None:
@@ -568,19 +739,20 @@ def test_round_trip_falls_back_to_ruamel_yaml_after_the_head(
 
 
 @pytest.mark.parametrize(
-    "text",
-    ["a:\n    # c\n    - x\nb: 1\n", "---\na:\n    # c\n    x: 1\nb: 1\n"],
-    ids=["sequence", "mapping-after-the-head"],
+    "read", [lambda text: YAMLParser().parse(text), lambda text: YAMLConfig()], ids=["read", "built"]
 )
-def test_round_trip_raises_where_ruamel_yaml_writes_what_does_not_read(parser: YAMLParser, text: str) -> None:
+def test_round_trip_raises_where_ruamel_yaml_writes_what_does_not_read(read: Callable[[str], YAMLConfig]) -> None:
     """Test that ``str`` raises rather than return a text that does not read.
 
-    ruamel.yaml writes a collection emptied below a comment as ``[]`` or ``{}`` in column 0.
+    With the dash offset past the sequence's indent, ruamel.yaml writes the first key of a
+    mapping in a sequence further in than the next.
     """
-    config = parser.parse(text)
-    config["a"].clear()
+    config = read("a: 1\n")
+    config.yaml = YAML()
+    config.yaml.indent(mapping=2, sequence=2, offset=4)
+    config["z"] = [{"x": 1, "w": 2}]
 
-    with pytest.raises(ScannerError) as raised:
+    with pytest.raises(ParserError) as raised:
         str(config)
     assert raised.value.__notes__ == ["ruamel.yaml writes the configuration as a text that does not read"]
 
