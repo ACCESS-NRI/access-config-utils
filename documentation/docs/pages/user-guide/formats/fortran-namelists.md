@@ -207,6 +207,8 @@ every group of that name.
 - Text that the body of a group cannot hold raises an error. It is not taken for free text around
   the groups, because the configuration would then be missing a whole group, which is worse than
   refusing the file.
+- A group behind a byte-order mark, as a file saved as UTF-8 with a BOM begins, raises an error for
+  the same reason. So does a group behind a blank other than a space or a tab, such as a form feed.
 
 This parser has been compared with [f90nml](https://github.com/marshallward/f90nml), by running it
 against f90nml's own test suite. The comparison is described in

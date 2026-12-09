@@ -1636,7 +1636,17 @@ class TestFreeTextBetweenGroups:
 
     @pytest.mark.parametrize(
         "source",
-        ["", "\n", "   \n", "! a comment\n", "! one\n\n! two", "%TEST\na=1\n%TEST", "BLOCK\n TEST ='a'/"],
+        [
+            "",
+            "\n",
+            "   \n",
+            "! a comment\n",
+            "! one\n\n! two",
+            "\ufeff! a byte-order mark\n",
+            "%TEST\na=1\n%TEST",
+            "TEST%\na=1\nTEST%",
+            "BLOCK\n TEST ='a'/",
+        ],
     )
     def test_a_file_with_no_group_is_an_empty_configuration(self, parser, source) -> None:
         """Test that text with no group in it is all free text, as f90nml reads it.
@@ -1673,6 +1683,10 @@ class TestRejected:
             "&TEST\na=1 \n2\n/",
             "&BLOCK\n VAR1=1\n&e",
             "&L\n  nonsense @@@\n/\n",
+            "\ufeff&ocean_nml\n  dt = 1800.0\n/\n",
+            "\ufeff&a\n x = 1\n/\n&b\n y = 2\n/\n",
+            "\ufeff$g\n x = 1\n/\n",
+            "&a\n x = 1\n/\n\f&b\n y = 2\n/\n",
         ],
     )
     def test_malformed_input_raises(self, parser, source) -> None:
