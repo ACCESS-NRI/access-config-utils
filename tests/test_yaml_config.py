@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import copy
+import difflib
 from collections.abc import Callable
 from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from conftest import SavesAtomically, run_in_ascii_locale
@@ -13,6 +15,7 @@ from ruamel.yaml.composer import ComposerError
 from ruamel.yaml.constructor import DuplicateKeyError
 from ruamel.yaml.parser import ParserError
 
+from access.config import yaml_config
 from access.config.yaml_config import DEFAULT_INDENT, YAMLConfig, YAMLParser, YAMLStream, _reads_as, guess_indent
 
 
@@ -343,6 +346,23 @@ def test_round_trip_changes_only_the_lines_that_change(parser, edit, old, new) -
     assert str(config) == MIXED_LAYOUT.replace(old, new)
 
 
+def test_round_trip_matches_every_line_without_difflib(parser: YAMLParser) -> None:
+    """Test that lines that all match ruamel.yaml's are matched to them without difflib.
+
+    difflib takes minutes over a manifest, whose lines repeat; here it matches only the line
+    that changed, to the one it changed from.
+    """
+    config = parser.parse(MIXED_LAYOUT)
+    config["ncpus"] = 100
+
+    with patch.object(yaml_config, "difflib", wraps=difflib) as matched:
+        assert str(config) == MIXED_LAYOUT.replace("ncpus: 240", "ncpus: 100")
+
+    assert [call.args[1:3] for call in matched.SequenceMatcher.call_args_list] == [
+        (["ncpus: 240   # cores\n"], ["ncpus: 100   # cores\n"])
+    ]
+
+
 @pytest.mark.parametrize(
     ("text", "edit", "expected"),
     [
@@ -521,6 +541,38 @@ def test_round_trip_patches_a_document_given_a_nan(parser: YAMLParser) -> None:
     config["c"] = float("nan")
 
     assert str(config) == "%TAG !e! tag:example.com,2000:\n---\na: !e!foo 1\nc: .nan\n"
+
+
+def test_str_reads_the_text_once(parser: YAMLParser) -> None:
+    """Test that the text is read again, to see what has changed, only by the first ``str``.
+
+    Each text patched is still read, to check that it reads as the configuration.
+    """
+    text = "a: True\nb: 1\n"
+    config = parser.parse(text)
+
+    with patch.object(YAML, "load", autospec=True, side_effect=YAML.load) as load:
+        assert str(config) == text
+        config["b"] = 2
+        assert str(config) == "a: True\nb: 2\n"
+        config["b"] = 1
+        assert str(config) == text
+
+    assert [call.args[1] for call in load.call_args_list] == [text, "a: True\nb: 2\n"]
+
+
+@pytest.mark.parametrize("copier", [lambda config: config.copy(), copy.deepcopy], ids=["copy", "deepcopy"])
+def test_copy_does_not_read_the_text_again(parser: YAMLParser, copier: Callable[[YAMLConfig], YAMLConfig]) -> None:
+    """Test that a copy keeps what ``str`` worked out from the text of the original."""
+    config = parser.parse("a: True\nb: 1\n")
+    str(config)
+    duplicate = copier(config)
+    duplicate["b"] = 2
+
+    with patch.object(YAML, "load", autospec=True, side_effect=YAML.load) as load:
+        assert str(duplicate) == "a: True\nb: 2\n"
+
+    assert [call.args[1] for call in load.call_args_list] == ["a: True\nb: 2\n"]
 
 
 @pytest.mark.parametrize("text", ["", "- a\n- b\n", "a\n"], ids=["empty", "sequence", "scalar"])
