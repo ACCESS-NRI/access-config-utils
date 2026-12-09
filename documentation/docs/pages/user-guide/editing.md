@@ -365,9 +365,10 @@ DUMP_FINAL True
 A block is renamed in the same way, and keeps its contents. The new name is written into the file as
 you spell it. `rename` raises `KeyError` when the configuration has no such key. It raises
 `ValueError` when the new name is already a key, when it is not a name the format allows there, and
-for an entry that is not written under a key of its own: a namelist array written with qualifiers
-(`x(2) = ...`), a derived type written one component per line (`a%b = ...`), or the records of a
-field table.
+for an entry that is not written under a key of its own: a namelist array gathered from several
+assignments (written with qualifiers, `x(2) = ...`, a shorter assignment over a longer one, or nulls
+keeping earlier values), a derived type written one component per line (`a%b = ...`), or the records
+of a field table.
 
 ## A failed edit changes nothing
 
@@ -410,7 +411,7 @@ not parsed back, because their text cannot read as anything else.
 | Assigning `None` to a key that has a value, or a list to a key that has none | `TypeError` |
 | Giving a value to a key without a value that the file assigns more than once | `ValueError` |
 | Giving a value to a key without a value whose line it cannot be written into | `UnsupportedEntryError` |
-| Renaming a key to a name that is taken, or that the format does not allow there; renaming an array written with qualifiers, a derived type written one component per line, or field table records | `ValueError` |
+| Renaming a key to a name that is taken, or that the format does not allow there; renaming an array gathered from several assignments, a derived type written one component per line, or field table records | `ValueError` |
 | Leaving a list with fewer than two elements | `ValueError` |
 | Changing the length of a namelist list written with a repeat count, qualifiers, skipped positions or several assignments | `ValueError` |
 | Giving one of the elements a repeat count stands for a value of its own | `ValueError` |

@@ -541,6 +541,20 @@ class TestNullsKeepingAValue:
 
         assert entry_value(read_entries(container(earlier, later()), self.KEEP)["v"]) == expected
 
+    @pytest.mark.parametrize("count", [2, 3], ids=["as-long-before-the-null", "longer-before-the-null"])
+    def test_a_null_past_what_the_key_holds_leaves_nothing(self, count: int) -> None:
+        """Test ``v = 1, 2`` then ``v = 3, 4, ,``: the later entry is read on its own.
+
+        Gathering it would make ``rename`` refuse a key it can rename.
+        """
+        earlier = entry_node("key_list", "v", value_node(text="1"), value_node(text="2"))
+        later = entry_node("key_list", "v", *(value_node(text=str(n)) for n in range(3, 3 + count)), skipped())
+
+        ref = read_entries(container(earlier, later), self.KEEP)["v"]
+
+        assert ref == replace(read_entries(container(later), self.KEEP)["v"], entry_nodes=(earlier, later))
+        assert ref.values is None
+
     def test_a_qualified_null_leaves_its_position(self) -> None:
         """Test ``v(1) = 1``, ``v(2) = 2`` and then ``v(1) =``, which is ``[1, 2]``."""
         one, two = value_node(text="1"), value_node(text="2")

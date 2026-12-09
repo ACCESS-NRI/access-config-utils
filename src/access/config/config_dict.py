@@ -595,8 +595,9 @@ class Config(dict):
             KeyError: If the configuration has no such key.
             ValueError: If it already has a key of the new name, the name is not one the
                 format can write there, or the entry is not written under a key of its
-                own: an array gathered from indexed entries, a list of records, or a block
-                written one component per line.
+                own: an array gathered from several assignments (indexed ones, a shorter one
+                over a longer, or nulls keeping earlier values), a list of records, or a
+                block written one component per line.
         """
         old = self._store.ctx.normalise_key(key)
         new = self._store.ctx.normalise_key(new_key)

@@ -82,8 +82,10 @@ class EntryRef:
         value_nodes (tuple[Tree | None, ...]): The node backing each of the entry's values,
             in order. One for ``key_value``, one per element for ``key_list``, none for
             ``key_block`` and ``key_null``. A repeat node appears once per element it
-            covers. ``None`` marks an array position no entry wrote a value to, which
-            therefore has no value and cannot be written through.
+            covers. ``None`` marks an array position no entry wrote a value to, or one left
+            empty between two separators (``x = 1, , 3``) with no earlier value to keep: it
+            has no node to write through. A position a null repeat covers is backed by the
+            repeat, even where it keeps no earlier value and so reads as ``None``.
         block_nodes (tuple[Tree, ...]): The ``block`` nodes holding the entry's contents,
             for a ``key_block``; empty otherwise. More than one when the file writes the
             block several times and the format reads those as separate records rather than
@@ -277,12 +279,13 @@ class EntryReader(Interpreter):
         """Report whether an unqualified entry of *values* leaves some of what *key* holds.
 
         It leaves the positions past its last value and, where a null keeps a value
-        (``ConfigParser.null_values``), those it writes as nulls. ``False`` for equal
-        lengths keeps ``x = 1`` then ``x = 2`` the scalar ``2``.
+        (``ConfigParser.null_values``), those of them it writes as nulls; a null past them
+        leaves nothing. ``False`` for equal lengths keeps ``x = 1`` then ``x = 2`` the
+        scalar ``2``.
         """
         held = self._held(key)
-        nulls = self._ctx.null_values == "keep" and any(value is None for value in values)
-        return held > len(values) or (held > 0 and nulls)
+        nulls = self._ctx.null_values == "keep" and any(value is None for value in values[:held])
+        return held > len(values) or nulls
 
     def _leaves_alone(self, key: str, values: Sequence[Any]) -> bool:
         """Report whether an unqualified entry of *values* leaves all of what *key* holds.

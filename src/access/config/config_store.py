@@ -460,9 +460,9 @@ class ConfigStore:
     def remove(self, key: str) -> None:
         """Unlink every entry that wrote a key, and forget its reference.
 
-        There is more than one when the file assigned the key twice. Only the last
-        assignment reached the configuration, so removing only that one would leave the
-        earlier entries in the file and the key would come back the next time it was read.
+        There is more than one when the file assigned the key twice. Removing only the one
+        whose value the configuration reads would leave the others in the file, and the key
+        would come back the next time it was read.
         """
         for entry_node in self.refs[key].entry_nodes:
             remove_entry_node(entry_node, self.ctx.info, self.ctx.reconstructor)
@@ -477,9 +477,10 @@ class ConfigStore:
         key the file assigns more than once is renamed in each place, or in none.
 
         Raises:
-            ValueError: If the entry is not written under a key of its own -- it is
-                gathered from indexed entries or records, or is a block written one
-                component per line -- or *raw_key* is not a name the format reads as a
+            ValueError: If the entry is not written under a key of its own -- it is an
+                array gathered from several assignments (indexed ones, a shorter one over a
+                longer, or nulls keeping earlier values) or records, or is a block written
+                one component per line -- or *raw_key* is not a name the format reads as a
                 key there.
         """
         ref = self.refs[key]

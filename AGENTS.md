@@ -535,7 +535,8 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   two-element `V`; `EntryRef.values` holds what such an array reads as, and each element is
   edited through the node that wrote it. A position no entry writes a value to, or a skipped one
   (`x = 1, , 3`) that none wrote before, reads as null with no node behind it, so it can be read
-  but not written. An unqualified assignment over a longer entry overlays it from the first
+  but not written; one a null repeat covers with no earlier value (`x = 1` then `x = 3*`) reads
+  as null with the repeat behind it. An unqualified assignment over a longer entry overlays it from the first
   position, as Fortran does: `x = 1, 2` then `x = 3` is `[3, 2]`. A null leaves what an earlier
   assignment wrote, as Fortran does too (`ConfigParser.null_values`, `"keep"` for
   `FortranNMLParser` and `"replace"`, the later entry winning, by default): `x = 1, 2, 3` then

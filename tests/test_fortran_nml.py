@@ -1161,6 +1161,15 @@ class TestANullLeavesAnEarlierValue:
         assert str(config) == "&g\n y = 1\n y =\n/\n"
         assert dict(config["g"]) == {"Y": 1}
 
+    @pytest.mark.parametrize("later", ["v = 3, 4, ,", "v = 3, 4, 5, ,"])
+    def test_a_null_past_the_earlier_values_leaves_the_key_renamable(self, parser, later: str) -> None:
+        """Test that an entry with nulls only past the earlier values reads on its own."""
+        config = parser.parse(f"&g\n v = 1, 2\n {later}\n/\n")
+
+        config["g"].rename("v", "w")
+
+        assert str(config) == f"&g\n w = 1, 2\n {later.replace('v', 'w')}\n/\n"
+
     def test_a_list_gathered_from_the_entries_is_not_renamed(self, parser) -> None:
         """Test that a list whose values two entries write is refused, as an overlay is."""
         config = parser.parse("&g\n v = 1, 2, 3\n v = 4, , 6\n/\n")
