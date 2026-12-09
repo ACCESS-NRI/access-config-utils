@@ -137,6 +137,17 @@ list, written `- - a`. A file that is indented in the same way throughout, like 
 then keeps its indentation. A file that mixes several indentations comes back with one of them. In
 both cases, every value is spelled in ruamel.yaml's way.
 
+A list or a mapping that is emptied in place, for example with `clear()`, is written as `[]` or `{}`
+after its key, as an empty one assigned is. A comment on the key's line follows it. A comment before
+its first entry is left out, and comes back once it has an entry again. ruamel.yaml would write
+either comment first and the `[]` or `{}` at the start of the next line, where it does not read.
+
+The whole file that ruamel.yaml writes is read again too, for a configuration that was built rather
+than parsed as well, because it does not always read. For example, when the `yaml` attribute, the
+ruamel.yaml instance a configuration is written with, is set to offset the dashes of a list so far
+that a mapping in the list starts further in than its next key. `str` then raises the error of
+reading it rather than return the text, and `save` leaves the file as it was.
+
 ruamel.yaml does not write what stands before the `---` that starts the document, such as comments
 and directives like `%YAML 1.2`, nor the `---` itself. `str` puts back those of the file in front of
 what ruamel.yaml writes, as long as the text then still reads as the same data. Under a `%YAML 1.1`
