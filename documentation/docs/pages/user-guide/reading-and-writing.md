@@ -176,13 +176,14 @@ starts one column earlier than before.
 ## Malformed files
 
 What happens when a file is not valid? A text that the format does not allow raises one of Lark's
-`UnexpectedInput` exceptions, which says where the problem is. Here the second line has no `=`:
+`UnexpectedInput` exceptions, which says where the problem is. Here the string on the second line
+is never closed:
 
 ```python
 from lark.exceptions import UnexpectedInput
 
 try:
-    MOM6InputParser().parse("DT = 1800.0\nDT_THERM 3600.0\n")
+    MOM6InputParser().parse('DT = 1800.0\nINPUTDIR = "INPUT\n')
 except UnexpectedInput as error:
     print(type(error).__name__, "at line", error.line, "column", error.column)
 ```
@@ -190,7 +191,7 @@ except UnexpectedInput as error:
 This prints:
 
 ```text
-UnexpectedCharacters at line 2 column 10
+UnexpectedCharacters at line 2 column 12
 ```
 
 When `load` cannot parse a file, the exception it raises is the parser's own, with a note that
@@ -198,7 +199,7 @@ names the file. Python prints the note after the message, and the exception hold
 `__notes__`:
 
 ```python
-Path("broken_input").write_text("DT = 1800.0\nDT_THERM 3600.0\n")
+Path("broken_input").write_text('DT = 1800.0\nINPUTDIR = "INPUT\n')
 try:
     MOM6InputParser().load("broken_input")
 except UnexpectedInput as error:

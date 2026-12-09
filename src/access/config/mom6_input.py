@@ -18,20 +18,24 @@ What is read follows ``MOM_file_parser.F90``, which is more lenient than the
 specification: <https://github.com/mom-ocean/MOM6/blob/main/src/framework/MOM_file_parser.F90>.
 It drops the blanks a line starts with, so an entry may be indented. A line opened by
 ``#override`` gives the parameter after it, so ``#override DT = 900.0`` is the key ``DT``.
-It reads an unquoted word, which may hold dots as a file name such as ``ocean_hgrid.nc``
-does and a ``*`` as the coordinate mode ``Z*`` does, as a string: ``GRID_CONFIG = mosaic``
-is a ``str`` here too. A spelling of a logical (``true``, ``F``, ``T.``) is not one, since
-MOM6 reads a logical by Fortran's list-directed ``READ``. And it skips C-style comments,
-which the configurations used by CESM and ACCESS-OM3 hold: after an entry, ``/*`` makes the
-rest of the line a comment, and on a line with nothing before it, the comment runs to the
-end of the first line holding ``*/``.
+It skips a line that names no parameter, such as ``&MOM_memory_nml``, which is kept here as
+a comment is. It reads an unquoted word, which may hold dots as a file name such as
+``ocean_hgrid.nc`` does and a ``*`` as the coordinate mode ``Z*`` does, as a string:
+``GRID_CONFIG = mosaic`` is a ``str`` here too. A spelling of a logical (``true``, ``F``,
+``T.``) is not one, since MOM6 reads a logical by Fortran's list-directed ``READ``. And it
+skips C-style comments, which the configurations used by CESM and ACCESS-OM3 hold: after an
+entry, ``/*`` makes the rest of the line a comment, and on a line with nothing before it,
+the comment runs to the end of the first line holding ``*/``.
 
 Note: a new string is still written in quotes, and an unquoted one is only written over
 with another such word: by default, any other string raises ``TypeError``. MOM6 also opens a
 C-style comment at a ``/*`` inside a ``!`` comment that has a line to itself, which is read
-here as part of that ``!`` comment, and it reads ``//`` as a comment, which is not read
-here. A parameter given twice is read as its last line, where MOM6 takes the one with
-``#override``, and the ``#define`` and ``#undef`` forms are not read.
+here as part of that ``!`` comment. A line it would skip holding ``*/`` before any comment,
+which may close such a comment, is therefore refused. MOM6 reads ``//`` as a comment, which
+is not read here. A parameter given twice is read as its last line, where MOM6 takes the one
+with ``#override``, and the ``#define`` and ``#undef`` forms are not read. MOM6 stops on a
+line naming a parameter it reads that is no assignment, such as ``DT_THERM 3600.0``, which
+is skipped here, since which parameters MOM6 reads is not known.
 """
 
 from collections.abc import Mapping
@@ -108,6 +112,24 @@ MOM6_WORD: /(?!(?i:t|f|true|false)\\.?(?![A-Za-z0-9_.*]))[A-Za-z_][A-Za-z0-9_.*]
 // with nothing before it, the comment runs to the end of the first line holding a "*/",
 // all of that line included, as MOM6 skips it.
 empty_line: (fortran_comment|c_comment_lines|ws*) NEWLINE
+          | unused line_end
+
+// A line that is no entry, block line or comment, such as "&MOM_memory_nml", names no
+// parameter, and MOM6 skips it with a warning. It stops on one naming a parameter it reads,
+// which a grammar cannot know. Left out is what MOM6 reads in another way: "=" and "%",
+// "define", "undef", "#override " and "*/" before any comment, a "/" opening a comment
+// ("//", "/*"), a quote never closed, and a "&" or "\\" at the end, which joins the next
+// line on. A "*/" may close a comment MOM6 opened at a "/*" in a "!" comment, which is read
+// here as part of that one, so the lines it holds are not read as entries.
+unused: UNUSED -> comment
+UNUSED: UNUSED_LEAD UNUSED_ITEM (/[ \\t]*/ UNUSED_ITEM)* /(?<![&\\\\])/
+// The blanks the line starts with, where no directive or "*/" comes before a comment.
+UNUSED_LEAD: /[ \\t]*(?!(?:[^\\n!\\/]|\\/(?![\\/*]))*?(?:define|undef|#override[ \\t]|\\*\\/))/
+// A character that is no blank, "=", "%", "!" or quote, a "/" opening no comment, or a
+// quoted string.
+UNUSED_ITEM: /[^\\s=%!"'\\/]|\\/(?![\\/*])/
+           | /"(?:[^\\n"=%!\\/]|\\/(?![\\/*]))*"/
+           | /'(?:[^\\n'=%!\\/]|\\/(?![\\/*]))*'/
 line_end: (fortran_comment|c_comment|ws*) NEWLINE
 c_comment: C_COMMENT -> comment
 C_COMMENT: /[ \\t]*\\/\\*[^\\n]*/

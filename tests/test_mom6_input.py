@@ -116,6 +116,72 @@ class TestOverride:
         assert str(config) == source
 
 
+class TestUnusedLines:
+    """``unused``, a line that MOM6 skips with a warning, since it names no parameter."""
+
+    @pytest.mark.parametrize(
+        ("source", "expected"),
+        [
+            ("i! === module MOM ===\nVERBOSITY = 9\n", {"VERBOSITY": 9}),
+            ("&MOM_memory_nml\n    SYMMETRIC_MEMORY = True\n/\n", {"SYMMETRIC_MEMORY": True}),
+            ("KPP%\nstray words\nN = 1\n%KPP\n", {"KPP": {"N": 1}}),
+            ("  note 'a b' \"c\" d/e x&y /* c */\n", {}),
+            ("seen ! define, undef, #override A\n", {}),
+            ("foo #override\n", {}),
+            ("foo /* #override x */\n", {}),
+            ('foo "a/b"\n', {}),
+            ("DT_THERM 3600.0\n", {}),
+        ],
+    )
+    def test_a_line_naming_no_parameter_is_kept_and_read_as_nothing(self, parser, source, expected) -> None:
+        """Test that such a line is written back as it was, and gives no key.
+
+        ACCESS-OM3 has a stray ``i`` and a namelist group's lines. MOM6 stops on the last
+        line, as ``DT_THERM`` is a parameter it reads, which the grammar cannot know.
+        """
+        config = parser.parse(source)
+
+        assert dict(config) == expected
+        assert str(config) == source
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "A B = 1\n",
+            "foo 'a=b'\n",
+            'foo "a=b"\n',
+            "foo 'a%b'\n",
+            "foo%bar\n",
+            "#define DT 900\n",
+            "#undef USE_X\n",
+            "foo define X\n",
+            "#override X\n",
+            "foo 'never closed\n",
+            "foo 'a!b'\n",
+            'foo "a!b"\n',
+            'foo "a%b"\n',
+            'foo "a/*b"\n',
+            "foo 'a//b'\n",
+            "foo // c\n",
+            "foo &\nDT = 1\n",
+            "foo \\\nDT = 1\n",
+            "foo & ! c\nDT = 1\n",
+            "! Disabled: /* the next line\n   breaks restarts\nDT = 1\n*/\nB = 2\n",
+            "! see /* here\nDT = 1\n*/\n",
+        ],
+    )
+    def test_a_line_mom6_reads_in_another_way_is_refused(self, parser, source) -> None:
+        """Test that a line MOM6 reads, or always stops on, is not skipped.
+
+        An assignment or a block, a directive, a quote never closed once the comment is
+        gone, an unread ``//`` comment, and a line continued on the next, which MOM6 joins.
+        A ``*/`` closes the comment MOM6 opens at a ``/*`` in a ``!`` comment, whose lines
+        would otherwise be read: MOM6 reads only ``B`` in the first file.
+        """
+        with pytest.raises(UnexpectedInput):
+            parser.parse(source)
+
+
 class TestBlocks:
     """``key_block``: ``NAME%`` opens a block and ``%NAME`` closes it."""
 
@@ -297,7 +363,6 @@ class TestRejected:
     @pytest.mark.parametrize(
         "source",
         [
-            "TEST : a",
             "TEST = true",
             "TEST = false",
             "TEST = T",
@@ -556,6 +621,17 @@ class TestAddingAnEntry:
         assert str(config) == "BLK%\nX=1\n%BLK\nNEWBLK%\nY=2\n%NEWBLK\n"
         assert dict(parser.parse(str(config))) == dict(config)
 
+    def test_a_new_key_lands_after_a_line_mom6_skips(self, parser) -> None:
+        """Test that a skipped line after the last parameter is stepped over like a comment.
+
+        The new parameter goes after the namelist group's ``/``, not inside the group.
+        """
+        config = parser.parse("A = 1\n&MOM_memory_nml\nB = 2\n/\n")
+
+        config["C"] = 3
+
+        assert str(config) == "A = 1\n&MOM_memory_nml\nB = 2\n/\nC = 3\n"
+
     def test_a_new_key_lands_after_a_parameter_s_documentation(self, parser) -> None:
         """Test that a new key does not land inside a comment run.
 
@@ -616,6 +692,14 @@ class TestDeleting:
         # Adding a key back does not resurrect anything: the text was never hidden.
         config["C"] = 3
         assert str(config) == "C = 3\n\n  ! keep me\n\n"
+
+    def test_deleting_an_entry_keeps_the_lines_mom6_skips(self, parser) -> None:
+        """Test that the lines around a deleted parameter stay, as comments do."""
+        config = parser.parse("&MOM_memory_nml\nB = 2\n/\n")
+
+        del config["B"]
+
+        assert str(config) == "&MOM_memory_nml\n/\n"
 
     def test_every_entry_that_wrote_a_key_is_removed(self, parser) -> None:
         """Test that a key assigned twice does not reappear the next time it is read.
