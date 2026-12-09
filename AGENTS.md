@@ -268,11 +268,34 @@ The date at the foot of each page comes from git, so a page that has not been co
 makes the strict build warn.
 
 CI (`.github/workflows/ci.yml`): pre-commit, PyPA build, conda build, then pytest on
-3.11/3.12/3.13 with coverage uploaded to Codecov, and the strict documentation build. The
-ruleset of `main` requires a pull request's branch to be up to date with `main`, and
-`semi_linear_history.yml` fails one whose branch contains a merge commit: rebase it rather than
-merging `main` into it. Releases are tag-driven (`v*` → PyPI + anaconda); there is nothing to
-run locally for a release.
+3.11/3.12/3.13 with coverage uploaded to Codecov, and the strict documentation build. It runs
+on pull requests into `main` and pushes to `main`, nowhere else.
+
+## Branches and releases
+
+From release 1.0 on, the project follows the
+[OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow) git
+workflow, in its variant with one long-lived branch, `main`. The
+[contributing page](documentation/docs/pages/developer-guide/contributing.md#branches-and-releases)
+has the commands. Releases up to 0.7.1 were tagged on `main` directly.
+
+- **A feature branch** starts from the tip of `main` and is merged back by a pull request. The
+  ruleset of `main` requires a pull request's branch to be up to date with `main`, and
+  `semi_linear_history.yml` fails one whose branch contains a merge commit: rebase it rather
+  than merging `main` into it.
+- **A release is a tag `v<version>`, and every tag is in `main`'s history.** A release is made
+  on `release/<version>`, started from `main`, or on `main` itself when it needs no commit of its
+  own. A release is fixed on `hotfix/<version>`, started from its tag (`hotfix/1.0.1` from
+  `v1.0`). Such a branch is tagged first, then brought up to date by merging `main` into it, then
+  merged by its pull request: a rebase would leave the tag out of `main`'s history, and a merge
+  before the tag would release what `main` brought. These two prefixes are the only branches
+  `semi_linear_history.yml` lets hold a merge commit. A hotfix finished while a release branch is
+  open is merged into that branch instead, and reaches `main` with it.
+- The version is read from the tag by setuptools-scm, so no commit sets it. Pushing a `v*` tag
+  publishes the release on PyPI and anaconda (`cd.yml`); there is nothing to run locally for a
+  release.
+- CI tests a pull request as merged into `main`, not its branch as it stands: run the tests on a
+  release or hotfix branch that is behind `main` before tagging it.
 
 ## Conventions
 

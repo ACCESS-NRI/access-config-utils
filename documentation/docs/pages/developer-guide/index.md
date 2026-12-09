@@ -109,5 +109,5 @@ but you can read them as they are. The pages of this guide cover the same tasks 
 - [Debugging a grammar](debugging-grammars.md)
 - [How the layout search works](layout-search.md)
 - [Adding a constraint](adding-a-constraint.md)
-- [Contributing](contributing.md): the development setup, the tests, the code style and the
-  documentation.
+- [Contributing](contributing.md): the development setup, the tests, the code style, the
+  documentation, and the git workflow by which changes and releases are made.

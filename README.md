@@ -295,6 +295,12 @@ Contributions are welcome! Please open an issue or submit a pull request if youâ
 
 For significant contributions, we recommend discussing proposed changes in an issue before opening a pull request.
 
+From release 1.0 on, the project follows the
+[OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow) git workflow, with `main` as its
+only long-lived branch. The
+[contributing page](https://access-config-utils.readthedocs.io/latest/developer-guide/contributing/) of the developer
+guide describes it, together with the development setup and the checks that a pull request has to pass.
+
 ## License
 
 This project is licensed under the Apache 2.0 License.

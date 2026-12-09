@@ -17,8 +17,10 @@ jobs:
 
       # The ruleset of main requires the branch to be up to date with it, so this step
       # checks only what depends on the head: a pull request edited without a push, once
-      # main has moved, would otherwise fail.
+      # main has moved, would otherwise fail. A release or hotfix branch is exempt: OneFlow
+      # tags it and then merges main into it, since a rebase would leave the tag out of main.
       - name: Verify there are no merge commits
+        if: ${{ !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'hotfix/') }}
         run: |
           BASE_SHA="$(git rev-parse "origin/${{ github.base_ref }}")"
           HEAD_SHA="${{ github.event.pull_request.head.sha }}"

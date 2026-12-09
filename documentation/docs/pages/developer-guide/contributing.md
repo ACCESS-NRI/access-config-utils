@@ -214,13 +214,30 @@ changing a docstring or a page, also build the documentation in strict mode, as 
 `AGENTS.md`, the README, the task guides in `skills/` and these pages state names, counts and rules.
 If your change affects one of them, update them in the same change, because nothing checks them.
 
-## Pull requests
+## Branches and releases
 
-The history of the main branch is semi-linear. This means that each pull request is merged with a
-merge commit of its own, but its branch is rebased onto the tip of `main` first and holds no merge
+From release 1.0 on, the project follows the
+[OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow) git workflow,
+in its variant with a single long-lived branch, `main`. Every other branch starts from `main` or
+from a release, is merged back into `main` by a pull request, and is then deleted. There are three
+kinds of branch:
+
+- A **feature branch** holds a change to the package. It starts from the tip of `main`, and its
+  name is free.
+- A **release branch**, such as `release/1.0`, prepares a release.
+- A **hotfix branch**, such as `hotfix/1.0.1`, fixes a release that has already been made.
+
+A release is a tag `v<version>`, such as `v1.0`, and every tag is in the history of `main`. The
+releases up to 0.7.1 were tagged on `main` directly.
+
+### Pull requests
+
+The history of `main` is semi-linear. This means that each pull request is merged with a merge
+commit of its own, but a feature branch is rebased onto the tip of `main` first and holds no merge
 commit itself. GitHub merges a pull request only once its branch is up to date with `main`. The
 `Enforce Semi-Linear History` workflow also fails a pull request whose branch contains a merge
-commit.
+commit, unless it is a release or a hotfix branch, which is brought up to date [by a
+merge](#releases) instead.
 
 To bring your branch up to date, rebase it onto `main` and push it again:
 
@@ -235,13 +252,68 @@ git push --force-with-lease --force-if-includes
 branch on GitHub holds a commit that yours never included, such as a suggestion committed during
 the review, rather than overwriting it.
 
-Don't use the "Update branch" button of the pull request to merge `main` into the branch. By default
-it adds a merge commit, which the workflow refuses.
+Don't use the "Update branch" button of the pull request to merge `main` into a feature branch. By
+default it adds a merge commit, which the workflow refuses.
 
-## Releases
+### Releases
 
-A release is made by tagging a commit of the main branch with a tag that starts with `v`, such as
-`v0.6`, and pushing the tag. The `CD` workflow then publishes the package on
+The version of the package is read from its tag by
+[setuptools-scm](https://setuptools-scm.readthedocs.io/), so no commit has to set it. A release
+that needs no commit of its own therefore needs no branch either: tag the commit of `main` that it
+releases. Otherwise, start a release branch at that commit, which is normally the tip of `main`:
+
+```bash
+git fetch origin
+git switch -c release/1.0 origin/main
+git push -u origin release/1.0
+```
+
+Commit what the release needs to the branch, and open a pull request from it into `main`, so that
+the continuous integration runs. Meanwhile, `main` takes pull requests as usual. What they bring is
+in the next release, and not in this one.
+
+When the branch is ready, tag its last commit and push the tag:
+
+```bash
+git fetch origin
+git tag v1.0 origin/release/1.0
+git push origin v1.0
+```
+
+Publishing a release on GitHub, with a new tag whose target is the branch, does the same. Pushing
+the tag starts the `CD` workflow, which publishes the package on
 [PyPI](https://pypi.org/project/access-config-utils/) and on the [accessnri conda
-channel](https://anaconda.org/accessnri/access-config-utils), and Read the Docs builds the
+channel](https://anaconda.org/accessnri/access-config-utils). Read the Docs then builds the
 documentation of the new version.
+
+Then merge the branch back into `main`. If `main` has moved on, bring the branch up to date by
+merging `main` into it, and not by a rebase, which would leave the tag out of the history of `main`:
+
+```bash
+git switch release/1.0
+git merge -S origin/main
+git push
+```
+
+Merge `main` into the branch only once the branch is tagged, because what `main` brought would
+otherwise be released too. Finally, merge the pull request, and delete the branch.
+
+The continuous integration tests a pull request as it would be merged into `main`, and not the
+branch as it stands. A branch that is behind `main` is therefore never tested on its own: run the
+tests on the branch itself before you tag it.
+
+### Hotfixes
+
+A fix that cannot wait for the next release goes on a hotfix branch, which starts at the tag of the
+release that it fixes:
+
+```bash
+git fetch origin --tags
+git switch -c hotfix/1.0.1 v1.0
+```
+
+The branch is then finished as a release branch is. Commit the fix, open a pull request into
+`main`, run the tests on the branch, tag its last commit `v1.0.1` and push the tag. Then merge
+`main` into the branch, and merge the pull request. The one exception is a hotfix that is finished
+while a release branch is open. It is merged into that release branch, with `git merge -S`, rather
+than into `main`, and it reaches `main` with the release.
