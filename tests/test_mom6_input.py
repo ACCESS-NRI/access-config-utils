@@ -22,7 +22,7 @@ import pytest
 from conftest import assert_canonical_entry, canonical_rows
 from lark.exceptions import UnexpectedInput
 
-from access.config.mom6_input import MOM6InputParser
+from access.config.mom6_input import MOM6InputParser, MOM6OverrideParser
 
 
 @pytest.fixture(scope="module")
@@ -85,6 +85,30 @@ class TestAssignmentForms:
         """Test the ``ws*`` that starts every entry, and the line closing a block.
 
         MOM6 drops the blanks a line starts with; ACCESS-OM3 indents ``USE_generic_tracer``.
+        """
+        config = parser.parse(source)
+
+        assert dict(config) == expected
+        assert str(config) == source
+
+
+class TestOverride:
+    """``override``, the ``#override`` that may open an entry's line."""
+
+    @pytest.mark.parametrize(
+        ("source", "expected"),
+        [
+            ("#override MINIMUM_DEPTH = 10.0\n", {"MINIMUM_DEPTH": 10.0}),
+            ("  #override A = 1, 2 !None\n", {"A": [1, 2]}),
+            ("#override\tA = 'x'\n", {"A": "x"}),
+            ("#override  A = mosaic\n", {"A": "mosaic"}),
+            ("KPP%\n#override N = 3\n%KPP\n", {"KPP": {"N": 3}}),
+        ],
+    )
+    def test_an_override_line_gives_the_parameter_after_it(self, parser, source, expected) -> None:
+        """Test that the key is the parameter's name, and the directive is written back.
+
+        MOM6 strips ``#override`` and any blanks after it, then reads the line as any other.
         """
         config = parser.parse(source)
 
@@ -283,14 +307,19 @@ class TestRejected:
             "%TEST\na=1\n%TEST",
             "TEST%\na=1\nTEST%",
             "BLOCK%\n TEST ='a'",
-            "#override TEST = 1\n",
+            "#overrideTEST = 1\n",
+            "#Override TEST = 1\n",
+            "TEST = 1 #override A = 2\n",
+            "#override define TEST\n",
+            "#define TEST 1\n",
             "/* never closed\nTEST = 1\n",
         ],
     )
     def test_malformed_input_raises(self, parser, source) -> None:
         """Test that each of these raises rather than parsing.
 
-        ``#override`` is unsupported, an unquoted word is not a logical's spelling and holds
+        ``#override`` opens its line and a blank follows it, as MOM6 requires, and the
+        define forms are not read. An unquoted word is not a logical's spelling and holds
         only what a name or a file name does, and MOM6 stops on a C-style comment never
         closed.
         """
@@ -588,6 +617,85 @@ class TestDeleting:
         assert dict(parser.parse(str(config))) == dict(config)
 
 
+class TestOverrideLines:
+    """An entry whose line opens with ``#override``, as in a ``MOM_override``."""
+
+    def test_an_edit_keeps_the_directive(self, parser) -> None:
+        """Test that a new value, a longer list and a rename all keep ``#override``."""
+        config = parser.parse("#override A = 1 ! c\n#override B = 1, 2\n")
+
+        config["A"] = 2
+        config["B"].append(3)
+        config.rename("A", "C")
+
+        assert str(config) == "#override C = 2 ! c\n#override B = 1, 2, 3\n"
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    def test_a_new_key_copies_the_directive_of_the_line_above(self, parser) -> None:
+        """Test that a new parameter copies the one above, ``#override`` and all."""
+        config = parser.parse("A = 1\n#override B = 2\n")
+
+        config["C"] = 3
+
+        assert str(config) == "A = 1\n#override B = 2\n#override C = 3\n"
+
+    def test_a_new_key_copies_the_nearest_parameter_of_its_kind(self, parser) -> None:
+        """Test that a single value copies a single value, and a list a list.
+
+        The new single value copies the override past the plain list below it.
+        """
+        config = parser.parse("#override A = 1\nB = 1, 2\n")
+
+        config["C"] = 3
+        config["D"] = [4, 5]
+
+        assert str(config) == "#override A = 1\nB = 1, 2\n#override C = 3\nD = 4, 5\n"
+
+    @pytest.mark.parametrize(
+        ("parser_class", "written"),
+        [(MOM6InputParser, "DIAG_COORDS = 'a', 'b'\n"), (MOM6OverrideParser, "#override DIAG_COORDS = 'a', 'b'\n")],
+        ids=["input", "override"],
+    )
+    def test_a_new_list_after_single_values_has_no_list_to_copy(self, parser_class, written) -> None:
+        """Test that a list among single overrides is written as the parser declares a list.
+
+        Only ``MOM6OverrideParser`` writes the directive that a ``MOM_override`` needs.
+        """
+        config = parser_class().parse("#override DT = 900.0\n")
+
+        config["DIAG_COORDS"] = ["a", "b"]
+
+        assert str(config) == "#override DT = 900.0\n" + written.replace("'", '"')
+
+    def test_deleting_removes_the_whole_line(self, parser) -> None:
+        """Test that the directive goes with the entry it opens."""
+        config = parser.parse("#override A = 1\nB = 2\n")
+
+        del config["A"]
+
+        assert str(config) == "B = 2\n"
+
+    def test_a_parameter_given_twice_is_read_as_its_last_line(self, parser) -> None:
+        """Test the known limit: the last line is read, even where an earlier one overrides.
+
+        MOM6 takes the ``#override`` line wherever it is, and ignores the plain one after.
+        """
+        assert dict(parser.parse("#override A = 1\nA = 2\n")) == {"A": 2}
+
+    def test_an_empty_override_file_is_given_override_lines(self) -> None:
+        """Test that ``MOM6OverrideParser`` writes ``#override`` with nothing to copy.
+
+        A ``MOM_override`` of comments only is what most ACCESS-OM3 configurations ship.
+        """
+        config = MOM6OverrideParser().parse("! Overrides of MOM_input\n")
+
+        config["DT"] = 900.0
+        config["KPP"] = {"N_SMOOTH": 2}
+
+        assert str(config) == "! Overrides of MOM_input\n#override DT = 900.0\nKPP%\n#override N_SMOOTH = 2\n%KPP\n"
+        assert dict(MOM6OverrideParser().parse(str(config))) == dict(config)
+
+
 # =============================================================================
 # End to end
 # =============================================================================
@@ -677,3 +785,9 @@ def test_canonical_entry_text(parser, container, category, expected) -> None:
     Byte-exact, and re-parsed in the container it was written for.
     """
     assert_canonical_entry(parser, container, category, expected)
+
+
+@pytest.mark.parametrize(("container", "category", "expected"), canonical_rows("mom6_override"))
+def test_canonical_override_entry_text(container, category, expected) -> None:
+    """Test the text ``MOM6OverrideParser`` writes for a new entry, with ``#override``."""
+    assert_canonical_entry(MOM6OverrideParser(), container, category, expected)

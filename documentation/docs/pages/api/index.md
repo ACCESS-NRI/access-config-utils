@@ -37,6 +37,7 @@ from access.config import (
     JSONConfig,
     JSONParser,
     MOM6InputParser,
+    MOM6OverrideParser,
     NUOPCParser,
     NUOPCRunSeqParser,
     RoseConfig,

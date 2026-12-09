@@ -1,7 +1,8 @@
 # MOM6 parameter files
 
 `MOM6InputParser` reads the parameter files of the MOM6 ocean model, such as the `MOM_input` of an
-ACCESS-OM3 configuration. The format is described in [MOM6's
+ACCESS-OM3 configuration, and `MOM6OverrideParser` reads its `MOM_override`. The format is
+described in [MOM6's
 documentation](https://mom6.readthedocs.io/en/main/Runtime_Parameter_System.html#mom6-parameter-file-syntax).
 You create the parser like this:
 
@@ -110,11 +111,56 @@ STRAT_RATIO_DDIFF = 2.55
 
 Deleting a parameter deletes the comment on its line. It does not delete the lines of documentation
 below it, which are comments of their own. A parameter written twice is read as the last value it is
-given, as MOM6 reads it, and deleting it deletes both lines.
+given, as MOM6 reads it, and deleting it deletes both lines. Where one of those lines opens with
+`#override`, MOM6 reads that one instead, as [Override files](#override-files) explains.
+
+## Override files
+
+A line may open with `#override`, which gives the parameter a value that wins over what any other
+line gives it. A `MOM_override` file is made of such lines. The key is the name of the parameter:
+
+```python
+print(dict(parser.parse("#override MINIMUM_DEPTH = 4.5 !None\n")))
+```
+
+This prints:
+
+```text
+{'MINIMUM_DEPTH': 4.5}
+```
+
+Changing the value or the name of the parameter keeps the directive, and deleting the parameter
+deletes the whole line. A new parameter is written as a copy of the nearest parameter of its kind
+above it, a single value or a list, so it opens with `#override` if that one does. Where there is
+none to copy, `MOM6InputParser` writes a line without the directive. That happens in a
+`MOM_override` that holds only comments, and to a new list in one that holds only single values.
+MOM6 stops when that line and the one in `MOM_input` give the parameter different values. So for a
+`MOM_override`, use `MOM6OverrideParser`. It reads what `MOM6InputParser` reads, but writes
+`#override` where there is nothing to copy:
+
+```python
+from access.config import MOM6OverrideParser
+
+override = MOM6OverrideParser().parse("! Overrides of MOM_input\n")
+override["DT"] = 900.0
+print(str(override))
+```
+
+This prints:
+
+```text
+! Overrides of MOM_input
+#override DT = 900.0
+```
+
+A parameter given twice in one file is read as its last line, and an assignment changes that line.
+MOM6 takes the line that opens with `#override` instead, wherever it is. Where that line comes
+first, the value read here is not the one MOM6 uses, and an assignment does not reach the model.
 
 ## What is not read
 
-- `#override` directives. A `MOM_override` file, which is made of them, cannot be read.
+- `#define` and `#undef`, with or without `#override` before them, and `#override` before the line
+  that opens or closes a block.
 - C++-style comments, which start with `//`, and a C-style comment opened by a `/*` inside a `!`
   comment, which MOM6 also skips.
 - Blocks nested in blocks, a logical spelled in lower case (`true`) or as a letter (`T`), and an
