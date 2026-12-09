@@ -175,6 +175,23 @@ class ConfigParser(ABC):
         return "merge"
 
     @property
+    def null_values(self) -> str:
+        """What a null value does to what an earlier entry of its key set.
+
+        ``"replace"``, the default, reads it as the later entry, which wins: a valueless
+        assignment after one with a value reads as ``None``.
+
+        ``"keep"`` reads it as leaving the value as it was, as a Fortran namelist does:
+        ``x = 1`` then ``x =`` is still ``1``, and ``v = 1, 2, 3`` then ``v = 4, , 6`` is
+        ``[4, 2, 6]``. Each position is edited through the entry whose value it reads, and
+        the null is left as it is. A null over nothing earlier still reads as ``None``.
+
+        Returns:
+            str: ``"replace"`` or ``"keep"``.
+        """
+        return "replace"
+
+    @property
     def config_class(self) -> type[Config]:
         """The class of the configuration ``parse`` returns, and of each block in it.
 
@@ -194,12 +211,18 @@ class ConfigParser(ABC):
 
         Returns:
             Config: instance of the Config class storing the parsed data.
+
+        Raises:
+            ValueError: If ``null_values`` is neither ``"replace"`` nor ``"keep"``.
         """
+        if self.null_values not in ("replace", "keep"):
+            raise ValueError(f"null_values must be 'replace' or 'keep', not {self.null_values!r}")
         ctx = ParseContext(
             compile_grammar(self.grammar, self.algorithm),
             self.entry_templates,
             tuple(self.block_rules),
             self.repeated_blocks,
+            self.null_values,
             self.key_case,
             self._type_changes,
         )

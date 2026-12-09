@@ -23,10 +23,14 @@ An indexed assignment writes part of an array, so ``v(1) = 1`` and ``v(2) = 2`` 
 entries making up one two-element ``v``, and a position left unwritten reads as null. An
 unqualified assignment joins the array too when the key was written with indices, or when it
 leaves part of an earlier entry standing: a format may write from the first position and
-leave the rest, so ``v = 1, 2`` then ``v = 3`` is ``[3, 2]``, not the scalar ``3``. A later
-entry at least as long covers every position, and simply wins. A qualifier this does not
-model, a multidimensional one, stays in the key, so that ``v(1,1)`` and ``v(3,3)`` are not
-read as one.
+leave the rest, so ``v = 1, 2`` then ``v = 3`` is ``[3, 2]``, not the scalar ``3``. Where a
+null keeps a value (``ConfigParser.null_values``), as in Fortran, a null leaves its position
+standing too, backed by the node whose value it reads: ``v = 1, 2, 3`` then ``v = 4, , 6``
+is ``[4, 2, 6]``. An entry of nothing but nulls, no more of them than the key holds values,
+leaves the key as it was, a scalar included: ``x = 1`` then ``x =`` is ``1``. Otherwise a
+later entry at least as long covers every position, and simply wins. A qualifier this does
+not model, a multidimensional one, stays in the key, so that ``v(1,1)`` and ``v(3,3)`` are
+not read as one.
 """
 
 from __future__ import annotations
@@ -71,14 +75,17 @@ class EntryRef:
     Args:
         category (str): One of ``ENTRY_CATEGORIES``, saying which shape this entry has.
         entry_nodes (tuple[Tree, ...]): Every node that wrote this key, in the order the
-            file has them. Usually one. A file may assign a key more than once, and only
-            the last assignment reaches the configuration -- but *all* of them have to go
-            when the key is deleted, or it comes back the next time the file is read.
+            file has them. Usually one. A file may assign a key more than once, and the
+            configuration reads the last assignment over what it leaves of the earlier ones
+            -- but *all* of them have to go when the key is deleted, or it comes back the
+            next time the file is read.
         value_nodes (tuple[Tree | None, ...]): The node backing each of the entry's values,
             in order. One for ``key_value``, one per element for ``key_list``, none for
             ``key_block`` and ``key_null``. A repeat node appears once per element it
-            covers. ``None`` marks an array position no entry wrote, which therefore has no
-            value and cannot be written through.
+            covers. ``None`` marks an array position no entry wrote a value to, or one left
+            empty between two separators (``x = 1, , 3``) with no earlier value to keep: it
+            has no node to write through. A position a null repeat covers is backed by the
+            repeat, even where it keeps no earlier value and so reads as ``None``.
         block_nodes (tuple[Tree, ...]): The ``block`` nodes holding the entry's contents,
             for a ``key_block``; empty otherwise. More than one when the file writes the
             block several times and the format reads those as separate records rather than
@@ -88,14 +95,15 @@ class EntryRef:
             block merged from several in the file, whose node is not itself in the parse
             tree, and for one held by a rule that is not a Lark start symbol.
         values (tuple[Any, ...] | None): The values, for an array gathered from several
-            indexed entries; ``None`` for every other entry, whose values are read straight
-            off *value_nodes*.
+            entries; ``None`` for every other entry, whose values are read straight off
+            *value_nodes*.
 
             Only a gathered array needs them stated. Everywhere else a node and an element
             correspond closely enough to derive one from the other -- a repeat node stands
             for the run of equal elements that follows it. Once positions come from
-            qualifiers that is no longer true: the same repeat can back positions 1 and 3
-            with something else at 2, and reading it at each would multiply its values.
+            several entries that is no longer true: the same repeat can back positions 1
+            and 3 with something else at 2, and reading it at each would multiply its
+            values.
         collected (bool): Whether the entry is a list of records, each written by an entry
             of its own: a ``key_list`` whose ``entry_nodes`` and ``value_nodes`` correspond
             one for one, in the order the file has them. See ``ValueTypeHandler.collects``.
@@ -237,8 +245,9 @@ class EntryReader(Interpreter):
     def _place(self, key: str, tree: Tree, values: Sequence[Any], nodes: Sequence[Tree | None]) -> str | None:
         """Merge an indexed entry into the array its key names, or say where to store it.
 
-        Return ``None`` once the entry is merged, else the key to store it under as an
-        ordinary entry; the module docstring says which entries join an array.
+        Return ``None`` once the entry is merged, or taken as leaving the key as it was,
+        else the key to store it under as an ordinary entry; the module docstring says which
+        entries join an array.
         """
         index = self._index_node(tree)
         positions = index_positions(index, len(values))
@@ -246,24 +255,46 @@ class EntryReader(Interpreter):
             # A qualifier this does not model, a multidimensional one. Keeping it in the key
             # is what stops "v(1,1)" and "v(3,3)" from being read as the same key.
             return f"{key}({index.children[0]})"
-        if index is None and key not in self._slots and not self._overwrites_partly(key, len(values)):
-            return key
+        if index is None and key not in self._slots:
+            if self._leaves_alone(key, values):
+                # Nothing changes: the key keeps the reference it had, scalar or list, and
+                # lists this entry only so that deleting the key deletes it too.
+                self._record(key, replace(self._refs[key], entry_nodes=(tree,)))
+                return None
+            if not self._overwrites_partly(key, values):
+                return key
         if key not in self._slots:
             self._slots[key] = self._seed_slots(key)
-        place_indexed(self._slots[key], positions, values, nodes)
+        place_indexed(self._slots[key], positions, values, nodes, keep_nulls=self._ctx.null_values == "keep")
         merged_values, merged_nodes = flatten_slots(self._slots[key])
         self._record(key, EntryRef(KEY_LIST, (tree,), tuple(merged_nodes), values=tuple(merged_values)))
         return None
 
-    def _overwrites_partly(self, key: str, count: int) -> bool:
-        """Report whether *key* already holds more than *count* values.
-
-        ``False`` for equal lengths keeps ``x = 1`` then ``x = 2`` the scalar ``2``.
-        """
+    def _held(self, key: str) -> int:
+        """Return how many values *key* already holds, none for a block or a null."""
         ref = self._refs.get(key)
-        if ref is None or ref.category not in (KEY_VALUE, KEY_LIST):
-            return False
-        return len(ref.value_nodes) > count
+        return 0 if ref is None else len(ref.value_nodes)
+
+    def _overwrites_partly(self, key: str, values: Sequence[Any]) -> bool:
+        """Report whether an unqualified entry of *values* leaves some of what *key* holds.
+
+        It leaves the positions past its last value and, where a null keeps a value
+        (``ConfigParser.null_values``), those of them it writes as nulls; a null past them
+        leaves nothing. ``False`` for equal lengths keeps ``x = 1`` then ``x = 2`` the
+        scalar ``2``.
+        """
+        held = self._held(key)
+        nulls = self._ctx.null_values == "keep" and any(value is None for value in values[:held])
+        return held > len(values) or nulls
+
+    def _leaves_alone(self, key: str, values: Sequence[Any]) -> bool:
+        """Report whether an unqualified entry of *values* leaves all of what *key* holds.
+
+        So it does where a null keeps a value and the entry is nothing but nulls, no more of
+        them than *key* holds values: ``x = 1`` then ``x =``.
+        """
+        nulls = self._ctx.null_values == "keep" and all(value is None for value in values)
+        return nulls and len(values) <= self._held(key)
 
     def _seed_slots(self, key: str) -> dict[int, tuple[Any, Tree | None]]:
         """Lay out what a key holds as array positions, so an indexed entry can join it.
@@ -404,10 +435,11 @@ class EntryReader(Interpreter):
         """Interpreter callback for ``"key_null"`` rule nodes."""
         key = self._get_key(tree)
         self._refuse_records(key)
-        if self._index_node(tree) is not None or key in self._slots:
+        if self._index_node(tree) is not None or key in self._slots or self._leaves_alone(key, (None,)):
             # A valueless assignment can carry a qualifier too, and then it sets one
             # position of an array the other entries fill in: "v(2) = 3" beside "v(1) ="
-            # is [None, 3], not a bare None that discards the 3.
+            # is [None, 3], not a bare None that discards the 3. Where a null keeps a value,
+            # one after a value leaves it: "x = 1" then "x =" is 1.
             stored = self._place(key, tree, (None,), (None,))
             if stored is None:
                 return

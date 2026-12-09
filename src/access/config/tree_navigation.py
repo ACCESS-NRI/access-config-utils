@@ -344,11 +344,14 @@ def place_indexed(
     positions: list[int] | None,
     values: Sequence[Any],
     refs: Sequence[Tree | None],
+    *,
+    keep_nulls: bool = False,
 ) -> None:
     """Record where an entry's values sit in the array its key names.
 
     *slots* maps a position to its value and backing node, and is added to in place: a
-    position already taken is overwritten, as the later assignment wins. *positions* is
+    position already taken is overwritten, as the later assignment wins -- except, with
+    *keep_nulls*, by a null, which leaves it as it was, value and node. *positions* is
     ``None`` to follow on from the first position the format numbers; *refs* holds ``None``
     where the entry wrote the position without a value.
     """
@@ -357,7 +360,8 @@ def place_indexed(
         # the first position the format numbers, which is one.
         positions = [1 + offset for offset in range(len(values))]
     for position, value, ref in zip(positions, values, refs, strict=True):
-        slots[position] = (value, ref)
+        if not (keep_nulls and value is None and position in slots):
+            slots[position] = (value, ref)
 
 
 def flatten_slots(slots: dict[int, tuple[Any, Tree | None]]) -> tuple[list[Any], list[Tree | None]]:

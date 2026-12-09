@@ -6,12 +6,12 @@ description: Add a round-trip parser for a new configuration file format to acce
 # Adding a configuration file parser
 
 A parser is a `ConfigParser` subclass supplying a Lark `grammar` string and the text of the first
-entry of each kind it can write (`entry_templates`). Four more properties have defaults, to
-override where they do not fit: `key_case`, `block_rules` and `repeated_blocks` (see [Key
-addition](#key-addition)), and `algorithm` (see [Earley or LALR](#earley-or-lalr)). Everything
-else — dict construction, round-trip reconstruction, in-place editing, key addition, list
-resizing — is inherited. The cost of that leverage is that the grammar must follow an exact naming
-contract, because `EntryReader` (a Lark `Interpreter`) dispatches on rule names.
+entry of each kind it can write (`entry_templates`). Five more properties have defaults, to
+override where they do not fit: `key_case`, `block_rules`, `repeated_blocks` and `null_values`
+(see [Key addition](#key-addition)), and `algorithm` (see [Earley or LALR](#earley-or-lalr)).
+Everything else — dict construction, round-trip reconstruction, in-place editing, key addition,
+list resizing — is inherited. The cost of that leverage is that the grammar must follow an exact
+naming contract, because `EntryReader` (a Lark `Interpreter`) dispatches on rule names.
 
 A format a standard library already reads and writes (YAML, JSON) needs none of this: wrap the
 library instead, as `yaml_config.py` and `json_config.py` do.
@@ -141,6 +141,11 @@ header).
 A block written twice is merged into one by default (`repeated_blocks = "merge"`). A format whose
 own reader stops at the first block of a name, as Fortran's `READ` does, sets `"separate"`: each
 occurrence is then kept and handed out as its own block, in a `ConfigBlockList`.
+
+A null after an earlier entry of its key replaces it by default (`null_values = "replace"`): the
+later entry wins, and a valueless one reads as `None`. A format whose null leaves a value as it
+was, as a Fortran namelist's does, sets `"keep"`: each null position then reads, and is edited
+through, the entry that wrote it before.
 
 ## Whitespace and round-tripping
 

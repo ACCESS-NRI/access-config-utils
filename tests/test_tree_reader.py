@@ -13,6 +13,8 @@ child is not a terminal. Through a real parser each needs a grammar contrived to
 here each is three lines.
 """
 
+from dataclasses import replace
+
 import pytest
 from conftest import FakeContext, entry_node, key_node, value_node, ws_node
 from lark import Token, Tree
@@ -470,6 +472,143 @@ class TestGatheringAnIndexedArray:
         refs = read_entries(container(strided, middle), FakeContext())
 
         assert entry_value(refs["v"]) == [1, 7, 1]
+
+
+def skipped() -> Tree:
+    """Return the node a list position written as nothing between two separators is."""
+    return Tree("elided", [])
+
+
+class TestNullsKeepingAValue:
+    """A null after an earlier entry of its key, where nulls keep values, as in Fortran."""
+
+    KEEP = FakeContext(null_values="keep")
+
+    @pytest.mark.parametrize(
+        ("count", "later"),
+        [
+            pytest.param(1, lambda: entry_node("key_null", "v"), id="scalar-valueless"),
+            pytest.param(1, lambda: entry_node("key_value", "v", repeat(1)), id="scalar-null-repeat"),
+            pytest.param(3, lambda: entry_node("key_null", "v"), id="list-valueless"),
+            pytest.param(3, lambda: entry_node("key_list", "v", skipped(), skipped()), id="list-skipped"),
+            pytest.param(3, lambda: entry_node("key_value", "v", repeat(3)), id="list-null-repeat"),
+        ],
+    )
+    def test_nothing_but_nulls_leaves_the_key_as_it_was(self, count: int, later) -> None:
+        """Test that the key keeps its reference, a scalar's included, and gains the entry.
+
+        ``x = 1`` then ``x =`` is the scalar 1, edited through the 1; deleting the key has
+        to take both lines.
+        """
+        values = [value_node(text=str(number)) for number in range(1, count + 1)]
+        earlier = entry_node("key_value" if count == 1 else "key_list", "v", *values)
+        null = later()
+
+        ref = read_entries(container(earlier, null), self.KEEP)["v"]
+
+        assert ref == replace(read_entries(container(earlier), self.KEEP)["v"], entry_nodes=(earlier, null))
+        assert ref.value_nodes == tuple(values)
+
+    def test_a_null_leaves_its_position_and_the_node_behind_it(self) -> None:
+        """Test ``v = 1, 2, 3`` then ``v = 4, , 6``, which is ``[4, 2, 6]``.
+
+        The 2 is edited through the node of the first entry, which is what writes it.
+        """
+        one, two, three, four, six = (value_node(text=text) for text in "12346")
+        earlier = entry_node("key_list", "v", one, two, three)
+        later = entry_node("key_list", "v", four, skipped(), six)
+
+        ref = read_entries(container(earlier, later), self.KEEP)["v"]
+
+        assert entry_value(ref) == [4, 2, 6]
+        assert ref.value_nodes == (four, two, six)
+        assert ref.entry_nodes == (earlier, later)
+
+    @pytest.mark.parametrize(
+        ("later", "expected"),
+        [
+            pytest.param(lambda: entry_node("key_value", "v", repeat(3)), [1, 2, None], id="null-repeat"),
+            pytest.param(
+                lambda: entry_node("key_list", "v", skipped(), skipped(), value_node(text="3")),
+                [1, 2, 3],
+                id="nulls-before-a-value",
+            ),
+        ],
+    )
+    def test_only_the_positions_an_earlier_entry_wrote_are_kept(self, later, expected) -> None:
+        """Test a later entry longer than the earlier: a null past it keeps nothing."""
+        earlier = entry_node("key_list", "v", value_node(text="1"), value_node(text="2"))
+
+        assert entry_value(read_entries(container(earlier, later()), self.KEEP)["v"]) == expected
+
+    @pytest.mark.parametrize("count", [2, 3], ids=["as-long-before-the-null", "longer-before-the-null"])
+    def test_a_null_past_what_the_key_holds_leaves_nothing(self, count: int) -> None:
+        """Test ``v = 1, 2`` then ``v = 3, 4, ,``: the later entry is read on its own.
+
+        Gathering it would make ``rename`` refuse a key it can rename.
+        """
+        earlier = entry_node("key_list", "v", value_node(text="1"), value_node(text="2"))
+        later = entry_node("key_list", "v", *(value_node(text=str(n)) for n in range(3, 3 + count)), skipped())
+
+        ref = read_entries(container(earlier, later), self.KEEP)["v"]
+
+        assert ref == replace(read_entries(container(later), self.KEEP)["v"], entry_nodes=(earlier, later))
+        assert ref.values is None
+
+    def test_a_qualified_null_leaves_its_position(self) -> None:
+        """Test ``v(1) = 1``, ``v(2) = 2`` and then ``v(1) =``, which is ``[1, 2]``."""
+        one, two = value_node(text="1"), value_node(text="2")
+        refs = read_entries(
+            container(
+                indexed("key_value", "v", "1", one),
+                indexed("key_value", "v", "2", two),
+                indexed("key_null", "v", "1"),
+            ),
+            self.KEEP,
+        )
+
+        assert entry_value(refs["v"]) == [1, 2]
+        assert refs["v"].value_nodes == (one, two)
+
+    def test_a_repeat_left_standing_at_one_position_is_read_once(self) -> None:
+        """Test ``v = 3*1`` then ``v = 5, , 6``, where the repeat backs the middle only."""
+        run = repeat(3, value_node("integer", "1"))
+        later = entry_node("key_list", "v", value_node(text="5"), skipped(), value_node(text="6"))
+
+        ref = read_entries(container(entry_node("key_value", "v", run), later), self.KEEP)["v"]
+
+        assert entry_value(ref) == [5, 1, 6]
+        assert ref.value_nodes[1] is run
+
+    @pytest.mark.parametrize("earlier", [(), (entry_node("key_null", "v"),)], ids=["first", "after-a-null"])
+    def test_a_null_over_no_value_is_read_as_written(self, earlier) -> None:
+        """Test that a list with a null and no value before it to keep is not gathered."""
+        later = entry_node("key_list", "v", value_node(text="1"), skipped())
+
+        ref = read_entries(container(*earlier, later), self.KEEP)["v"]
+
+        assert (ref.value_nodes[1], ref.values) == (None, None)
+
+    def test_where_a_null_replaces_the_later_entry_wins(self) -> None:
+        """Test the default, which every format but the Fortran namelist has.
+
+        A valueless entry after a value is ``None``; a null position overwrites one.
+        """
+        refs = read_entries(
+            container(
+                entry_node("key_value", "x", value_node()),
+                entry_node("key_null", "x"),
+                entry_node("key_list", "v", value_node(), value_node(), value_node()),
+                entry_node("key_list", "v", value_node(), skipped(), value_node()),
+                indexed("key_value", "w", "1", value_node()),
+                indexed("key_null", "w", "1"),
+            ),
+            FakeContext(),
+        )
+
+        assert refs["x"].category == "key_null"
+        assert (refs["v"].value_nodes[1], refs["v"].values) == (None, None)
+        assert entry_value(refs["w"]) == [None]
 
 
 class TestQualifiersLeftInTheKey:

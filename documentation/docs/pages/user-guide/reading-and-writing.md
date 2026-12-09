@@ -76,10 +76,11 @@ True ['DIABATIC_FIRST', 'DT', 'DT_THERM', 'KPP']
 ```
 
 The values are read as Python values: an `int`, a `float`, a `str` or a `bool`. A key written
-without a value is read as `None`. A Fortran namelist can also hold a `complex`, and a NUOPC run
-configuration a `pathlib.Path`. A Rose configuration holds only strings, because Rose gives a
-setting no type. A value written as a list is a `ConfigList`, which is a `list`. The page of each
-format explains how its values are written and what they are read as.
+without a value is read as `None`, unless an earlier assignment in a namelist gave it one, as
+[Fortran namelists](formats/fortran-namelists.md#lists) describes. A Fortran namelist can also hold
+a `complex`, and a NUOPC run configuration a `pathlib.Path`. A Rose configuration holds only
+strings, because Rose gives a setting no type. A value written as a list is a `ConfigList`, which is
+a `list`. The page of each format explains how its values are written and what they are read as.
 
 ## Keys
 
