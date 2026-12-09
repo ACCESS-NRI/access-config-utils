@@ -636,8 +636,10 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   `join_line_after` gives that line, or that assignment, to the line before, where the
   reconstructor writes a separator (`a = .true.,b = 1,,c = 2` loses `b` as `a = .true.,c = 2`,
   not `a = .true.c = 2`); where neither has a line rule around it, the next assignment takes
-  the blank that parted the deleted one from the one before. Every node is found by identity
-  (`is`), never `list.index`/`remove`: a `Tree` equals any other of the same shape.
+  the blank that parted the deleted one from the one before, unless it has one of its own. A
+  blank or comment line after the entry needs nothing, since its line break parts it from the
+  line before. Every node is found by identity (`is`), never `list.index`/`remove`: a `Tree`
+  equals any other of the same shape.
 - **A configuration with no entries left still writes out its comments and blank lines.**
   `__str__` falls back to the empty string only when the grammar cannot derive a container
   without entries (a `start: (...)+` form), where there is no text left to write. That keeps

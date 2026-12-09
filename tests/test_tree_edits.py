@@ -210,7 +210,7 @@ def join_ctx() -> ParseContext:
 # with a list that may end in a skipped position, and a derived type of one component.
 RUN_ON_GRAMMAR = """
     start: line*
-    ?line: item ("," item)* line_end?
+    ?line: item ("," item)* line_end? | empty_line
     ?item: key_value | key_list | key_block
     key_value: ws* key eq ws* integer
     key_list: ws* key eq ws* integer elided+
@@ -219,10 +219,12 @@ RUN_ON_GRAMMAR = """
     body: key_value | key_list
     eq: ws* "="
     line_end: ws* NEWLINE
+    empty_line: fortran_comment line_end
 
     %import config.key
     %import config.integer
     %import config.ws
+    %import config.fortran_comment
     %import config.NEWLINE
 """
 
@@ -306,6 +308,7 @@ class TestRemoveEntryNode:
                 "a = 1, b = 2;c = 3 d = 4\n", "b", "a = 1,c = 3 d = 4\n", id="a-line-before-takes-an-entry-after"
             ),
             pytest.param("a = 1  b = 2;c = 3 d = 4\n", "b", "a = 1  c = 3 d = 4\n", id="an-entry-takes-the-blank"),
+            pytest.param("a = 1 b = 2;  c = 3 d = 4\n", "b", "a = 1  c = 3 d = 4\n", id="unless-it-has-its-own"),
             pytest.param("a = 1  b%x = 2;c = 3 d = 4\n", "x", "a = 1  c = 3 d = 4\n", id="that-of-a-derived-type"),
             pytest.param("a = 1, b%x = 2;c = 3\n", "x", "a = 1,c = 3\n", id="the-last-component-of-a-derived-type"),
             pytest.param("a = 1; b = 2;c = 3\n", "b", "a = 1;c = 3\n", id="a-line-after-one-ending-skipped"),
@@ -313,6 +316,7 @@ class TestRemoveEntryNode:
             pytest.param("x = 0\n  b = 2;c = 3 d = 4\n", "b", "x = 0\nc = 3 d = 4\n", id="a-line-ended-before"),
             pytest.param("  b = 2;c = 3 d = 4", "b", "c = 3 d = 4", id="the-first-line"),
             pytest.param("a = 1, b = 2;\n", "b", "a = 1\n", id="a-line-break-after"),
+            pytest.param("a = 1 b = 2;! b\nc = 3\n", "b", "a = 1! b\nc = 3\n", id="a-comment-line-after"),
             pytest.param("a = 1, b = 2;, c = 3 d = 4\n", "b", "a = 1, c = 3 d = 4\n", id="more-of-its-line-after"),
             pytest.param("a = 1, b = 2;", "b", "a = 1", id="nothing-after"),
         ],

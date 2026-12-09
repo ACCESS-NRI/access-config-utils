@@ -896,6 +896,7 @@ class TestSeveralPerLine:
             pytest.param("a = .true. ,b = 1, , ,c = .true.", ["B"], "a = .true.,c = .true.", id="a-blank-before"),
             pytest.param("a = 'x' ,b = 2, ,c = 3", ["B"], "a = 'x',c = 3", id="a-string-before"),
             pytest.param("x = .true. b = 1,,c = .false.", ["B"], "x = .true.,c = .false.", id="no-line-before"),
+            pytest.param("k = .true. b = 1,, c = 2 d = 3", ["B"], "k = .true. c = 2 d = 3", id="a-blank-after"),
             pytest.param(
                 "a = .true.,b = 1,,c = .false. d = 1", ["B"], "a = .true.,c = .false. d = 1", id="no-line-after"
             ),
@@ -926,6 +927,31 @@ class TestSeveralPerLine:
         del holder[path[-1]]
 
         assert str(config) == f"&g\n {written}\n/\n"
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    @pytest.mark.parametrize(
+        ("line", "key", "written"),
+        [
+            pytest.param("! note", "X", "&g\n k = .true.! note\n c = 3\n/\n", id="a-comment-line"),
+            pytest.param("", "X", "&g\n k = .true.\n c = 3\n/\n", id="a-blank-line"),
+            pytest.param("! note", "T", "&g\n k = .true.! note\n c = 3\n/\n", id="after-a-derived-type"),
+        ],
+    )
+    def test_an_assignment_ending_in_a_skipped_position_before_a_line_of_no_entry_is_deleted(
+        self, parser, line, key, written
+    ) -> None:
+        """Test that an assignment a comment or blank line now follows can be deleted.
+
+        Deleting ``b`` leaves that line after ``x = 1,,``, and deleting ``x`` too gave it
+        the line before, which the grammar cannot derive, so every ``str`` raised.
+        """
+        variable = "t%x" if key == "T" else "x"
+        config = parser.parse(f"&g\n k = .true. {variable} = 1,,b = 2\n{line}\n c = 3\n/\n")
+
+        del config["G"]["B"]
+        del config["G"][key]
+
+        assert str(config) == written
         assert dict(parser.parse(str(config))) == dict(config)
 
 

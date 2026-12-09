@@ -44,8 +44,10 @@ such an entry from the next assignment, which starts a line of its own, and it g
 entry: ``a = .true.,b = 1,,c = .false.`` was written as ``a = .true.c = .false.``. The line
 before takes what followed instead, and the reconstructor joins the two with a separator.
 Where neither has a line rule around it, no separator can be written, and what followed
-takes the blank that parted the deleted entry from the one before. Nodes are found by
-identity throughout, since a ``Tree`` equals any of the same shape.
+takes the blank that parted the deleted entry from the one before, where it has none of its
+own. A blank or comment line after the entry needs nothing: its line break parts it from the
+line before. Nodes are found by identity throughout, since a ``Tree`` equals any of the
+same shape.
 
 Reading a tree is ``tree_navigation``; this module only changes one.
 """
@@ -270,7 +272,7 @@ def _parted_by_skipped(entry_node: Tree, info: GrammarInfo) -> tuple[Tree, Tree]
     """Return the line *entry_node* ends with a skipped position, and what follows the line.
 
     The line is the entry itself where no line rule is around it. ``None`` where the entry
-    ends otherwise, where more of its line follows it, or where nothing follows the line.
+    ends otherwise, where more of its line follows it, or where no entry follows the line.
     """
     if not _ends_elided(entry_node):
         return None
@@ -281,7 +283,7 @@ def _parted_by_skipped(entry_node: Tree, info: GrammarInfo) -> tuple[Tree, Tree]
         node = node.parent  # type: ignore[attr-defined]
     lines = node.parent.children  # type: ignore[attr-defined]
     at = _position(lines, node) + 1
-    return (node, lines[at]) if at < len(lines) else None
+    return (node, lines[at]) if at < len(lines) and contains_entry(lines[at]) else None
 
 
 def join_line_after(line: Tree, after: Tree, info: GrammarInfo) -> None:
@@ -292,7 +294,8 @@ def join_line_after(line: Tree, after: Tree, info: GrammarInfo) -> None:
     parted the two, so the line before takes *after*, and the reconstructor writes a
     separator between them, as in ``join_line_before``: the children of a line of its own
     rule, or an entry with no line rule around it. Where neither has one, no separator can
-    be written, and *after* takes the blank that parted *line* from the entry before.
+    be written, and *after*, unless it starts with a blank of its own, takes the blank that
+    parted *line* from the entry before.
     """
     lines = after.parent.children  # type: ignore[attr-defined]
     if after.data not in ENTRY_CATEGORIES:
@@ -305,7 +308,7 @@ def join_line_after(line: Tree, after: Tree, info: GrammarInfo) -> None:
     if not isinstance(before, Tree) or _ends_elided(before):
         return
     if before.data in ENTRY_CATEGORIES:
-        blanks = list(takewhile(_is_blank, line.children))
+        blanks = [] if _is_blank(after.children[0]) else list(takewhile(_is_blank, line.children))
         for blank in blanks:
             blank.parent = after  # type: ignore[union-attr]
         after.children[:0] = blanks

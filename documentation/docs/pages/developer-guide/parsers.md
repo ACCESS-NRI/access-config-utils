@@ -177,8 +177,9 @@ that parts such an entry from the next assignment, which starts a line of its ow
 from `a = .true.,b = 1,,c = 2` would leave `a = .true.c = 2`. A fifth repair, `join_line_after`,
 gives the line after to `a = .true.` instead, and the reconstructor writes a comma between them.
 Where neither has a line around it, as in `k = .true. b = 1,,c = 2 d = 3`, there is no comma to
-write, and `c = 2` takes the blank before `b`. The configurations above are then read again, from
-the nearest one whose container survived.
+write, and `c = 2` takes the blank before `b`, as it has none of its own. A blank or comment line
+after `b` needs no repair: its line break already parts it from the line before. The
+configurations above are then read again, from the nearest one whose container survived.
 
 ## Writing the text
 
