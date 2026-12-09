@@ -152,7 +152,10 @@ _WORD_END = rf"(?![A-Za-z0-9_])(?!{_ASSIGNED})"
 _GRAMMAR = rf"""
 // "start" must be a non-transparent rule: the root node is the container that new entries
 // are added to, and a transparent rule collapses away for a single-namelist file.
-start: random_text? namelist (random_text? namelist)* random_text?
+//
+// A file may hold no group at all, as f90nml reads one, and all of its text is then free
+// text. Deleting every group of a file writes one, which has to be read back.
+start: random_text? (namelist random_text?)*
 
 // A group opens with "&" or the older "$", and closes with "/", "&end" or "$end" -- all four
 // accepted by the compiler. A bare "$" as terminator is not: gfortran rejects it, so it is

@@ -1634,6 +1634,20 @@ class TestFreeTextBetweenGroups:
         assert list(config) == ["MYGRP", "OTHER"]
         assert str(config) == source
 
+    @pytest.mark.parametrize(
+        "source",
+        ["", "\n", "   \n", "! a comment\n", "! one\n\n! two", "%TEST\na=1\n%TEST", "BLOCK\n TEST ='a'/"],
+    )
+    def test_a_file_with_no_group_is_an_empty_configuration(self, parser, source) -> None:
+        """Test that text with no group in it is all free text, as f90nml reads it.
+
+        A file whose every group was deleted is one, and it could not be read back.
+        """
+        config = parser.parse(source)
+
+        assert config == {}
+        assert str(config) == source
+
     @pytest.mark.parametrize("comment", ["$ ---- a comment ----", "$", "$   spaced"])
     def test_a_bare_dollar_still_starts_free_text(self, parser, comment) -> None:
         """Test that the lookahead needs a name after the ``$`` before it stops being text.
@@ -1656,10 +1670,7 @@ class TestRejected:
             "&LIST\nTEST : 'a'\n/",
             "&LIST\nTEST = @maybe\n/",
             "&LIST\nTEST = 'unterminated\n/",
-            "%TEST\na=1\n%TEST",
-            "TEST%\na=1\nTEST%",
             "&TEST\na=1 \n2\n/",
-            "BLOCK\n TEST ='a'/",
             "&BLOCK\n VAR1=1\n&e",
             "&L\n  nonsense @@@\n/\n",
         ],
@@ -2249,6 +2260,25 @@ class TestAddingAnEntry:
         assert str(config) == "&L\n  X = 1\n/\n&NEW\n  A = 1\n/\n! a top-level comment\n"
         assert dict(parser.parse(str(config))) == dict(config)
 
+    @pytest.mark.parametrize(
+        ("source", "written"),
+        [
+            pytest.param("", "&NEW\nA = 1\n/\n", id="an-empty-file"),
+            pytest.param("! a comment\n", "&NEW\nA = 1\n/\n! a comment\n", id="comments-only"),
+        ],
+    )
+    def test_a_group_goes_into_a_file_with_none(self, parser, source, written) -> None:
+        """Test that a file with no group takes one, above its free text.
+
+        Free text after a last group goes below a new group too.
+        """
+        config = parser.parse(source)
+
+        config["NEW"] = {"A": 1}
+
+        assert str(config) == written
+        assert dict(parser.parse(written)) == dict(config)
+
     def test_what_a_namelist_cannot_express(self, parser) -> None:
         """Test the additions the format has no syntax for."""
         config = parser.parse("&L\n  X = 1\n/\n")
@@ -2593,7 +2623,20 @@ class TestDeleting:
         assert list(config) == ["LIST_A", "LIST_C"]
         del config["LIST_A"]
         del config["LIST_C"]
-        assert str(config) == ""
+        assert str(config) == "\n\n! Yet another comment\n This is some random text\n\n\n"
+        assert parser.parse(str(config)) == {}
+
+    def test_the_last_group_can_go_and_the_text_around_it_stays(self, parser) -> None:
+        """Test that a file left with no group keeps its comments, and can be read back.
+
+        It was written as the empty string, which the parser refused.
+        """
+        config = parser.parse("! settings for the run\n&g\n a = 1\n/\n! the end\n")
+
+        del config["G"]
+
+        assert str(config) == "! settings for the run\n! the end\n"
+        assert parser.parse(str(config)) == {}
 
 
 class TestRepeatedGroups:
