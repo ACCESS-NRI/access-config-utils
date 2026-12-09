@@ -166,7 +166,13 @@ therefore repairs the tree in three ways. `prune_empty_wrappers` drops a wrapper
 entry, such as a line rule left without its assignment. `drop_stranded_blanks` drops a blank that
 the entry shared a separator with, when the grammar leaves the separator out of the tree: the blank
 before the comma joining two Fortran assignments on one line. `merge_adjacent_repetitions` joins two
-runs of text that may not be adjacent, as between the namelist groups of Fortran. The configurations
+runs of text that may not be adjacent, as between the namelist groups of Fortran. A fourth repair
+keeps the text from running together. A Fortran line may stop short of its line break where a blank
+alone parts it from the next, so `a = 1 b = 2` is two lines, and the blank is part of `b = 2`.
+Deleting `b`, `join_line_before` gives the rest of its line, the line break included, to `a = 1`, or
+whatever follows would run on from the `1`. It does the same at each level the pruning removes the
+first node of, as for the last component of a derived type, and nothing after an entry ending in a
+skipped position (`a = 1, ,`), whose comma already parts it from what follows. The configurations
 above are then read again, from the nearest one whose container survived.
 
 ## Writing the text

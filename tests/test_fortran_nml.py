@@ -816,6 +816,79 @@ class TestSeveralPerLine:
 
         assert str(config) == "&g\n x = 'a'   , z = 1\n/"
 
+    @pytest.mark.parametrize(
+        ("source", "key", "written"),
+        [
+            pytest.param("&g\n a = 1 b = 2\n/\n", "B", "&g\n a = 1\n/\n", id="before-the-slash"),
+            pytest.param("&g\n a = .true. b = 2\n c = 3\n/\n", "B", "&g\n a = .true.\n c = 3\n/\n", id="before-a-line"),
+            pytest.param("&g\n a = .true. b = 2\n ,c = 3\n/\n", "B", "&g\n a = .true.\n ,c = 3\n/\n", id="cice-comma"),
+            pytest.param(
+                "&g\n a = .true. b = 2 ! two\n c = 3\n/\n",
+                "B",
+                "&g\n a = .true. ! two\n c = 3\n/\n",
+                id="the-comment-stays-on-its-line",
+            ),
+            pytest.param(
+                "&g\n a = .true., b = 2 c = 3\n d = 4\n/\n",
+                "C",
+                "&g\n a = .true., b = 2\n d = 4\n/\n",
+                id="after-a-joined-line",
+            ),
+            pytest.param(
+                "&g\n a = .true. b = 2,c = 3\n/\n", "B", "&g\n a = .true.,c = 3\n/\n", id="joined-to-what-follows"
+            ),
+            pytest.param(
+                "&g\n x = 0 c = 3\n x = 5\n a = 1 b = 2, c = 3\n/\n",
+                "B",
+                "&g\n x = 0 c = 3\n x = 5\n a = 1, c = 3\n/\n",
+                id="not-to-a-line-above-of-the-same-shape",
+            ),
+            pytest.param(
+                "&g\nc = 3\n a = .true. b = 2,c = 3\n/\n",
+                "B",
+                "&g\nc = 3\n a = .true.,c = 3\n/\n",
+                id="nor-to-the-first-line-of-that-shape",
+            ),
+            pytest.param(
+                "&g\n a = 1, , b = 2,c = 3\n/\n", "B", "&g\n a = 1, ,c = 3\n/\n", id="after-a-skipped-position"
+            ),
+        ],
+    )
+    def test_an_assignment_parted_from_the_line_above_by_a_blank_alone_is_deleted(
+        self, parser, source, key, written
+    ) -> None:
+        """Test that the line before keeps the rest of the line, its line break included.
+
+        Pruned with the assignment, it ran the next line on, as ``.true.c = 3``, unread.
+        """
+        config = parser.parse(source)
+
+        del config["G"][key]
+
+        assert str(config) == written
+        assert dict(parser.parse(written)) == dict(config)
+
+    def test_the_last_component_of_a_derived_type_parted_by_a_blank_alone_is_deleted(self, parser) -> None:
+        """Test that the line before keeps the rest of the line the derived type led.
+
+        Its wrappers were pruned with the line, which ran on as ``.true.c = 3``, unread.
+        """
+        config = parser.parse("&g\n a = .true. b%x = 2\n ,c = 3\n/\n")
+
+        del config["G"]["B"]["X"]
+
+        assert str(config) == "&g\n a = .true.\n ,c = 3\n/\n"
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    def test_the_line_an_assignment_joined_is_deleted_after_it(self, parser) -> None:
+        """Test that the assignment the line went to can be deleted in turn."""
+        config = parser.parse("&g\n a = 1 b = 2\n c = 3\n/\n")
+
+        del config["G"]["B"]
+        del config["G"]["A"]
+
+        assert str(config) == "&g\n c = 3\n/\n"
+
 
 class TestDerivedTypes:
     """``key_derived`` and ``dtype_body``: ``a%b = 1`` is block ``a`` holding ``b = 1``."""
