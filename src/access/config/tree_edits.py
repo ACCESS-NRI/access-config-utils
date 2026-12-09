@@ -28,6 +28,15 @@ repairs because a grammar can be underivable in three ways once an entry goes:
   cannot derive. Merging them restores a shape the grammar accepts, and keeps the text
   exactly, since the merged node holds both sets of children in order.
 
+A fourth, ``join_line_before``, keeps the text from running together in a tree that still
+derives. A line may stop short of its line break where only a blank parts it from the next:
+the Fortran ``a = 1 b = 2`` is two lines, the first ending at the ``1``, and the blank is
+part of the entry after it. With that entry gone, the rest of its line would run on from
+the line before, or be pruned with it, line break and all: ``a = .true. b = 2`` with a CICE
+``,c = 3`` on the next line was written as ``a = .true.c = 3``. The line before takes the
+rest of the line instead, its line break and any entries after the one deleted, which the
+reconstructor joins to it with a separator.
+
 Reading a tree is ``tree_navigation``; this module only changes one.
 """
 
@@ -39,7 +48,7 @@ from typing import TYPE_CHECKING, Any
 from lark import Token, Tree
 from lark.exceptions import UnexpectedInput
 
-from access.config.grammar_contract import COMMENT_RULES, KEY_RULE, REPEAT_RULE, WS_RULE
+from access.config.grammar_contract import COMMENT_RULES, ENTRY_CATEGORIES, KEY_RULE, REPEAT_RULE, WS_RULE
 from access.config.grammar_values import VALUE_TYPE_HANDLER_REGISTRY, identical_values
 from access.config.tree_navigation import AddParent, contains_entry, key_token, repeat_parts, token_value
 
@@ -174,9 +183,10 @@ def blank_comments(node: Tree) -> None:
 def remove_entry_node(entry_node: Tree, info: GrammarInfo, reconstructor: Reconstructor) -> None:
     """Unlink an entry from the tree, repairing the shape its removal leaves behind.
 
-    Three repairs, explained in the module docstring: ``prune_empty_wrappers`` for a wrapper
-    that *required* the entry, ``drop_stranded_blanks`` for a blank it shared a separator
-    with, and ``merge_adjacent_repetitions`` for the text either side.
+    Four repairs, explained in the module docstring: ``join_line_before`` for the rest of a
+    line that a blank alone parted from the one before, ``prune_empty_wrappers`` for a
+    wrapper that *required* the entry, ``drop_stranded_blanks`` for a blank it shared a
+    separator with, and ``merge_adjacent_repetitions`` for the text either side.
     """
     # Where the entry stood in each node above it, to know the place it leaves in whichever
     # of them survives the pruning.
@@ -187,9 +197,38 @@ def remove_entry_node(entry_node: Tree, info: GrammarInfo, reconstructor: Recons
         node = node.parent
     container: Tree = entry_node.parent  # type: ignore[attr-defined]
     container.children.remove(entry_node)
+    if places[0][1] == 0:
+        join_line_before(container, info)
     container = prune_empty_wrappers(container, info)
     drop_stranded_blanks(container, next(at for parent, at in places if parent is container), reconstructor)
     merge_adjacent_repetitions(container, info)
+
+
+def join_line_before(line: Tree, info: GrammarInfo) -> None:
+    """Give the line before what is left of a line whose first entry has just been deleted.
+
+    Only where the line before runs on into this one, ending with an entry rather than with
+    its line break. Then it is either an entry with no line rule around it, which *line*
+    takes in place of the one deleted, or a line of the same rule, which takes the children
+    of *line* and leaves it empty for ``prune_empty_wrappers`` to drop.
+    """
+    if info.is_repetition_rule(str(line.data)) or not hasattr(line, "parent"):
+        return
+    lines = line.parent.children  # type: ignore[attr-defined]
+    at = lines.index(line)
+    before = lines[at - 1] if at else None
+    if not isinstance(before, Tree):
+        return
+    if before.data in ENTRY_CATEGORIES:
+        del lines[at - 1]
+        line.children.insert(0, before)
+        before.parent = line  # type: ignore[attr-defined]
+    elif before.data == line.data and contains_entry(before.children[-1]):
+        for child in line.children:
+            if isinstance(child, Tree):
+                child.parent = before  # type: ignore[attr-defined]
+        before.children.extend(line.children)
+        line.children.clear()
 
 
 def prune_empty_wrappers(node: Tree, info: GrammarInfo) -> Tree:

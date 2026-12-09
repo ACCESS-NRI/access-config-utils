@@ -57,8 +57,8 @@ src/access/config/
                         locate_entry/node_at
   tree_edits.py         update_node_value, write_values, parse_entry_nodes,
                         splice_entry_nodes, replace_entry_contents, rewrite_key,
-                        blank_comments, remove_entry_node, drop_stranded_blanks,
-                        merge_adjacent_repetitions
+                        blank_comments, remove_entry_node, join_line_before,
+                        drop_stranded_blanks, merge_adjacent_repetitions
   tree_reader.py        EntryRef + EntryReader: tree -> one reference per key
 
   ── entry synthesis: the text of a key the file does not have yet ──
@@ -612,7 +612,11 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   leaves out of the tree, the comma joining two namelist assignments on a line, can strand the
   blank before it at an end of the line: `drop_stranded_blanks` drops the blank before the
   entry's place, then the one after it, only while the reconstructor's `match_tree` refuses the
-  line, so a blank the grammar accepts stays.
+  line, so a blank the grammar accepts stays. A line may also stop short of its line break where
+  a blank alone parts it from the next (Fortran's `a = 1 b = 2` is two lines), and the blank is
+  part of the entry after it: deleting the first entry of the second line, `join_line_before`
+  gives the rest of that line, its line break included, to the line before, which otherwise ran
+  the next line on from it (`a = .true.c = 3`, which does not parse).
 - **A configuration with no entries left still writes out its comments and blank lines.**
   `__str__` falls back to the empty string only when the grammar cannot derive a container
   without entries (a `start: (...)+` form), where there is no text left to write. That keeps

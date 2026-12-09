@@ -206,6 +206,27 @@ def join_ctx() -> ParseContext:
     return ParseContext(compile_grammar(JOIN_GRAMMAR), {})
 
 
+# A line that may stop short of its line break, as a Fortran one parted by a blank does.
+RUN_ON_GRAMMAR = """
+    start: line*
+    ?line: key_value ("," key_value)* line_end?
+    key_value: ws* key eq ws* integer
+    eq: ws* "="
+    line_end: ws* NEWLINE
+
+    %import config.key
+    %import config.integer
+    %import config.ws
+    %import config.NEWLINE
+"""
+
+
+@pytest.fixture(scope="module")
+def run_on_ctx() -> ParseContext:
+    """Return a context over the grammar above, with a real reconstructor."""
+    return ParseContext(compile_grammar(RUN_ON_GRAMMAR), {})
+
+
 class TestRemoveEntryNode:
     """Unlinking an entry, and repairing the shape that leaves behind."""
 
@@ -230,6 +251,61 @@ class TestRemoveEntryNode:
         remove_entry_node(entry, join_ctx.info, join_ctx.reconstructor)
 
         assert join_ctx.reconstructor.reconstruct(tree) == written
+
+    @pytest.mark.parametrize(
+        ("text", "key", "written"),
+        [
+            pytest.param("a = 1 b = 2\n", "b", "a = 1\n", id="an-entry-before-takes-the-line-break"),
+            pytest.param("a = 1 b = 2, c = 3\n", "b", "a = 1, c = 3\n", id="an-entry-before-takes-the-rest"),
+            pytest.param("a = 1, b = 2 c = 3\n", "c", "a = 1, b = 2\n", id="a-line-before-takes-the-rest"),
+            pytest.param(
+                "a = 1, b = 2 c = 3, d = 4\n", "c", "a = 1, b = 2, d = 4\n", id="a-line-before-takes-its-entries"
+            ),
+            pytest.param("a = 1 b = 2, c = 3\n", "c", "a = 1 b = 2\n", id="an-entry-after-the-first-is-left-alone"),
+            pytest.param("a = 1\n b = 2\n", "b", "a = 1\n", id="a-line-ended-before-is-left-alone"),
+            pytest.param("a = 1 b = 2\n", "a", " b = 2\n", id="an-entry-with-no-line-of-its-own"),
+            pytest.param("a = 1\n", "a", "", id="the-first-line"),
+        ],
+    )
+    def test_keeps_a_line_from_running_on_from_the_one_before(self, run_on_ctx, text, key, written) -> None:
+        """Test that the line before takes the rest of a line whose first entry goes.
+
+        Pruned with the entry, its line break let the next line run on from the one before.
+        """
+        tree = run_on_ctx.lark.parse(text, start="start")
+        AddParent().visit(tree)
+        entry = next(node.parent for node in tree.find_data("key") if node.children[0] == key)
+
+        remove_entry_node(entry, run_on_ctx.info, run_on_ctx.reconstructor)
+
+        nodes = list(tree.iter_subtrees())
+        assert all(child.parent is node for node in nodes for child in node.children if isinstance(child, Tree))
+        assert run_on_ctx.reconstructor.reconstruct(tree) == written
+
+    def test_joins_no_line_to_a_container(self, join_ctx) -> None:
+        """Test that a container losing its first entry takes in no entry before it.
+
+        Only a wrapper rule is a line, as only one is pruned.
+        """
+        before, doomed, kept = (entry_node("key_value", key) for key in "abc")
+        block = Tree("block", [doomed, kept])
+        container = Tree("start", [before, block])
+        AddParent().visit(container)
+
+        remove_entry_node(doomed, FakeInfo("block"), join_ctx.reconstructor)
+
+        assert container.children == [before, block]
+        assert block.children == [kept]
+
+    def test_unlinks_the_first_entry_of_a_container_with_no_parent(self, join_ctx) -> None:
+        """Test the top of the tree, which has no line before it to join."""
+        doomed, kept = entry_node("key_value", "a"), entry_node("key_value", "b")
+        container = Tree("start", [doomed, kept])
+        AddParent().visit(container)
+
+        remove_entry_node(doomed, FakeInfo(), join_ctx.reconstructor)
+
+        assert container.children == [kept]
 
     def test_unlinks_the_entry_from_its_container(self, join_ctx) -> None:
         """Test the ordinary deletion, where nothing else needs doing."""
