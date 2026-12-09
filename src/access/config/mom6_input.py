@@ -27,6 +27,7 @@ skips C-style comments, which the configurations used by CESM and ACCESS-OM3 hol
 entry, ``/*`` makes the rest of the line a comment, and on a line with nothing before it,
 the comment runs to the end of the first line holding ``*/``. So does one opened by the
 first ``/*`` of a ``!`` comment with a line to itself, where no ``*/`` follows on the line.
+A comment that no ``*/`` closes is refused, as MOM6 stops on it.
 
 Note: a new string is still written in quotes, and an unquoted one is only written over with
 another such word: by default, any other string raises ``TypeError``. MOM6 reads ``//`` as a

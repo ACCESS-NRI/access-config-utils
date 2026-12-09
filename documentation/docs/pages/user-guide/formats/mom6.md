@@ -67,7 +67,8 @@ DT_THERM = 3600.0
 */
 ```
 
-A `!` comment after a parameter opens none.
+A `!` comment after a parameter opens none. A C-style comment that no `*/` closes, of either kind,
+is refused, as MOM6 stops on it. That includes a `/*` in a file name, as in `! Inputs: INPUT/*.nc`.
 
 A line that is not a parameter, a block's first or last line or a comment is kept as it is, and
 gives no key. MOM6 skips such a line with a warning, because it names no parameter. A Fortran
