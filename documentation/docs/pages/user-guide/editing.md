@@ -296,7 +296,9 @@ entries instead, or delete the block and assign it again.
 
 `del`, `pop`, `popitem` and `clear` remove the entries that write a key, together with the comment
 on the same line. A line another entry shares stays, comment and all: deleting `b` from the Fortran
-`a = 1 b = 2 ! two` leaves `a = 1 ! two`. Here we delete two of the entries we added:
+`a = 1 b = 2 ! two` leaves `a = 1 ! two`. The entries either side stay apart, even where only the
+commas ending the deleted one's nulls parted them: deleting `b` from `a = .true.,b = 1,,c = 2`
+leaves `a = .true.,c = 2`. Here we delete two of the entries we added:
 
 ```python
 del setup["histfreq_n"]

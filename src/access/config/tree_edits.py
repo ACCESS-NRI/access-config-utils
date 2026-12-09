@@ -38,7 +38,14 @@ rest of the line instead, its line break and any entries after the one deleted, 
 reconstructor joins to it with a separator. So does a line led by the last component of a
 derived type, once its wrappers are pruned. An entry ending in a skipped position takes
 nothing: its comma already parts it from what follows, and the join would write another.
-Nodes are found by identity throughout, since a ``Tree`` equals any of the same shape.
+
+A fifth, ``join_line_after``, mends the other end of the line. That comma is all that parts
+such an entry from the next assignment, which starts a line of its own, and it goes with the
+entry: ``a = .true.,b = 1,,c = .false.`` was written as ``a = .true.c = .false.``. The line
+before takes what followed instead, and the reconstructor joins the two with a separator.
+Where neither has a line rule around it, no separator can be written, and what followed
+takes the blank that parted the deleted entry from the one before. Nodes are found by
+identity throughout, since a ``Tree`` equals any of the same shape.
 
 Reading a tree is ``tree_navigation``; this module only changes one.
 """
@@ -46,6 +53,7 @@ Reading a tree is ``tree_navigation``; this module only changes one.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from itertools import takewhile
 from typing import TYPE_CHECKING, Any
 
 from lark import Token, Tree
@@ -193,10 +201,11 @@ def blank_comments(node: Tree) -> None:
 def remove_entry_node(entry_node: Tree, info: GrammarInfo, reconstructor: Reconstructor) -> None:
     """Unlink an entry from the tree, repairing the shape its removal leaves behind.
 
-    Four repairs, explained in the module docstring: ``join_line_before`` for the rest of a
+    Five repairs, explained in the module docstring: ``join_line_before`` for the rest of a
     line that a blank alone parted from the one before, ``prune_empty_wrappers`` for a
     wrapper that *required* the entry, ``drop_stranded_blanks`` for a blank it shared a
-    separator with, and ``merge_adjacent_repetitions`` for the text either side.
+    separator with, ``merge_adjacent_repetitions`` for the text either side, and
+    ``join_line_after`` for what the comma ending a skipped position parted from the line.
     """
     # Where the entry stood in each node above it, to know the place it leaves in whichever
     # of them survives the pruning.
@@ -205,11 +214,14 @@ def remove_entry_node(entry_node: Tree, info: GrammarInfo, reconstructor: Recons
     while hasattr(node, "parent"):
         places.append((node.parent, _position(node.parent.children, node)))
         node = node.parent
+    parted = _parted_by_skipped(entry_node, info)
     container: Tree = entry_node.parent  # type: ignore[attr-defined]
     _unlink(entry_node, container, info)
     container = prune_empty_wrappers(container, info)
     drop_stranded_blanks(container, next(at for parent, at in places if parent is container), reconstructor)
     merge_adjacent_repetitions(container, info)
+    if parted is not None:
+        join_line_after(*parted, info)
 
 
 def _unlink(node: Tree, parent: Tree, info: GrammarInfo) -> None:
@@ -252,6 +264,55 @@ def join_line_before(line: Tree, info: GrammarInfo) -> None:
                 child.parent = before  # type: ignore[attr-defined]
         before.children.extend(line.children)
         line.children.clear()
+
+
+def _parted_by_skipped(entry_node: Tree, info: GrammarInfo) -> tuple[Tree, Tree] | None:
+    """Return the line *entry_node* ends with a skipped position, and what follows the line.
+
+    The line is the entry itself where no line rule is around it. ``None`` where the entry
+    ends otherwise, where more of its line follows it, or where nothing follows the line.
+    """
+    if not _ends_elided(entry_node):
+        return None
+    node = entry_node
+    while not info.is_repetition_rule(str(node.parent.data)):  # type: ignore[attr-defined]
+        if node is not node.parent.children[-1]:  # type: ignore[attr-defined]
+            return None
+        node = node.parent  # type: ignore[attr-defined]
+    lines = node.parent.children  # type: ignore[attr-defined]
+    at = _position(lines, node) + 1
+    return (node, lines[at]) if at < len(lines) else None
+
+
+def join_line_after(line: Tree, after: Tree, info: GrammarInfo) -> None:
+    """Join to the line before what a deleted entry's skipped position parted from it.
+
+    *line* is the line the entry ended, or the entry where no line rule was around it, and
+    *after* what followed that line. The comma ending the skipped position was all that
+    parted the two, so the line before takes *after*, and the reconstructor writes a
+    separator between them, as in ``join_line_before``: the children of a line of its own
+    rule, or an entry with no line rule around it. Where neither has one, no separator can
+    be written, and *after* takes the blank that parted *line* from the entry before.
+    """
+    lines = after.parent.children  # type: ignore[attr-defined]
+    if after.data not in ENTRY_CATEGORIES:
+        join_line_before(after, info)
+        if not after.children:
+            del lines[_position(lines, after)]
+        return
+    at = _position(lines, after)
+    before = lines[at - 1] if at else None
+    if not isinstance(before, Tree) or _ends_elided(before):
+        return
+    if before.data in ENTRY_CATEGORIES:
+        blanks = list(takewhile(_is_blank, line.children))
+        for blank in blanks:
+            blank.parent = after  # type: ignore[union-attr]
+        after.children[:0] = blanks
+    elif contains_entry(before.children[-1]):
+        del lines[at]
+        before.children.append(after)
+        after.parent = before  # type: ignore[attr-defined]
 
 
 def _ends_elided(node: Tree) -> bool:
