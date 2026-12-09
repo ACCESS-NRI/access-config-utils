@@ -192,13 +192,16 @@ def _patch(text: str, before: str, after: str) -> str | None:
         text += newline
     lines, dumped, new = (part.splitlines(keepends=True) for part in (text, before, after))
 
-    # the line of the text each line of the dump was written from
-    source: dict[int, int] = {}
-    keys = difflib.SequenceMatcher(
-        None, [_line_key(line) for line in dumped], [_line_key(line) for line in lines], False
-    )
-    for block in keys.get_matching_blocks():
-        source.update({block.a + k: block.b + k for k in range(block.size)})
+    # the line of the text each line of the dump was written from. Where every line matches
+    # the one in its place, difflib would find them all as one block, but by a search whose
+    # time grows as the square of how often a line repeats, as ``hashes:`` does in every
+    # entry of a manifest
+    dumped_keys, text_keys = ([_line_key(line) for line in part] for part in (dumped, lines))
+    if dumped_keys == text_keys:
+        blocks = [(0, 0, len(text_keys))]
+    else:
+        blocks = difflib.SequenceMatcher(None, dumped_keys, text_keys, False).get_matching_blocks()
+    source = {i + k: j + k for i, j, size in blocks for k in range(size)}
 
     changes = _changes(dumped, new)
     # from the last change to the first, so that the rows of the text yet to change stay put
@@ -375,6 +378,9 @@ class YAMLConfig(CommentedMap):
     # Whether that text starts the document with "---" and ends it with "...", as the
     # parser sets ``explicit_start`` and ``explicit_end`` for a document of a stream.
     _explicit: tuple[bool, bool] = (False, False)
+    # What ruamel.yaml writes for that text as read, once ``__str__`` has worked it out.
+    # It depends on the text and ``_explicit`` alone, so it is copied along with them.
+    _before: str | None = None
 
     def __str__(self) -> str:
         dumped = _dump(self, self.yaml)
@@ -382,9 +388,11 @@ class YAMLConfig(CommentedMap):
             return dumped
         # the configuration as it was read, written as the parser set it up to be, shows
         # what has changed: the data, or the settings of ``yaml``
-        read = _round_trip_yaml(guess_indent(self._text))
-        read.explicit_start, read.explicit_end = self._explicit
-        before = _dump(_round_trip_yaml().load(self._text), read)
+        if self._before is None:
+            read = _round_trip_yaml(guess_indent(self._text))
+            read.explicit_start, read.explicit_end = self._explicit
+            self._before = _dump(_round_trip_yaml().load(self._text), read)
+        before = self._before
         if dumped == before:
             return self._text
         patched = _patch(self._text, before, dumped)
@@ -438,6 +446,7 @@ class YAMLConfig(CommentedMap):
         t.yaml = self.yaml
         t._text = self._text
         t._explicit = self._explicit
+        t._before = self._before
         return super().copy_attributes(t, memo)
 
 
