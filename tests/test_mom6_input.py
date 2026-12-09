@@ -130,6 +130,7 @@ class TestUnusedLines:
             ("foo #override\n", {}),
             ("foo /* #override x */\n", {}),
             ('foo "a/b"\n', {}),
+            ("x */ y\n", {}),
             ("DT_THERM 3600.0\n", {}),
         ],
     )
@@ -166,8 +167,6 @@ class TestUnusedLines:
             "foo &\nDT = 1\n",
             "foo \\\nDT = 1\n",
             "foo & ! c\nDT = 1\n",
-            "! Disabled: /* the next line\n   breaks restarts\nDT = 1\n*/\nB = 2\n",
-            "! see /* here\nDT = 1\n*/\n",
         ],
     )
     def test_a_line_mom6_reads_in_another_way_is_refused(self, parser, source) -> None:
@@ -175,8 +174,6 @@ class TestUnusedLines:
 
         An assignment or a block, a directive, a quote never closed once the comment is
         gone, an unread ``//`` comment, and a line continued on the next, which MOM6 joins.
-        A ``*/`` closes the comment MOM6 opens at a ``/*`` in a ``!`` comment, whose lines
-        would otherwise be read: MOM6 reads only ``B`` in the first file.
         """
         with pytest.raises(UnexpectedInput):
             parser.parse(source)
@@ -356,6 +353,28 @@ class TestCommentsAndBlankLines:
         assert dict(config) == expected
         assert str(config) == source
 
+    @pytest.mark.parametrize(
+        ("source", "expected"),
+        [
+            ("! Disabled: /* the next line\n   breaks restarts\nDT = 1\n*/\nB = 2\n", {"B": 2}),
+            ("  ! see /* here\nDT = 1 */ C = 3\nB = 2\n", {"B": 2}),
+            ("! a //* b\nA = 1\n*/\nB = 2\n", {"B": 2}),
+            ("B%\n! x /* y\nX = 1 */\nY = 2\n%B\n", {"B": {"Y": 2}}),
+            ("! a /* b */ c /* d\nA = 1\n", {"A": 1}),
+            ("A = 1 ! a /* b\nX = 2\n*/\nB = 2\n", {"A": 1, "X": 2, "B": 2}),
+        ],
+    )
+    def test_a_bang_comment_opens_a_c_style_comment_as_in_mom6(self, parser, source, expected) -> None:
+        """Test that a ``!`` comment with a line to itself opens one at its first ``/*``.
+
+        MOM6 opens one there if no ``*/`` follows on the line, and only on a line with
+        nothing before its comment: after an entry, the ``*/`` line is one it skips.
+        """
+        config = parser.parse(source)
+
+        assert dict(config) == expected
+        assert str(config) == source
+
 
 class TestRejected:
     """Input this format refuses, rather than reading as something else."""
@@ -382,6 +401,7 @@ class TestRejected:
             "#override define TEST\n",
             "#define TEST 1\n",
             "/* never closed\nTEST = 1\n",
+            "! /* never closed\nTEST = 1\n",
         ],
     )
     def test_malformed_input_raises(self, parser, source) -> None:

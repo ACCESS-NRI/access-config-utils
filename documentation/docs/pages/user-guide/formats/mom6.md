@@ -58,6 +58,18 @@ the line a comment. On a line of its own, the comment runs to the end of the fir
 
 As this example shows, a line may also start with blanks, which MOM6 ignores.
 
+A `!` comment on a line of its own opens a C-style comment too, at its first `/*`, unless a `*/`
+follows it on that line. MOM6 reads it that way, so here `DT_THERM` is not read:
+
+```text
+! Disabled: /* breaks restarts
+DT_THERM = 3600.0
+*/
+```
+
+A `!` comment after a parameter opens none. A C-style comment that no `*/` closes, of either kind,
+is refused, as MOM6 stops on it. That includes a `/*` in a file name, as in `! Inputs: INPUT/*.nc`.
+
 A line that is not a parameter, a block's first or last line or a comment is kept as it is, and
 gives no key. MOM6 skips such a line with a warning, because it names no parameter. A Fortran
 namelist group, for example, is read as its parameters, which MOM6 takes like any others:
@@ -71,9 +83,8 @@ namelist group, for example, is read as its parameters, which MOM6 takes like an
 MOM6 stops on such a line if it names a parameter that MOM6 reads, as `DT_THERM 3600.0` does with
 its `=` left out. The parser cannot know which parameters those are, so it reads that line as
 nothing. A line that MOM6 reads in another way, or always stops on, is refused. That is a line
-holding, before any comment, `=`, `%`, `define`, `undef`, `#override` followed by a blank, `//`,
-`*/` or a quote that is not closed, and a line ending in `&` or `\`, which MOM6 joins to the next
-line. A `*/` may close a comment that the parser does not read, as *What is not read* explains.
+holding, before any comment, `=`, `%`, `define`, `undef`, `#override` followed by a blank, `//`
+or a quote that is not closed, and a line ending in `&` or `\`, which MOM6 joins to the next line.
 
 ## Values
 
@@ -179,10 +190,7 @@ first, the value read here is not the one MOM6 uses, and an assignment does not 
 
 - `#define` and `#undef`, with or without `#override` before them, and `#override` before the line
   that opens or closes a block.
-- C++-style comments, which start with `//`, and a C-style comment opened by a `/*` inside a `!`
-  comment, which MOM6 also skips. The parser reads that `/*` as part of the `!` comment. A line
-  with a `*/` that is not inside a comment is refused, so the lines of such a comment are not
-  read as parameters.
+- C++-style comments, which start with `//`.
 - Blocks nested in blocks, a logical spelled in lower case (`true`) or as a letter (`T`), and an
   unquoted string that starts with anything other than a letter or an underscore, or holds any
   character other than letters, digits, underscores, dots and `*`: a `-`, a `:` or a `/`, for

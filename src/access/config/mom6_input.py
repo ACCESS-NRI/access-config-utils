@@ -25,17 +25,16 @@ a comment is. It reads an unquoted word, which may hold dots as a file name such
 ``T.``) is not one, since MOM6 reads a logical by Fortran's list-directed ``READ``. And it
 skips C-style comments, which the configurations used by CESM and ACCESS-OM3 hold: after an
 entry, ``/*`` makes the rest of the line a comment, and on a line with nothing before it,
-the comment runs to the end of the first line holding ``*/``.
+the comment runs to the end of the first line holding ``*/``. So does one opened by the
+first ``/*`` of a ``!`` comment with a line to itself, where no ``*/`` follows on the line.
+A comment that no ``*/`` closes is refused, as MOM6 stops on it.
 
-Note: a new string is still written in quotes, and an unquoted one is only written over
-with another such word: by default, any other string raises ``TypeError``. MOM6 also opens a
-C-style comment at a ``/*`` inside a ``!`` comment that has a line to itself, which is read
-here as part of that ``!`` comment. A line it would skip holding ``*/`` before any comment,
-which may close such a comment, is therefore refused. MOM6 reads ``//`` as a comment, which
-is not read here. A parameter given twice is read as its last line, where MOM6 takes the one
-with ``#override``, and the ``#define`` and ``#undef`` forms are not read. MOM6 stops on a
-line naming a parameter it reads that is no assignment, such as ``DT_THERM 3600.0``, which
-is skipped here, since which parameters MOM6 reads is not known.
+Note: a new string is still written in quotes, and an unquoted one is only written over with
+another such word: by default, any other string raises ``TypeError``. MOM6 reads ``//`` as a
+comment, which is not read here. A parameter given twice is read as its last line, where
+MOM6 takes the one with ``#override``, and the ``#define`` and ``#undef`` forms are not
+read. MOM6 stops on a line naming a parameter it reads that is no assignment, such as
+``DT_THERM 3600.0``, which is skipped here, since which parameters MOM6 reads is not known.
 """
 
 from collections.abc import Mapping
@@ -111,20 +110,24 @@ MOM6_WORD: /(?!(?i:t|f|true|false)\\.?(?![A-Za-z0-9_.*]))[A-Za-z_][A-Za-z0-9_.*]
 // A C-style comment. After an entry, "/*" makes the rest of the line a comment. On a line
 // with nothing before it, the comment runs to the end of the first line holding a "*/",
 // all of that line included, as MOM6 skips it.
-empty_line: (fortran_comment|c_comment_lines|ws*) NEWLINE
+empty_line: (bang_comment|c_comment_lines|ws*) NEWLINE
           | unused line_end
+
+// A line holding only a "!" comment. MOM6 opens a C-style comment at its first "/*" if no
+// "*/" follows it on the line, and the comment runs to the end of the first line holding
+// "*/", as one opened at the start of a line does. A "!" comment after an entry opens none.
+bang_comment: BANG_COMMENT -> fortran_comment
+BANG_COMMENT: /[ \\t]*!(?:[^\\n\\/]|\\/(?!\\*))*/ C_COMMENT_LINES?
 
 // A line that is no entry, block line or comment, such as "&MOM_memory_nml", names no
 // parameter, and MOM6 skips it with a warning. It stops on one naming a parameter it reads,
 // which a grammar cannot know. Left out is what MOM6 reads in another way: "=" and "%",
-// "define", "undef", "#override " and "*/" before any comment, a "/" opening a comment
-// ("//", "/*"), a quote never closed, and a "&" or "\\" at the end, which joins the next
-// line on. A "*/" may close a comment MOM6 opened at a "/*" in a "!" comment, which is read
-// here as part of that one, so the lines it holds are not read as entries.
+// "define", "undef" and "#override " before any comment, a "/" opening a comment ("//",
+// "/*"), a quote never closed, and a "&" or "\\" at the end, which joins the next line on.
 unused: UNUSED -> comment
 UNUSED: UNUSED_LEAD UNUSED_ITEM (/[ \\t]*/ UNUSED_ITEM)* /(?<![&\\\\])/
-// The blanks the line starts with, where no directive or "*/" comes before a comment.
-UNUSED_LEAD: /[ \\t]*(?!(?:[^\\n!\\/]|\\/(?![\\/*]))*?(?:define|undef|#override[ \\t]|\\*\\/))/
+// The blanks the line starts with, where no directive comes before a comment.
+UNUSED_LEAD: /[ \\t]*(?!(?:[^\\n!\\/]|\\/(?![\\/*]))*?(?:define|undef|#override[ \\t]))/
 // A character that is no blank, "=", "%", "!" or quote, a "/" opening no comment, or a
 // quoted string.
 UNUSED_ITEM: /[^\\s=%!"'\\/]|\\/(?![\\/*])/
