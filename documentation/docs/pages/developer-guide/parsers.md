@@ -192,4 +192,6 @@ the text it came from. After an edit, a YAML configuration replaces only the lin
 that text, and a JSON configuration writes its data again, in the style detected from the text. A
 YAML text of several documents is split where ruamel.yaml ends each of them, at the start of a line,
 and each part is parsed as a text of its own. Each document then writes back its own part, with the
-`---` and the `...` that the part has, even when ruamel.yaml writes the document whole.
+`---` and the `...` that the part has, even when ruamel.yaml writes the document whole. ruamel.yaml
+does not write the comments and directives before a document's `---`, so a document it writes whole
+is put after those of its text, as long as the text still reads as the document.
