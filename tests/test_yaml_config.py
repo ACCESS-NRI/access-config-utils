@@ -363,6 +363,11 @@ def test_round_trip_changes_only_the_lines_that_change(parser, edit, old, new) -
             "a:\n    exe: True", lambda c: c.__setitem__("x", 1), "a:\n    exe: True\nx: 1", id="no-final-newline"
         ),
         pytest.param("a: 1\r\nb: True\r\n", lambda c: c.__setitem__("a", 5), "a: 5\r\nb: True\r\n", id="crlf"),
+        pytest.param("a: 1\rb: True\r", lambda c: c.__setitem__("a", 5), "a: 5\rb: True\r", id="cr"),
+        pytest.param(
+            "a: 1\rb: True\nc: 1\n", lambda c: c.__setitem__("c", 5), "a: 1\rb: True\nc: 5\n", id="lone-cr-among-lf"
+        ),
+        pytest.param("a: 1\nb: 2\r", lambda c: c.__setitem__("b", 5), "a: 1\nb: 5\n", id="final-lone-cr"),
         pytest.param(
             "flags:\n  - true\n  - True\n",
             lambda c: c["flags"].__setitem__(0, False),
@@ -500,6 +505,7 @@ def test_parse_refuses_several_documents(parser: YAMLParser) -> None:
         pytest.param("%YAML 1.2\n---\na: True\n...\n# b\n%YAML 1.2\n---\nb: True\n", id="directives"),
         pytest.param("a: True\n--- {b: True}\n", id="a-document-on-its-start-marker-line"),
         pytest.param("a: True\r\n---\r\nb: True\r\n", id="crlf"),
+        pytest.param("a: True\r---\rb: True\r", id="cr"),
         pytest.param("a: True\n---\nb: True", id="no-final-newline"),
     ],
 )
@@ -542,15 +548,26 @@ def test_parse_all_gives_a_document_the_line_of_its_end_marker(parser: YAMLParse
     assert [str(document) for document in stream] == [f"a: 1{end}... # end of a{end}", f"b: 2{end}"]
 
 
-def test_parse_all_reads_a_directive_for_its_own_document() -> None:
+def test_parse_all_reads_a_directive_for_its_own_document(parser: YAMLParser) -> None:
     """Test that a ``%YAML 1.1`` directive does not change how a document before it reads.
 
-    YAML 1.1 reads ``yes`` as true, and YAML 1.2 as a string. A parser of its own, as a
-    ruamel.yaml instance that reads a directive goes on reading with it.
+    YAML 1.1 reads ``yes`` as true, and YAML 1.2 as a string.
     """
-    stream = YAMLParser().parse_all("a: yes\n...\n%YAML 1.1\n---\nb: yes\n")
+    stream = parser.parse_all("a: yes\n...\n%YAML 1.1\n---\nb: yes\n")
 
     assert stream == ({"a": "yes"}, {"b": True})
+
+
+def test_a_directive_does_not_reach_the_next_text(parser: YAMLParser) -> None:
+    """Test that a ``%YAML 1.1`` directive read in one text does not change the next text.
+
+    ruamel.yaml goes on reading with it, in a text that does not start with ``---``.
+    """
+    parser.parse_all("a: 1\n...\n%YAML 1.1\n---\nb: 2\n")
+    assert parser.parse_all("c: yes\nd: 010\n") == ({"c": "yes", "d": 10},)
+
+    parser.parse("%YAML 1.1\n---\nb: 2\n")
+    assert parser.parse("c: yes\nd: 010\n") == {"c": "yes", "d": 10}
 
 
 def test_parse_all_fills_an_empty_manifest(parser: YAMLParser) -> None:

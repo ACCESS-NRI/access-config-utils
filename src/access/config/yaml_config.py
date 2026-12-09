@@ -183,9 +183,9 @@ def _patch(text: str, before: str, after: str) -> str | None:
     near them, or one of them added or removed, can replace one that did not change. The
     lines written end as the text's do, and a text with no final newline is given none.
     """
-    newline = "\r\n" if "\r\n" in text else "\n"
+    newline = "\r\n" if "\r\n" in text else "\r" if "\r" in text and "\n" not in text else "\n"
     # a text with no final newline is given one to insert lines after, taken off at the end
-    missing = not text.endswith("\n")
+    missing = not text.endswith(("\n", "\r"))
     if missing:
         text += newline
     lines, dumped, new = (part.splitlines(keepends=True) for part in (text, before, after))
@@ -456,6 +456,9 @@ class YAMLParser:
         Raises:
             TypeError: If the top level of the text is not a mapping.
         """
+        # ruamel.yaml goes on reading with the version of a "%YAML" directive it read, in a
+        # text that does not start with "---"
+        self.parser.version = None
         config = self.parser.load(stream)
         if not isinstance(config, CommentedMap):
             raise TypeError(f"The top level of a YAML configuration must be a mapping, not {type(config).__name__}")
@@ -473,7 +476,8 @@ class YAMLParser:
         ``parse`` parses a text that holds it alone. A part runs to the end of the line
         holding the ``...`` that ends its document, if it has one, or else to where the next
         document begins. What sits between two documents, such as comments and directives,
-        belongs to one of them, and is written back out with it.
+        belongs to one of them, and is written back out with it, unless ruamel.yaml has to
+        write that document whole, which drops what stands before its ``---``.
 
         ruamel.yaml reports an error in the syntax of the text at its place in the text, but
         one in what a document holds, such as a key written twice, at its place in the
