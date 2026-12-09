@@ -295,7 +295,8 @@ entries instead, or delete the block and assign it again.
 ## Deleting keys
 
 `del`, `pop`, `popitem` and `clear` remove the entries that write a key, together with the comment
-on the same line. Here we delete two of the entries we added:
+on the same line. A line another entry shares stays, comment and all: deleting `b` from the Fortran
+`a = 1 b = 2 ! two` leaves `a = 1 ! two`. Here we delete two of the entries we added:
 
 ```python
 del setup["histfreq_n"]

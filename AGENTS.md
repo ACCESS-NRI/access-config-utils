@@ -616,7 +616,10 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   a blank alone parts it from the next (Fortran's `a = 1 b = 2` is two lines), and the blank is
   part of the entry after it: deleting the first entry of the second line, `join_line_before`
   gives the rest of that line, its line break included, to the line before, which otherwise ran
-  the next line on from it (`a = .true.c = 3`, which does not parse).
+  the next line on from it (`a = .true.c = 3`, which does not parse). It runs again at each
+  level the pruning removes the first node of (a derived type's last component), and never after
+  an entry ending in a skipped position, whose comma already separates. Every node is found by
+  identity (`is`), never `list.index`/`remove`: a `Tree` equals any other of the same shape.
 - **A configuration with no entries left still writes out its comments and blank lines.**
   `__str__` falls back to the empty string only when the grammar cannot derive a container
   without entries (a `start: (...)+` form), where there is no text left to write. That keeps

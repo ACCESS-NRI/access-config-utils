@@ -170,8 +170,10 @@ runs of text that may not be adjacent, as between the namelist groups of Fortran
 keeps the text from running together. A Fortran line may stop short of its line break where a blank
 alone parts it from the next, so `a = 1 b = 2` is two lines, and the blank is part of `b = 2`.
 Deleting `b`, `join_line_before` gives the rest of its line, the line break included, to `a = 1`, or
-whatever follows would run on from the `1`. The configurations above are then read again, from the
-nearest one whose container survived.
+whatever follows would run on from the `1`. It does the same at each level the pruning removes the
+first node of, as for the last component of a derived type, and nothing after an entry ending in a
+skipped position (`a = 1, ,`), whose comma already parts it from what follows. The configurations
+above are then read again, from the nearest one whose container survived.
 
 ## Writing the text
 

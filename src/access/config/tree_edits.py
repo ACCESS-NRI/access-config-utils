@@ -35,7 +35,10 @@ part of the entry after it. With that entry gone, the rest of its line would run
 the line before, or be pruned with it, line break and all: ``a = .true. b = 2`` with a CICE
 ``,c = 3`` on the next line was written as ``a = .true.c = 3``. The line before takes the
 rest of the line instead, its line break and any entries after the one deleted, which the
-reconstructor joins to it with a separator.
+reconstructor joins to it with a separator. So does a line led by the last component of a
+derived type, once its wrappers are pruned. An entry ending in a skipped position takes
+nothing: its comma already parts it from what follows, and the join would write another.
+Nodes are found by identity throughout, since a ``Tree`` equals any of the same shape.
 
 Reading a tree is ``tree_navigation``; this module only changes one.
 """
@@ -48,7 +51,14 @@ from typing import TYPE_CHECKING, Any
 from lark import Token, Tree
 from lark.exceptions import UnexpectedInput
 
-from access.config.grammar_contract import COMMENT_RULES, ENTRY_CATEGORIES, KEY_RULE, REPEAT_RULE, WS_RULE
+from access.config.grammar_contract import (
+    COMMENT_RULES,
+    ELIDED_RULE,
+    ENTRY_CATEGORIES,
+    KEY_RULE,
+    REPEAT_RULE,
+    WS_RULE,
+)
 from access.config.grammar_values import VALUE_TYPE_HANDLER_REGISTRY, identical_values
 from access.config.tree_navigation import AddParent, contains_entry, key_token, repeat_parts, token_value
 
@@ -193,15 +203,26 @@ def remove_entry_node(entry_node: Tree, info: GrammarInfo, reconstructor: Recons
     places: list[tuple[Tree, int]] = []
     node = entry_node
     while hasattr(node, "parent"):
-        places.append((node.parent, node.parent.children.index(node)))
+        places.append((node.parent, _position(node.parent.children, node)))
         node = node.parent
     container: Tree = entry_node.parent  # type: ignore[attr-defined]
-    container.children.remove(entry_node)
-    if places[0][1] == 0:
-        join_line_before(container, info)
+    _unlink(entry_node, container, info)
     container = prune_empty_wrappers(container, info)
     drop_stranded_blanks(container, next(at for parent, at in places if parent is container), reconstructor)
     merge_adjacent_repetitions(container, info)
+
+
+def _unlink(node: Tree, parent: Tree, info: GrammarInfo) -> None:
+    """Remove *node* from *parent*, and join the line before to what is left if it led."""
+    at = _position(parent.children, node)
+    del parent.children[at]
+    if at == 0:
+        join_line_before(parent, info)
+
+
+def _position(children: list[Tree | Token], node: Tree) -> int:
+    """Return where *node* itself is in *children*: a ``Tree`` equals its lookalikes."""
+    return next(at for at, child in enumerate(children) if child is node)
 
 
 def join_line_before(line: Tree, info: GrammarInfo) -> None:
@@ -210,14 +231,16 @@ def join_line_before(line: Tree, info: GrammarInfo) -> None:
     Only where the line before runs on into this one, ending with an entry rather than with
     its line break. Then it is either an entry with no line rule around it, which *line*
     takes in place of the one deleted, or a line of the same rule, which takes the children
-    of *line* and leaves it empty for ``prune_empty_wrappers`` to drop.
+    of *line* and leaves it empty for ``prune_empty_wrappers`` to drop. An entry ending in a
+    skipped position is left as it is: its comma already parts it from what follows, and
+    the line would write another, a null more.
     """
     if info.is_repetition_rule(str(line.data)) or not hasattr(line, "parent"):
         return
     lines = line.parent.children  # type: ignore[attr-defined]
-    at = lines.index(line)
+    at = _position(lines, line)
     before = lines[at - 1] if at else None
-    if not isinstance(before, Tree):
+    if not isinstance(before, Tree) or _ends_elided(before):
         return
     if before.data in ENTRY_CATEGORIES:
         del lines[at - 1]
@@ -231,18 +254,28 @@ def join_line_before(line: Tree, info: GrammarInfo) -> None:
         line.children.clear()
 
 
+def _ends_elided(node: Tree) -> bool:
+    """Report whether *node* ends with a skipped position, as ``a = 1, ,`` does."""
+    while isinstance(node, Tree) and node.data != ELIDED_RULE and node.children:
+        node = node.children[-1]
+    return isinstance(node, Tree) and node.data == ELIDED_RULE
+
+
 def prune_empty_wrappers(node: Tree, info: GrammarInfo) -> Tree:
     """Remove the nodes that existed only to wrap an entry that has just been deleted.
 
     Climb from *node*, the one the entry was removed from, dropping each node that holds no
     entry, and return the nearest survivor: the container where a repair pass should run.
+    A node dropped from the front of its parent hands the rest of that parent to the line
+    before, as the entry does (``join_line_before``): the last component of a derived type
+    leads its line from inside its wrappers.
     """
     # The climb stops at a repetition rule, which may be empty, and at a node with no
     # ``.parent``, the root of the whole tree. The root of a nested configuration has one,
     # since it sits in a larger tree that has to stay derivable: pruning goes on past it.
     while hasattr(node, "parent") and not info.is_repetition_rule(str(node.data)) and not _holds_entry(node):
         parent: Tree = node.parent  # type: ignore[attr-defined]
-        parent.children.remove(node)
+        _unlink(node, parent, info)
         node = parent
     return node
 

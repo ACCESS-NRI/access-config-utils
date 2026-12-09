@@ -206,11 +206,17 @@ def join_ctx() -> ParseContext:
     return ParseContext(compile_grammar(JOIN_GRAMMAR), {})
 
 
-# A line that may stop short of its line break, as a Fortran one parted by a blank does.
+# A line that may stop short of its line break, as a Fortran one parted by a blank does,
+# with a list that may end in a skipped position, and a derived type of one component.
 RUN_ON_GRAMMAR = """
     start: line*
-    ?line: key_value ("," key_value)* line_end?
+    ?line: item ("," item)* line_end?
+    ?item: key_value | key_list | key_block
     key_value: ws* key eq ws* integer
+    key_list: ws* key eq ws* integer elided+
+    elided: ws* ";"
+    key_block: ws* key "%" body
+    body: key_value
     eq: ws* "="
     line_end: ws* NEWLINE
 
@@ -265,6 +271,15 @@ class TestRemoveEntryNode:
             pytest.param("a = 1\n b = 2\n", "b", "a = 1\n", id="a-line-ended-before-is-left-alone"),
             pytest.param("a = 1 b = 2\n", "a", " b = 2\n", id="an-entry-with-no-line-of-its-own"),
             pytest.param("a = 1\n", "a", "", id="the-first-line"),
+            pytest.param(
+                "x = 0 c = 3\nx = 5\na = 1 b = 2, c = 3\n",
+                "b",
+                "x = 0 c = 3\nx = 5\na = 1, c = 3\n",
+                id="a-line-above-of-the-same-shape-is-not-this-one",
+            ),
+            pytest.param("c = 3\na = 1 b = 2,c = 3\n", "b", "c = 3\na = 1,c = 3\n", id="nor-the-first-line"),
+            pytest.param("a = 1; b = 2, c = 3\n", "b", "a = 1; c = 3\n", id="an-entry-ending-skipped-is-left"),
+            pytest.param("a = 1 b%x = 2\n", "x", "a = 1\n", id="the-last-component-of-a-derived-type"),
         ],
     )
     def test_keeps_a_line_from_running_on_from_the_one_before(self, run_on_ctx, text, key, written) -> None:
@@ -296,6 +311,46 @@ class TestRemoveEntryNode:
 
         assert container.children == [before, block]
         assert block.children == [kept]
+
+    def test_unlinks_the_entry_itself_and_not_an_earlier_one_of_its_shape(self, join_ctx) -> None:
+        """Test that the entry is found by identity, as a ``Tree`` equals any of its shape.
+
+        Found by equality, the first was unlinked and the blank before the second kept.
+        """
+        tree = join_ctx.lark.parse("a = 1 ,a = 1\n", start="start")
+        AddParent().visit(tree)
+        line = tree.children[0]
+        first, second = (child for child in line.children if isinstance(child, Tree) and child.data == "key_value")
+
+        remove_entry_node(second, join_ctx.info, join_ctx.reconstructor)
+
+        assert line.children[0] is first
+        assert join_ctx.reconstructor.reconstruct(tree) == "a = 1\n"
+
+    def test_joins_no_line_to_a_token_before_it(self, join_ctx) -> None:
+        """Test that a line losing its first entry after a token takes in nothing."""
+        doomed, kept = entry_node("key_value", "a"), entry_node("key_value", "b")
+        line = Tree("line", [doomed, kept])
+        container = Tree("start", [Token("T", "x"), line])
+        AddParent().visit(container)
+
+        remove_entry_node(doomed, FakeInfo(), join_ctx.reconstructor)
+
+        assert container.children == [Token("T", "x"), line]
+        assert line.children == [kept]
+
+    def test_joins_no_line_to_a_line_of_another_rule(self, join_ctx) -> None:
+        """Test that only a line of the same rule takes the rest of the line after it."""
+        before = Tree("other", [entry_node("key_value", "a")])
+        doomed, kept = entry_node("key_value", "b"), entry_node("key_value", "c")
+        line = Tree("line", [doomed, kept])
+        container = Tree("start", [before, line])
+        AddParent().visit(container)
+
+        remove_entry_node(doomed, FakeInfo(), join_ctx.reconstructor)
+
+        assert container.children == [before, line]
+        assert line.children == [kept]
 
     def test_unlinks_the_first_entry_of_a_container_with_no_parent(self, join_ctx) -> None:
         """Test the top of the tree, which has no line before it to join."""
