@@ -477,12 +477,17 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   ruamel.yaml writes whole stays apart from its neighbours. `parse` itself is unchanged, and
   still refuses a stream.
 - **A key a YAML mapping repeats is read only where its value is the same each time** (#93).
-  Every `_round_trip_yaml` loads with `_RepeatedKeyConstructor`, which compares the two by
-  `repr`, since `==` takes `1`, `1.0` and `True` for one value; any other repeat is still
-  ruamel.yaml's `DuplicateKeyError`, because ruamel.yaml would keep the first value and PyYAML
-  keeps the last. Don't switch on `allow_duplicate_keys`, which takes any repeat and keeps the
-  first. An edit of the key needs nothing of its own: the patched text gives the key two values,
-  or keeps it, so it does not read as the configuration and ruamel.yaml writes it whole.
+  Every `_round_trip_yaml` loads with `_RepeatedKeyConstructor`, which compares the keys and
+  the values by `_identity`: a scalar's base type and repr, a collection's tag too. Not `==`,
+  which takes `1`, `1.0` and `True` for one value, nor `repr`, which takes `&x true` for `1`
+  and drops a collection's tag. Any other repeat is still ruamel.yaml's `DuplicateKeyError`,
+  because ruamel.yaml would keep the first value and PyYAML keeps the last. Don't switch on
+  `allow_duplicate_keys`, which takes any repeat and keeps the first. The constructor records
+  the rows a block mapping's repeat spans (`_end_row`: an empty value and an alias carry the
+  marks of other text), which `parse` keeps as `YAMLConfig._repeats`. `_patch` matches none of
+  them, or one in ruamel.yaml's spelling pairs with the dump's line and an edit elsewhere
+  rewrites the file; and an edit of the key, which the repeat would undo, is patched into the
+  text without them, so the comments after a repeat, which ruamel.yaml drops with it, stay.
 - `ConfigParser.parse` appends a `"\n"` to the input before parsing (so grammars need not
   handle a missing final newline), and `Config.__str__` strips one trailing newline back off.
 - **`ConfigStore` owns the tree; `Config` owns the dict.** The store keeps `refs`, one

@@ -859,9 +859,13 @@ def test_parse_not_a_mapping(parser, text) -> None:
         pytest.param("a: 1\nb: 2\na: 1  # again\n", "a: 1\nb: 2\n", id="scalar"),
         pytest.param("a: 16\nb: 2\na: 0x10\n", "a: 16\nb: 2\n", id="another-notation"),
         pytest.param("a: 'x'\nb: 2\na: x\n", "a: 'x'\nb: 2\n", id="quoted"),
+        pytest.param("a: &x true\nb: 2\na: true\n", "a: true\nb: 2\n", id="anchored-bool"),
         pytest.param("a: !t 2\nb: 2\na: !t 2\n", "a: !t 2\nb: 2\n", id="tagged-scalar"),
         pytest.param("a: .nan\nb: 2\na: .nan\n", "a: .nan\nb: 2\n", id="nan"),
         pytest.param("a:\n  x: [1, 2]\nb: 2\na:\n  x: [1, 2]\n", "a:\n  x: [1, 2]\nb: 2\n", id="collection"),
+        pytest.param("a: !t {x: 1}\nb: 2\na: !t {x: 1}\n", "a: !t {x: 1}\nb: 2\n", id="tagged-collection"),
+        pytest.param("a: !!set {? 1}\nb: 2\na: !!set {? 1}\n", "a: !!set {? 1}\nb: 2\n", id="set"),
+        pytest.param("m: {a: 1, b: 2, a: 1}\n", "m: {a: 1, b: 2}\n", id="flow-mapping"),
     ],
 )
 def test_parse_reads_a_key_written_again_with_the_same_value(parser: YAMLParser, text: str, once: str) -> None:
@@ -881,48 +885,121 @@ def test_parse_reads_a_key_written_again_with_the_same_value(parser: YAMLParser,
         pytest.param("a: 1\nb: 2\na: 2\n", id="another-value"),
         pytest.param("a: 1\nb: 2\na: 1.0\n", id="float"),
         pytest.param("a: 1\nb: 2\na: true\n", id="bool"),
+        pytest.param("a: &x true\nb: 2\na: 1\n", id="anchored-bool"),
+        pytest.param("a: [&x true, 2]\nb: 2\na: [1, 2]\n", id="anchored-bool-in-a-list"),
         pytest.param("a: !t 2\nb: 2\na: !u 2\n", id="another-tag"),
+        pytest.param("a: {x: 1}\nb: 2\na: !t {x: 1}\n", id="tagged-collection"),
+        pytest.param("a: !t [1]\nb: 2\na: !u [1]\n", id="collection-of-another-tag"),
         pytest.param("a:\n  x: 1\nb: 2\na:\n  x: 2\n", id="collection"),
+        pytest.param("a: !!set {? 1}\nb: 2\na: !!set {? 1.0}\n", id="set"),
+        pytest.param("1: a\ntrue: a\n", id="another-key"),
     ],
 )
 def test_parse_refuses_a_key_written_again_with_another_value(parser: YAMLParser, text: str) -> None:
     """Test that a key given two values is refused, which readers take differently.
 
-    ruamel.yaml would keep the first value and PyYAML keeps the last; ``1 == 1.0 == True``.
+    ruamel.yaml would keep the first value and PyYAML keeps the last; ``1 == 1.0 == True``,
+    and a collection's repr has no tag. Keys ``1`` and ``true`` are two, a dict's one.
     """
     with pytest.raises(DuplicateKeyError):
         parser.parse(text)
 
 
 @pytest.mark.parametrize(
-    ("edit", "expected"),
+    ("text", "repeats"),
+    [
+        pytest.param("a:\nb: 2\na:\n# about c\nc: 3\n", ["a:"], id="null"),
+        pytest.param("a: 1\nb: 2\na: 1", ["a: 1"], id="no-final-newline"),
+        pytest.param("a: &x 1\nb: 2\na: *x\nc: 3\n", ["a: *x"], id="alias"),
+        pytest.param("a: |\n  t\n  # t\nb: 2\na: |\n  t\n  # t\n# c\n", ["a: |", "  t", "  # t"], id="block-scalar"),
+        pytest.param(
+            "a:\n  x: &y 1\n  z: 1\nb: 2\na:\n  x: 1\n  z: *y\n\n# c\n", ["a:", "  x: 1", "  z: *y"], id="mapping"
+        ),
+        pytest.param(
+            "a:\n  - [1,\n     2]\nb: 2\na:\n  - [1,\n     2]\n# c\n", ["a:", "  - [1,", "     2]"], id="sequence"
+        ),
+        pytest.param("s:\n- a: 1\n  b: 2\n  a: 1\n- c: 3\n", ["  a: 1"], id="in-a-sequence"),
+        pytest.param("m: {a: 1, b: 2, a: 1}\n", [], id="flow-mapping"),
+    ],
+)
+def test_parse_records_the_lines_of_a_repeat(parser: YAMLParser, text: str, repeats: list[str]) -> None:
+    """Test that the lines a key is repeated on are recorded, value and all, and no others.
+
+    ruamel.yaml places an empty value where the next token starts, an alias where its anchor
+    is, and a block collection's end after the comments that follow it.
+    """
+    config = parser.parse(text)
+
+    assert [text.splitlines()[row] for row in sorted(config._repeats)] == repeats
+
+
+def test_parse_forgets_the_repeats_of_the_text_before(parser: YAMLParser) -> None:
+    """Test that a parse records the repeats of its own text only, not those read before."""
+    parser.parse("a: 1\nb: 2\na: 1\n")
+
+    assert parser.parse("a: 1\n")._repeats == frozenset()
+
+
+TEXT_WITH_A_REPEAT = "fields:\n    total_precip:\n    total_lprec:\n    total_precip:\n# c\nother: [ 1, 2 ]\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "edit", "expected"),
     [
         pytest.param(
+            TEXT_WITH_A_REPEAT,
             lambda c: c["fields"].__setitem__("new", None),
-            "fields:\n    total_precip:\n    total_lprec:\n    new:\n    total_precip:\nother: [ 1, 2 ]\n",
+            "fields:\n    total_precip:\n    total_lprec:\n    new:\n    total_precip:\n# c\nother: [ 1, 2 ]\n",
             id="another-key",
         ),
         pytest.param(
+            "x: [1,2]\nb: 2\nx: [1, 2]\nc: [ 3, 4 ]  # keep\n",
+            lambda c: c.__setitem__("b", 5),
+            "x: [1,2]\nb: 5\nx: [1, 2]\nc: [ 3, 4 ]  # keep\n",
+            id="another-key-next-to-a-repeat-in-ruamel-yamls-spelling",
+        ),
+        pytest.param(
+            TEXT_WITH_A_REPEAT,
             lambda c: c["fields"].__setitem__("total_precip", 3),
-            "fields:\n    total_precip: 3\n    total_lprec:\nother: [1, 2]\n",
+            "fields:\n    total_precip: 3\n    total_lprec:\n# c\nother: [ 1, 2 ]\n",
             id="the-key",
         ),
         pytest.param(
+            TEXT_WITH_A_REPEAT,
             lambda c: c["fields"].__delitem__("total_precip"),
-            "fields:\n    total_lprec:\nother: [1, 2]\n",
+            "fields:\n    total_lprec:\n# c\nother: [ 1, 2 ]\n",
             id="the-key-deleted",
+        ),
+        pytest.param(
+            "a: 1\nb: 2\na: 1\n# about c\nc: 3\n",
+            lambda c: c.__setitem__("a", 5),
+            "a: 5\nb: 2\n# about c\nc: 3\n",
+            id="the-key-before-a-comment",
+        ),
+        pytest.param(
+            "m:\n  k: 1\n  j: 2\n  k: 1\n  # note on l\n  l: 3\n",
+            lambda c: c["m"].__delitem__("k"),
+            "m:\n  j: 2\n  # note on l\n  l: 3\n",
+            id="the-key-before-a-comment-deleted",
+        ),
+        pytest.param(
+            "m: {a: 1, b: 2, a: 1}\nz: [ 1 ]\n",
+            lambda c: c["m"].__setitem__("a", 5),
+            "m: {a: 5, b: 2}\nz: [1]\n",
+            id="the-key-in-a-flow-mapping",
         ),
     ],
 )
-def test_an_edit_of_a_key_written_again_writes_it_once(
-    parser: YAMLParser, edit: Callable[[YAMLConfig], object], expected: str
+def test_an_edit_of_a_key_written_again_leaves_out_the_repeat(
+    parser: YAMLParser, text: str, edit: Callable[[YAMLConfig], object], expected: str
 ) -> None:
-    """Test that the repeated key is kept through other edits, and written once by its own.
+    """Test that a repeat is kept through other edits, and left out by an edit of its key.
 
-    The text with one of its lines changed would give it two values, or keep it, so
-    ruamel.yaml writes the whole configuration, in its spelling (``[1, 2]``).
+    Its lines are matched with none ruamel.yaml writes, and with its key changed would give
+    it two values, or keep it; what follows them, a comment included, stays. In braces, it
+    shares a line that ruamel.yaml writes otherwise, so ruamel.yaml writes the whole text.
     """
-    config = parser.parse("fields:\n    total_precip:\n    total_lprec:\n    total_precip:\nother: [ 1, 2 ]\n")
+    config = parser.parse(text)
     edit(config)
 
     assert str(config) == expected
