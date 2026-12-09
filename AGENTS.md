@@ -93,6 +93,7 @@ src/access/config/
                         every value untyped text, ignore marks in the key) + RoseConfig,
                         the Config it returns (active, enable, ignore)
   yaml_config.py        YAMLParser         (thin wrapper over ruamel.yaml, its text patched)
+                        + YAMLStream, the documents of a text parse_all reads
   json_config.py        JSONParser         (thin wrapper over json, its layout detected)
 
   parallel_domain.py      Domain, DomainDecompositionSpec
@@ -332,8 +333,9 @@ def iter_grids(cls, ndim: int, n_ranks: int) -> Iterator[MPICartesianGrid]:
   modules; the parser half's internals are shorter, as the next bullet says.
 - **How much to write in the parser half.** The public API (`Config`, `ConfigList`,
   `ConfigRecord`, `ConfigBlockList`, `ConfigParser` and its properties, the parser classes,
-  `YAMLParser`/`YAMLConfig`, `UnsupportedEntryError`) and every module docstring get the full
-  treatment. A package-internal function keeps its summary, explanatory paragraphs, `Raises:`
+  `YAMLParser`/`YAMLConfig`/`YAMLStream`, `UnsupportedEntryError`) and every module
+  docstring get the full treatment. A package-internal function keeps its summary,
+  explanatory paragraphs, `Raises:`
   and `Examples:` and drops `Args:`/`Returns:`/`Yields:`, putting a contract the annotations
   miss (what `None` means, an ordering) in a sentence. A private helper (`_name`) is a summary
   and at most two more lines. **Design rationale is written once, concisely**, in the module
@@ -462,8 +464,18 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   never written over in place.
   Both are written three times (`ConfigParser`/`Config`, and the YAML and JSON pairs, with
   `SavesAtomically` in `conftest.py` testing each `save`) because those two modules import
-  nothing from the package. `run_in_ascii_locale` in `conftest.py` runs a check
+  nothing from the package; `YAMLParser.load_all` and `YAMLStream.save` share the YAML copy,
+  `_read_file` and `_write_file`. `run_in_ascii_locale` in `conftest.py` runs a check
   in a Python whose default encoding is ASCII: in-process, UTF-8 mode can hide the difference.
+- **A YAML text of several documents is split, and each part parsed by `parse`.**
+  `YAMLParser.parse_all` takes the ends from the `DocumentEndEvent`s of ruamel.yaml's events:
+  an implicit end is where the next document begins, at the start of a line, and an explicit
+  one is moved past the rest of its `...` line, so a key added first in the next document is a
+  line of its own. Don't take ruamel.yaml's `load_all` documents instead: one can differ from
+  what its part reads as alone, which `__str__` compares it with. Each document is dumped with
+  the `---` and `...` its part has (`YAMLConfig._explicit`, set on its `yaml` too), so one
+  ruamel.yaml writes whole stays apart from its neighbours. `parse` itself is unchanged, and
+  still refuses a stream.
 - `ConfigParser.parse` appends a `"\n"` to the input before parsing (so grammars need not
   handle a missing final newline), and `Config.__str__` strips one trailing newline back off.
 - **`ConfigStore` owns the tree; `Config` owns the dict.** The store keeps `refs`, one

@@ -31,6 +31,7 @@ from access.config import (
 | `field_table` (legacy format) | `FieldTableParser` | any case; held in lower case |
 | `rose-suite.conf`, `rose-app.conf` | `RoseConfParser` | exact; `!` marks are part of the key |
 | `config.yaml`, any YAML | `YAMLParser` | exact |
+| payu `manifests/*.yaml`, any YAML of several documents | `YAMLParser`, with `load_all` | exact |
 | any JSON | `JSONParser` | exact |
 
 There is no detection by file name: choose the parser.
@@ -54,6 +55,17 @@ text. A parse error from `load` carries a note naming the file.
 The result is a `dict`: a `Config` for the grammar parsers (a block is a nested `Config`, a list
 a `ConfigList`), a `YAMLConfig` or a `JSONConfig` for the other two. Read with `[]`, `.get`, `in`.
 A key written without a value reads as `None`.
+
+A YAML file of several documents, such as a payu manifest (a header, `---`, then the files and
+their hashes), is refused by `load` and read by `load_all` (`parse_all` for a text): a
+`YAMLStream`, which is a tuple of one `YAMLConfig` per document, in order. Edit the documents;
+`str` and `save` write the whole file, changed only where you edited it.
+
+```python
+header, files = stream = YAMLParser().load_all("manifests/input.yaml")
+files["work/INPUT/grid.nc"]["hashes"]["md5"] = new_md5
+stream.save("manifests/input.yaml")
+```
 
 Two shapes to expect:
 

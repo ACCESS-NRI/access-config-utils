@@ -46,7 +46,7 @@ from access.config.parallel_layouts import iter_layouts
 from access.config.parallel_mpi_grid import MPICartesianGrid
 from access.config.parser import ConfigParser
 from access.config.rose_conf import RoseConfig, RoseConfParser
-from access.config.yaml_config import YAMLConfig, YAMLParser
+from access.config.yaml_config import YAMLConfig, YAMLParser, YAMLStream
 
 __all__ = [
     "Config",
@@ -63,6 +63,7 @@ __all__ = [
     "UnsupportedEntryError",
     "YAMLConfig",
     "YAMLParser",
+    "YAMLStream",
     "NUOPCParser",
     "NUOPCRunSeqParser",
     "RoseConfig",

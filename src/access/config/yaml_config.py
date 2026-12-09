@@ -14,6 +14,11 @@ values (``True`` as ``true``, ``[ 1, 2 ]`` as ``[1, 2]``). So the parser reads t
 indentation off the text first and dumps with that, and the configuration keeps the text it
 was read from: an untouched configuration is written back as that text, and an edited one
 as that text with only the lines that changed replaced.
+
+A text can hold several documents, as payu's manifests do. The parser splits it where
+ruamel.yaml says each document ends and reads each part as a text of its own, so that each
+document keeps its own text, and the stream is written back as those texts one after the
+other.
 """
 
 from __future__ import annotations
@@ -25,12 +30,17 @@ import re
 import stat
 import sys
 import tempfile
+from collections.abc import Callable
 from io import StringIO
+from itertools import pairwise
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from ruamel.yaml import YAML, CommentedMap
+from ruamel.yaml.events import DocumentEndEvent, DocumentStartEvent
 from ruamel.yaml.representer import RoundTripRepresenter
+
+_T = TypeVar("_T")
 
 # Indentation used where the text does not show it, e.g. a file with no nested mapping or
 # no block sequence. A sequence's dash is indented by two, as in the ACCESS configurations.
@@ -44,6 +54,9 @@ _TRAILING_COMMENT = re.compile(r"\s+#.*$")
 _FLOW_BRACKET_SPACES = re.compile(r"(?<=[\[{]) +| +(?=[\]}])")
 _BOOLEAN = re.compile(r"(?<![\w.])(?:True|TRUE|False|FALSE)(?![\w.])")
 _NULL_VALUE = re.compile(r"([:-]) (?:null|Null|NULL|~)(?= #|$)")
+
+# The rest of a line, and the line break that ends it, as YAML breaks lines.
+_REST_OF_LINE = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)")
 
 
 def _round_trip_yaml(indent: dict[str, int] | None = None) -> YAML:
@@ -170,9 +183,9 @@ def _patch(text: str, before: str, after: str) -> str | None:
     near them, or one of them added or removed, can replace one that did not change. The
     lines written end as the text's do, and a text with no final newline is given none.
     """
-    newline = "\r\n" if "\r\n" in text else "\n"
+    newline = "\r\n" if "\r\n" in text else "\r" if "\r" in text and "\n" not in text else "\n"
     # a text with no final newline is given one to insert lines after, taken off at the end
-    missing = not text.endswith("\n")
+    missing = not text.endswith(("\n", "\r"))
     if missing:
         text += newline
     lines, dumped, new = (part.splitlines(keepends=True) for part in (text, before, after))
@@ -232,6 +245,17 @@ def _dump(data: CommentedMap, yaml: YAML | None) -> str:
     output = StringIO("")
     (yaml if yaml is not None else _round_trip_yaml()).dump(data, output)
     return output.getvalue()
+
+
+def _read_file(path: str | os.PathLike[str], parse: Callable[[str], _T]) -> _T:
+    """Return what *parse* makes of the text of the file at *path*, as ``load`` says."""
+    with Path(path).open(encoding="utf-8", newline="") as stream:
+        text = stream.read()
+    try:
+        return parse(text)
+    except Exception as error:
+        error.add_note(f"while reading {path}")
+        raise
 
 
 def _write_file(path: str | os.PathLike[str], text: str, follow_symlinks: bool, atomic: bool) -> None:
@@ -294,6 +318,10 @@ class YAMLConfig(CommentedMap):
     written out by ruamel.yaml instead when it does not, or when a changed line cannot be
     placed in it.
 
+    A document of a stream, as ``YAMLParser.parse_all`` reads it, is written out with the
+    ``---`` that starts it and the ``...`` that ends it where its text has them, by
+    ruamel.yaml too, so that the documents of the stream stay apart.
+
     Attributes:
         yaml (YAML | None): The instance the configuration is written back out with. One
             with ruamel.yaml's default indentation when ``None``. A setting changed on it
@@ -302,6 +330,9 @@ class YAMLConfig(CommentedMap):
 
     yaml: YAML | None = None
     _text: str | None = None  # The text the configuration was read from, if any.
+    # Whether that text starts the document with "---" and ends it with "...", as the
+    # parser sets ``explicit_start`` and ``explicit_end`` for a document of a stream.
+    _explicit: tuple[bool, bool] = (False, False)
 
     def __str__(self) -> str:
         dumped = _dump(self, self.yaml)
@@ -309,7 +340,9 @@ class YAMLConfig(CommentedMap):
             return dumped
         # the configuration as it was read, written as the parser set it up to be, shows
         # what has changed: the data, or the settings of ``yaml``
-        before = _dump(_round_trip_yaml().load(self._text), _round_trip_yaml(guess_indent(self._text)))
+        read = _round_trip_yaml(guess_indent(self._text))
+        read.explicit_start, read.explicit_end = self._explicit
+        before = _dump(_round_trip_yaml().load(self._text), read)
         if dumped == before:
             return self._text
         patched = _patch(self._text, before, dumped)
@@ -356,6 +389,7 @@ class YAMLConfig(CommentedMap):
         """Override method so that a copy is written back out like the original."""
         t.yaml = self.yaml
         t._text = self._text
+        t._explicit = self._explicit
         return super().copy_attributes(t, memo)
 
 
@@ -363,6 +397,41 @@ class YAMLConfig(CommentedMap):
 # CommentedMap needs registering too. Otherwise dumping it falls through to the representer
 # for unknown objects, whose error message calls __str__, which dumps it again, and so on.
 RoundTripRepresenter.add_representer(YAMLConfig, RoundTripRepresenter.represent_dict)
+
+
+class YAMLStream(tuple[YAMLConfig, ...]):
+    """Class to store the documents of a YAML text, in order.
+
+    ``YAMLParser.parse_all`` returns one. Each document is a ``YAMLConfig``, read from its
+    own part of the text and edited as the configuration ``YAMLParser.parse`` returns is.
+    The stream is written out as the text of each document in turn, so a stream that has not
+    changed is written back as it was read, separators and all, and an edit changes only the
+    lines it changes, in the document it changes.
+
+    The stream is a tuple: its documents can be edited, but not added, removed or reordered,
+    since the text that parts two documents is in the text of one of them.
+    """
+
+    def __str__(self) -> str:
+        return "".join(str(document) for document in self)
+
+    def save(self, path: str | os.PathLike[str], *, follow_symlinks: bool = True, atomic: bool = False) -> None:
+        """Write the stream to the file at *path*, as ``str`` gives it.
+
+        The file is written as ``YAMLConfig.save`` writes a configuration: as UTF-8, not at
+        all if it already holds the text, and otherwise replaced whole or not at all.
+
+        Args:
+            path (str | os.PathLike[str]): The file to write, replaced if it exists.
+            follow_symlinks (bool): Whether a symbolic link at *path* is followed, and the
+                file it points to replaced, or replaced itself.
+            atomic (bool): Whether a file that cannot be replaced whole, because no new file
+                can be made in its directory, is refused rather than written over in place.
+
+        Raises:
+            OSError: If the file cannot be written.
+        """
+        _write_file(path, str(self), follow_symlinks, atomic)
 
 
 class YAMLParser:
@@ -374,6 +443,9 @@ class YAMLParser:
     def parse(self, stream: str) -> YAMLConfig:
         """Parse the given text.
 
+        A text of several documents is refused, with the ``ComposerError`` of ruamel.yaml:
+        ``parse_all`` reads it.
+
         Args:
             stream (str): The text to parse.
 
@@ -384,6 +456,9 @@ class YAMLParser:
         Raises:
             TypeError: If the top level of the text is not a mapping.
         """
+        # ruamel.yaml goes on reading with the version of a "%YAML" directive it read, in a
+        # text that does not start with "---"
+        self.parser.version = None
         config = self.parser.load(stream)
         if not isinstance(config, CommentedMap):
             raise TypeError(f"The top level of a YAML configuration must be a mapping, not {type(config).__name__}")
@@ -391,6 +466,54 @@ class YAMLParser:
         config.yaml = _round_trip_yaml(guess_indent(stream))
         config._text = stream
         return config
+
+    def parse_all(self, stream: str) -> YAMLStream:
+        """Parse every document of the given text, in order.
+
+        A text can hold several documents, each begun with ``---`` or ended with ``...``, as
+        payu's manifests do: a header, then the files and their hashes. ``parse`` refuses
+        such a text. Here each document is parsed from its own part of the text, as
+        ``parse`` parses a text that holds it alone. A part runs to the end of the line
+        holding the ``...`` that ends its document, if it has one, or else to where the next
+        document begins. What sits between two documents, such as comments and directives,
+        belongs to one of them, and is written back out with it, unless ruamel.yaml has to
+        write that document whole, which drops what stands before its ``---``.
+
+        ruamel.yaml reports an error in the syntax of the text at its place in the text, but
+        one in what a document holds, such as a key written twice, at its place in the
+        document's part.
+
+        Args:
+            stream (str): The text to parse.
+
+        Returns:
+            YAMLStream: The documents, each written back out as its part of the text with
+                only the lines that change replaced.
+
+        Raises:
+            TypeError: If the top level of a document is not a mapping, or the text holds
+                no document.
+        """
+        # A YAML of its own, as reading a directive changes the version of the one reading.
+        events = [
+            event
+            for event in _round_trip_yaml().parse(stream)
+            if isinstance(event, (DocumentStartEvent, DocumentEndEvent))
+        ]
+        # Each part ends where a line starts, so a line added at the start of the next one
+        # is a line of its own: a document without "..." ends where the next one begins.
+        ends = [
+            _REST_OF_LINE.match(stream, end.end_mark.index).end() if end.explicit else end.end_mark.index
+            for end in events[1:-1:2]
+        ]
+        bounds = [0, *ends, len(stream)]
+        # Not the documents of ruamel.yaml's load_all: one can differ from what its part
+        # reads as alone (a blank line before "---"), which __str__ compares it with.
+        documents = YAMLStream(self.parse(stream[start:end]) for start, end in pairwise(bounds))
+        for document, start, end in zip(documents, events[::2], events[1::2], strict=True):
+            document._explicit = (start.explicit, end.explicit)
+            document.yaml.explicit_start, document.yaml.explicit_end = document._explicit
+        return documents
 
     def load(self, path: str | os.PathLike[str]) -> YAMLConfig:
         """Read the file at *path* and parse its text.
@@ -408,10 +531,22 @@ class YAMLParser:
             OSError: If the file cannot be read. Any error ``parse`` raises for its text is
                 raised as it is, with a note naming the file.
         """
-        with Path(path).open(encoding="utf-8", newline="") as stream:
-            text = stream.read()
-        try:
-            return self.parse(text)
-        except Exception as error:
-            error.add_note(f"while reading {path}")
-            raise
+        return _read_file(path, self.parse)
+
+    def load_all(self, path: str | os.PathLike[str]) -> YAMLStream:
+        """Read the file at *path* and parse every document of its text.
+
+        The file is read as ``load`` reads it.
+
+        Args:
+            path (str | os.PathLike[str]): The file to read.
+
+        Returns:
+            YAMLStream: The documents, as ``parse_all`` returns them for the text of the
+                file.
+
+        Raises:
+            OSError: If the file cannot be read. Any error ``parse_all`` raises for its text
+                is raised as it is, with a note naming the file.
+        """
+        return _read_file(path, self.parse_all)

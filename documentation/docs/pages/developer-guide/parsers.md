@@ -189,4 +189,7 @@ punctuation that tells two syntaxes apart is kept in a rule of its own, which is
 None of this applies to `YAMLParser` and `JSONParser`, which wrap ruamel.yaml and `json`. Their
 configurations are the data of those libraries. While the data is unchanged, their `str` gives back
 the text it came from. After an edit, a YAML configuration replaces only the lines that changed in
-that text, and a JSON configuration writes its data again, in the style detected from the text.
+that text, and a JSON configuration writes its data again, in the style detected from the text. A
+YAML text of several documents is split where ruamel.yaml ends each of them, at the start of a line,
+and each part is parsed as a text of its own. Each document then writes back its own part, with the
+`---` and the `...` that the part has, even when ruamel.yaml writes the document whole.
