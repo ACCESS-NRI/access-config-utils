@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from ruamel.yaml import YAML, CommentedMap
+from ruamel.yaml.comments import TaggedScalar
 from ruamel.yaml.events import DocumentEndEvent, DocumentStartEvent
 from ruamel.yaml.representer import RoundTripRepresenter
 
@@ -232,12 +233,38 @@ def _patch(text: str, before: str, after: str) -> str | None:
     return patched.removesuffix(newline) if missing else patched
 
 
+def _comparable(data: Any) -> Any:
+    """Return *data* as ``==`` can compare it, a tagged scalar as its tag and value.
+
+    ruamel.yaml's ``TaggedScalar`` defines no ``__eq__``, so two loads of one are unequal.
+    """
+    if isinstance(data, dict):
+        return {_comparable(key): _comparable(value) for key, value in data.items()}
+    if isinstance(data, list):
+        return [_comparable(item) for item in data]
+    if isinstance(data, TaggedScalar):
+        return (TaggedScalar, str(data.tag), data.value)
+    return data
+
+
 def _reads_as(text: str, config: CommentedMap) -> bool:
     """Return whether *text* reads as the same data as *config*."""
     try:
-        return _round_trip_yaml().load(text) == config
+        return _comparable(_round_trip_yaml().load(text)) == _comparable(config)
     except Exception:  # a text that does not even read is not the configuration
         return False
+
+
+def _head(text: str, marker: bool) -> str:
+    """Return the comments and directives before the ``---`` that starts *text*'s document.
+
+    With *marker*, that ``---`` follows them, on a line of its own. Nothing stands before a
+    document that no ``---`` starts.
+    """
+    start = next(event for event in _round_trip_yaml().parse(text) if isinstance(event, DocumentStartEvent))
+    if not start.explicit:
+        return ""
+    return text[: start.start_mark.index] + ("---\n" if marker else "")
 
 
 def _dump(data: CommentedMap, yaml: YAML | None) -> str:
@@ -314,9 +341,13 @@ class YAMLConfig(CommentedMap):
     A configuration read from a text is written back out as that text, with only the lines
     that changed replaced, so that the lines that did not change keep the indentation, the
     spacing and the spelling of the text, which ruamel.yaml would write its own way. That
-    text is checked to read as the configuration does, and the whole configuration is
-    written out by ruamel.yaml instead when it does not, or when a changed line cannot be
-    placed in it.
+    text is checked to read as the configuration does, a tagged value compared by its tag
+    and value, and the whole configuration is written out by ruamel.yaml instead when it
+    does not, or when a changed line cannot be placed in it. ruamel.yaml does not write the
+    comments and directives that stand before the ``---`` starting the document, nor that
+    ``---``, so the text's are put before what it writes, as long as the whole still reads
+    as the configuration: under a ``%YAML 1.1`` directive, a value written for YAML 1.2 may
+    not.
 
     A document of a stream, as ``YAMLParser.parse_all`` reads it, is written out with the
     ``---`` that starts it and the ``...`` that ends it where its text has them, by
@@ -346,7 +377,12 @@ class YAMLConfig(CommentedMap):
         if dumped == before:
             return self._text
         patched = _patch(self._text, before, dumped)
-        return patched if patched is not None and _reads_as(patched, self) else dumped
+        if patched is not None and _reads_as(patched, self):
+            return patched
+        # ruamel.yaml writes neither what stands before the document's "---" nor, unless
+        # ``explicit_start`` is set, the "---" itself
+        head = _head(self._text, not dumped.startswith("---"))
+        return head + dumped if head and _reads_as(head + dumped, self) else dumped
 
     def save(self, path: str | os.PathLike[str], *, follow_symlinks: bool = True, atomic: bool = False) -> None:
         """Write the configuration to the file at *path*, as ``str`` gives it.
@@ -476,8 +512,7 @@ class YAMLParser:
         ``parse`` parses a text that holds it alone. A part runs to the end of the line
         holding the ``...`` that ends its document, if it has one, or else to where the next
         document begins. What sits between two documents, such as comments and directives,
-        belongs to one of them, and is written back out with it, unless ruamel.yaml has to
-        write that document whole, which drops what stands before its ``---``.
+        belongs to one of them, and is written back out with it.
 
         ruamel.yaml reports an error in the syntax of the text at its place in the text, but
         one in what a document holds, such as a key written twice, at its place in the

@@ -135,6 +135,13 @@ list, written `- - a`. A file that is indented in the same way throughout, like 
 then keeps its indentation. A file that mixes several indentations comes back with one of them. In
 both cases, every value is spelled in ruamel.yaml's way.
 
+ruamel.yaml does not write what stands before the `---` that starts the document, such as comments
+and directives like `%YAML 1.2`, nor the `---` itself. `str` puts back those of the file in front of
+what ruamel.yaml writes, as long as the text then still reads as the same data. Under a `%YAML 1.1`
+directive, it may not: ruamel.yaml writes values for YAML 1.2, and YAML 1.1 reads some of them
+differently, such as the string `yes`, which it reads as true. ruamel.yaml's text is then written
+alone.
+
 The top level of the file has to be a mapping. Anything else raises `TypeError`.
 
 ### Files of several documents
@@ -198,12 +205,9 @@ and directives like `%YAML 1.2`, is in the part of one of them, and is written b
 writes the text of each document in turn, so only the lines that changed differ from the file, and
 `save` writes that text to a file, as the `save` of a configuration does. When ruamel.yaml has to
 write a document whole, it writes the `---` and the `...` that the document has in the file too, so
-the documents stay apart. It does not write what stands before the `---`, though, so the comments and
-directives there are lost, as they are when `parse` reads a file that has them. A document that uses
-a tag shorthand that a `%TAG` directive declares, such as `!e!foo`, is written whole after any edit,
-and the file then no longer reads, because the shorthand is kept and its directive is not. You can
-edit the documents, but you cannot add, remove or reorder them, because what separates two
-documents is in the text of one of them.
+the documents stay apart, and `str` puts back what stands before the `---`, as it does for a file of
+one document. You can edit the documents, but you cannot add, remove or reorder them, because what
+separates two documents is in the text of one of them.
 
 Every document has to be a mapping, and a file with no document, or with an empty document, raises
 `TypeError`. ruamel.yaml reports an error in the syntax at its line in the file. An error in the
