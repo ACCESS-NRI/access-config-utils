@@ -211,7 +211,12 @@ class ConfigParser(ABC):
 
         Returns:
             Config: instance of the Config class storing the parsed data.
+
+        Raises:
+            ValueError: If ``null_values`` is neither ``"replace"`` nor ``"keep"``.
         """
+        if self.null_values not in ("replace", "keep"):
+            raise ValueError(f"null_values must be 'replace' or 'keep', not {self.null_values!r}")
         ctx = ParseContext(
             compile_grammar(self.grammar, self.algorithm),
             self.entry_templates,

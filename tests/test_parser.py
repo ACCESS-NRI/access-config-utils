@@ -116,6 +116,18 @@ def test_a_parser_whose_nulls_keep_a_value_reads_the_earlier_one() -> None:
     assert config["a"] == 1
 
 
+def test_a_null_values_policy_that_does_not_exist() -> None:
+    """Test that a misspelt policy raises, rather than reading as ``"replace"``."""
+
+    class Misspelt(Parser):
+        @property
+        def null_values(self) -> str:
+            return "Keep"
+
+    with pytest.raises(ValueError, match="null_values must be 'replace' or 'keep', not 'Keep'"):
+        Misspelt().parse("a=1 a=")
+
+
 def test_a_parser_refuses_a_value_of_another_type_by_default(parser) -> None:
     """Test that, unless the parser was made to take one, a change of type raises."""
     config = parser.parse("a=1 b=2,3")

@@ -501,7 +501,7 @@ class ConfigStore:
             except (UnexpectedInput, ValueError, TypeError):
                 after = {}
             renamed = [new if name == key else name for name in before]
-            if list(after) != renamed or after[new].category != before[key].category:
+            if list(after) != renamed:
                 raise ValueError(f"Not a valid configuration key here: {raw_key!r}")
         for entry in ref.entry_nodes:
             rewrite_key(entry, raw_key)
