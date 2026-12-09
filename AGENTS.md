@@ -413,8 +413,9 @@ header in `__init__.py`. Structure is a review matter; line length is not.
     the one before the closing delimiter (`WS_END`), with a regex lookahead put together from
     the fragments above the grammar (`_KEY_AHEAD`, `_VALUE_AHEAD` and the rest). Each sits in a
     rule aliased to the node the plain terminal makes (`ws_more: WS_MORE -> ws`), so the reader
-    and the reconstructor see one kind of node. So does the comma ending a null that a list of
-    nulls goes on from, on a line a comma opens (`NULL_ON`); and the comment and blank lines
+    and the reconstructor see one kind of node. So does the comma ending a null that ends a line
+    the list goes on from (`NULL_ON`), which the comma ending the last null (`LAST_COMMA`)
+    never matches, so that their order does not decide; and the comment and blank lines
     between a group's name and a comma opening its first line are one terminal with that comma
     (`LEAD_COMMA`), since as empty lines they would be the body's before the comma was seen.
   - *Priorities order the terminals.* LALR's lexer takes the first that matches, where Earley's

@@ -81,6 +81,30 @@ class TestOneTokenOfLookahead:
         # A grammar is built twice, the first time to see which start rules it has.
         assert settled == {conflict: 2 * states for conflict, states in known.items()}
 
+    @pytest.mark.parametrize(
+        ("text", "terminal"),
+        [
+            (" ,\n 3", "NULL_ON"),
+            (",\n , ,", "NULL_ON"),
+            (" , ! one\n 'a'", "NULL_ON"),
+            (" ,\r\n 3", "NULL_ON"),
+            (" ,\n/", "LAST_COMMA"),
+            (" , b = 2", "LAST_COMMA"),
+            (" ,\n b = 2", "LAST_COMMA"),
+            (" , ! one\n/", "LAST_COMMA"),
+        ],
+    )
+    def test_a_comma_ending_a_null_is_either_the_last_or_one_going_on(self, parser, text, terminal) -> None:
+        """Test that ``LAST_COMMA`` and ``NULL_ON`` never match the same comma.
+
+        Both are offered in the same places at one priority, and Lark tries the longer
+        pattern first, so a change to either would otherwise decide which is read.
+        """
+        lark = compile_grammar(parser.grammar, parser.algorithm).lark
+        patterns = {t.name: t.pattern.to_regexp() for t in lark.terminals}
+
+        assert [name for name in ("LAST_COMMA", "NULL_ON") if re.match(patterns[name], text)] == [terminal]
+
 
 class TestGroupDelimiters:
     """``nml_start`` and ``nml_end``: how a namelist group opens and closes."""
@@ -370,15 +394,56 @@ class TestAssignmentForms:
         assert str(config) == source
 
     @pytest.mark.parametrize(
-        "text", ["V = 1, ,\n , B = 2", "V = 1, , ! one\n , B = 2", "V = 1, ,\r\n , B = 2", "V = 1, ,\n , ,"]
+        ("text", "expected"),
+        [
+            ("V = , 2", [None, 2]),
+            ("V(1:3) = , , 3", [None, None, 3]),
+            ("V=,2", [None, 2]),
+            ("V = , 2, , 4", [None, 2, None, 4]),
+            ("V = , 2 3", [None, 2, 3]),
+            ("V = , 2, ,", [None, 2, None]),
+            ("V = , 2*3", [None, 3, 3]),
+            ("V = , 2, B = 3", [None, 2]),
+        ],
     )
-    def test_a_comma_opening_the_line_after_a_value_and_its_nulls_is_refused(self, parser, text) -> None:
-        """Test that no comma may open the line after the last null of a list with a value.
+    def test_a_list_may_open_with_skipped_positions(self, parser, text, expected) -> None:
+        """Test that the comma after the "=" ends a null, and a value may follow it.
 
-        f90nml reads it as one null more; read as CICE's separator, it would be one fewer.
+        f90nml writes ``[None, 2]`` as ``v = , 2``.
         """
-        with pytest.raises(UnexpectedInput):
-            parser.parse(f"&L\n{text}\n/\n")
+        source = f"&L\n{text}\n/\n"
+        config = parser.parse(source)
+
+        assert config["L"]["V"] == expected
+        assert str(config) == source
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("V = 1, ,\n 3", {"V": [1, None, 3]}),
+            ("V = 1850, 2014, , ,\n , , ,", {"V": [1850, 2014, *[None] * 5]}),
+            ("V = 1, ,\n , 3", {"V": [1, None, None, 3]}),
+            ("V = 1, ,\n , B = 2", {"V": [1, None, None], "B": 2}),
+            ("V = 1, , ! one\n , B = 2", {"V": [1, None, None], "B": 2}),
+            ("V = 1, ,\n 3, ,\n 'a'", {"V": [1, None, 3, None, "a"]}),
+            ("V = 1,,\n3", {"V": [1, None, 3]}),
+            ("V = 1, , ! one\n 3", {"V": [1, None, 3]}),
+            ("V = 1, ,\r\n 3", {"V": [1, None, 3]}),
+            ("V = , ,\n 3", {"V": [None, None, 3]}),
+            ("V = ,\n 3", {"V": [None, 3]}),
+            ("V = , ,\n , 3", {"V": [None, None, None, 3]}),
+        ],
+    )
+    def test_a_run_of_nulls_ending_a_line_goes_on_to_the_next(self, parser, text, expected) -> None:
+        """Test that each comma is one position more, on whichever line, as f90nml reads it.
+
+        f90nml wraps a long list at its nulls, and reads a comma opening a line as a null.
+        """
+        source = f"&L\n{text}\n/\n"
+        config = parser.parse(source)
+
+        assert dict(config["L"]) == expected
+        assert str(config) == source
 
     @pytest.mark.parametrize(
         ("text", "expected"),
@@ -400,9 +465,10 @@ class TestAssignmentForms:
         assert dict(config["L"]) == expected
         assert str(config) == source
 
-    def test_a_list_of_nulls_over_several_lines_is_deleted_whole(self, parser) -> None:
+    @pytest.mark.parametrize("text", ["v(1:4) = , ,\n , ,", "v = 1, ,\n 3", "v = , ,\n 3", "v = 1, ,\n , , ,"])
+    def test_a_list_of_nulls_over_several_lines_is_deleted_whole(self, parser, text) -> None:
         """Test that its lines go with it, and the lines around it stay."""
-        config = parser.parse("&L\n a = 1\n v(1:4) = , ,\n , ,\n b = 2\n/\n")
+        config = parser.parse(f"&L\n a = 1\n {text}\n b = 2\n/\n")
 
         del config["L"]["V"]
 
@@ -417,6 +483,23 @@ class TestAssignmentForms:
             config["L"]["V"][1] = 9
 
         assert str(config) == "&L\n  v = 5, ,\n/\n"
+
+    @pytest.mark.parametrize(
+        ("source", "position", "written"),
+        [
+            ("&L\n  v = , 2\n/\n", 1, "&L\n  v = , 5\n/\n"),
+            ("&L\n  v = 1, ,\n  3\n/\n", 2, "&L\n  v = 1, ,\n  5\n/\n"),
+        ],
+    )
+    def test_a_value_after_nulls_is_written_in_place(self, parser, source, position, written) -> None:
+        """Test that the value after the nulls is rewritten, and a null cannot be."""
+        config = parser.parse(source)
+
+        config["L"]["V"][position] = 5
+        with pytest.raises(ValueError, match="unset"):
+            config["L"]["V"][position - 1] = 9
+
+        assert str(config) == written
 
     def test_two_assignments_on_a_line_need_no_comma(self, parser) -> None:
         """Test that a blank between values does not swallow the key that follows.
