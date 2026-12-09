@@ -380,8 +380,9 @@ class YAMLConfig(CommentedMap):
         if patched is not None and _reads_as(patched, self):
             return patched
         # ruamel.yaml writes neither what stands before the document's "---" nor, unless
-        # ``explicit_start`` is set, the "---" itself
-        head = _head(self._text, not dumped.startswith("---"))
+        # ``explicit_start`` is set, the "---" itself. A document of ``parse_all`` has it
+        # set for a "---", so one it does not write was taken out.
+        head = _head(self._text, not self._explicit[0] and not dumped.startswith("---"))
         return head + dumped if head and _reads_as(head + dumped, self) else dumped
 
     def save(self, path: str | os.PathLike[str], *, follow_symlinks: bool = True, atomic: bool = False) -> None:

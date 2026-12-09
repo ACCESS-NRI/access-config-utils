@@ -687,6 +687,12 @@ def test_parse_all_fills_an_empty_manifest(parser: YAMLParser) -> None:
             "# a\n%YAML 1.2\n---\na: [1, 2, 3]\n...\n# b\n%YAML 1.2\n---\nb: [1, 2, 3]\n",
             id="comments-and-directives",
         ),
+        pytest.param(
+            "# h\n---\na: [1,\n    2]\n",
+            lambda stream: (setattr(stream[0].yaml, "explicit_start", False), stream[0]["a"].append(3)),
+            "# h\na: [1, 2, 3]\n",
+            id="start-marker-taken-out",
+        ),
     ],
 )
 def test_parse_all_falls_back_to_ruamel_yaml_with_the_markers(
@@ -694,7 +700,8 @@ def test_parse_all_falls_back_to_ruamel_yaml_with_the_markers(
 ) -> None:
     """Test that a document ruamel.yaml writes whole keeps its markers, and stays apart.
 
-    It keeps what stands before its ``---`` too, which ruamel.yaml does not write.
+    It keeps what stands before its ``---`` too, which ruamel.yaml does not write, but not
+    the ``---`` once its ``yaml`` no longer writes one.
     """
     stream = parser.parse_all(text)
 
