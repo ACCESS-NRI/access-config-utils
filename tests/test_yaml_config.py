@@ -267,6 +267,70 @@ def test_copy_keeps_indentation(parser, copier) -> None:
     assert str(config) == text
 
 
+# A comment before the first entry of a nested collection, which ruamel.yaml records both
+# for the collection and for the key that holds it: in a mapping or a sequence of the top
+# level, or deeper down.
+LEADING_COMMENT = {
+    "mapping": "g:\n    # c\n    t: 1\n    u: 2\n",
+    "sequence": "g:\n    # c\n    - 1\n    - 2\n",
+    "deeper": "g:\n  - x\n  - h:\n      # c\n      - 1\n      - 2\n",
+}
+
+
+@pytest.mark.parametrize("layout", LEADING_COMMENT)
+@pytest.mark.parametrize("read", [YAMLParser.parse, YAMLParser.parse_all], ids=["config", "stream"])
+def test_deep_copy_writes_the_comment_before_a_nested_collection(
+    parser: YAMLParser, read: Callable[[YAMLParser, str], YAMLConfig | YAMLStream], layout: str
+) -> None:
+    """Test that a deep copy made after ``str`` writes the comment out every time.
+
+    The copy kept the original's mark: a mapping lost the comment, a sequence did not read.
+    """
+    text = LEADING_COMMENT[layout]
+    config = read(parser, text)
+    str(config)
+
+    duplicate = copy.deepcopy(config)
+
+    assert [str(duplicate), str(duplicate)] == [text, text]
+
+
+def test_deep_copy_writes_the_comment_after_a_dump_by_another_yaml_instance(parser: YAMLParser) -> None:
+    """Test that a dump that ``str`` did not make leaves no mark on a deep copy either."""
+    text = LEADING_COMMENT["sequence"]
+    config = parser.parse(text)
+    YAML().dump(config, StringIO())
+
+    assert str(copy.deepcopy(config)) == text
+
+
+@pytest.mark.parametrize(
+    ("layout", "value", "expected"),
+    [
+        pytest.param("mapping", {"v": 3}, "g:\n    # c\n    v: 3\n", id="mapping"),
+        pytest.param("sequence", [3, 4], "g:\n    # c\n    - 3\n    - 4\n", id="sequence"),
+    ],
+)
+def test_a_collection_assigned_to_a_key_after_str_keeps_its_comment(
+    parser: YAMLParser, layout: str, value: dict[str, int] | list[int], expected: str
+) -> None:
+    """Test that a collection that takes the place of one written out keeps its comment."""
+    config = parser.parse(LEADING_COMMENT[layout])
+    str(config)
+
+    config["g"] = value
+
+    assert [str(config), str(config)] == [expected, expected]
+
+
+def test_a_configuration_that_holds_itself_is_written_out(parser: YAMLParser) -> None:
+    """Test that a configuration that holds itself is written out with an alias."""
+    config = parser.parse("a: 1\n")
+    config["b"] = config
+
+    assert str(config) == "&id001\na: 1\nb: *id001\n"
+
+
 def test_round_trip_root_merge(parser) -> None:
     """Keys merged into the top level are not written out as keys of their own."""
     text = "defaults: &d\n  a: 1\n  b: 2\n<<: *d\nb: 3\n"

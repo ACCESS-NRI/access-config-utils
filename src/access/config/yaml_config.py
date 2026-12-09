@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from ruamel.yaml import YAML, CommentedMap
-from ruamel.yaml.comments import CommentedKeyMap, CommentedSet, TaggedScalar
+from ruamel.yaml.comments import Comment, CommentedKeyMap, CommentedSet, TaggedScalar
 from ruamel.yaml.events import DocumentEndEvent, DocumentStartEvent
 from ruamel.yaml.representer import RoundTripRepresenter
 
@@ -281,8 +281,38 @@ def _head(text: str, marker: bool) -> str:
     return text[: start.start_mark.index] + ("---\n" if marker else "")
 
 
+def _clear_marks(data: Any, seen: set[int]) -> None:
+    """Clear the marks ruamel.yaml leaves on the comments it writes, all through *data*.
+
+    *seen* holds the collections cleared, so that one reached twice, by an alias or by
+    holding itself, is cleared once.
+    """
+    if not isinstance(data, (dict, list)) or id(data) in seen:
+        return
+    seen.add(id(data))
+    comments = getattr(data, Comment.attrib, None)
+    # ruamel.yaml clears the collection's own record, so only those of its keys or items
+    # are cleared here: in the lists of the comments before a key, an item or a value,
+    # which hold the comments it marks
+    for record in comments.items.values() if comments is not None else []:
+        for entry in record:
+            if isinstance(entry, list):
+                for token in entry:
+                    token.reset()
+    for child in data.values() if isinstance(data, dict) else data:
+        _clear_marks(child, seen)
+
+
 def _dump(data: CommentedMap, yaml: YAML | None) -> str:
     """Return *data* as *yaml* writes it, or with ruamel.yaml's defaults if it is None."""
+    # ruamel.yaml marks a comment it writes before a collection, so as not to write it
+    # twice, and the next dump clears the mark through the collection's own record of its
+    # comments. A comment before the first entry of a nested collection is written from the
+    # record of the key that holds the collection, though, which is the same list only as
+    # the text was read: in a deep copy, or once another collection has taken the key's
+    # place, nothing clears the mark, and the dump leaves the comment out, or writes the
+    # sequence after it as text that does not read. So every mark is cleared first.
+    _clear_marks(data, set())
     output = StringIO("")
     (yaml if yaml is not None else _round_trip_yaml()).dump(data, output)
     return output.getvalue()
