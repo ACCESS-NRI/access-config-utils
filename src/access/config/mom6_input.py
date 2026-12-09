@@ -97,9 +97,10 @@ block: (key_value | key_list | empty_line)*
       | mom6_word
 
 // An unquoted word, which MOM6 reads as a string: "GRID_CONFIG = mosaic", a file name,
-// "GRID_FILE = ocean_hgrid.nc", or "REGRIDDING_COORDINATE_MODE = Z*". MOM6 reads a logical by
-// Fortran's list-directed READ, so a spelling of one (true, F, T.) is left out, as are "True"
-// and "False", which are "bool". A "/" is never part of a word, since "/*" opens a comment.
+// "GRID_FILE = ocean_hgrid.nc", or "REGRIDDING_COORDINATE_MODE = Z*". MOM6 reads a logical
+// by Fortran's list-directed READ, so a spelling of one (true, F, T.) is left out, as are
+// "True" and "False", which are "bool". A "/" is never part of a word, since "/*" opens a
+// comment.
 mom6_word: MOM6_WORD
 MOM6_WORD: /(?!(?i:t|f|true|false)\\.?(?![A-Za-z0-9_.*]))[A-Za-z_][A-Za-z0-9_.*]*/
 
