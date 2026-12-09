@@ -476,6 +476,13 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   the `---` and `...` its part has (`YAMLConfig._explicit`, set on its `yaml` too), so one
   ruamel.yaml writes whole stays apart from its neighbours. `parse` itself is unchanged, and
   still refuses a stream.
+- **A key a YAML mapping repeats is read only where its value is the same each time** (#93).
+  Every `_round_trip_yaml` loads with `_RepeatedKeyConstructor`, which compares the two by
+  `repr`, since `==` takes `1`, `1.0` and `True` for one value; any other repeat is still
+  ruamel.yaml's `DuplicateKeyError`, because ruamel.yaml would keep the first value and PyYAML
+  keeps the last. Don't switch on `allow_duplicate_keys`, which takes any repeat and keeps the
+  first. An edit of the key needs nothing of its own: the patched text gives the key two values,
+  or keeps it, so it does not read as the configuration and ruamel.yaml writes it whole.
 - `ConfigParser.parse` appends a `"\n"` to the input before parsing (so grammars need not
   handle a missing final newline), and `Config.__str__` strips one trailing newline back off.
 - **`ConfigStore` owns the tree; `Config` owns the dict.** The store keeps `refs`, one

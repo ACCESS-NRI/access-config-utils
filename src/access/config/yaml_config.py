@@ -41,6 +41,7 @@ from typing import Any, TypeVar
 
 from ruamel.yaml import YAML, CommentedMap
 from ruamel.yaml.comments import Comment, CommentedBase, CommentedKeyMap, CommentedSet, Format, TaggedScalar
+from ruamel.yaml.constructor import RoundTripConstructor
 from ruamel.yaml.events import DocumentEndEvent, DocumentStartEvent
 from ruamel.yaml.representer import RoundTripRepresenter
 
@@ -65,6 +66,20 @@ _NULL_VALUE = re.compile(r"([:-]) (?:null|Null|NULL|~)(?= #|$)")
 _REST_OF_LINE = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)")
 
 
+class _RepeatedKeyConstructor(RoundTripConstructor):
+    """The round-trip constructor, reading a key written again with the value it has.
+
+    Readers differ on a key written twice: ruamel.yaml would keep the first value, PyYAML
+    keeps the last. They agree only where the values are the same, type and all.
+    """
+
+    def check_mapping_key(self, node: Any, key_node: Any, mapping: Any, key: Any, value: Any) -> bool:
+        # repr rather than ==, which takes 1, 1.0 and true for one value
+        if key in mapping and repr(mapping[key]) == repr(value):
+            return False
+        return super().check_mapping_key(node, key_node, mapping, key, value)
+
+
 def _round_trip_yaml(indent: dict[str, int] | None = None) -> YAML:
     """Return a round-trip ``YAML`` instance that changes nothing it does not have to.
 
@@ -72,6 +87,7 @@ def _round_trip_yaml(indent: dict[str, int] | None = None) -> YAML:
     own defaults apply when it is ``None``.
     """
     yaml = YAML()
+    yaml.Constructor = _RepeatedKeyConstructor
     yaml.preserve_quotes = True
     # Never fold a long line, such as a path, onto the next one.
     yaml.width = sys.maxsize
@@ -483,6 +499,10 @@ class YAMLConfig(CommentedMap):
     back, and the error raised if it does not read, as when ``yaml`` offsets a sequence's
     dashes so far that a mapping in it starts further in than its other keys.
 
+    A key that the text writes more than once, which YAML does not allow, is written once,
+    by ruamel.yaml, when it is changed or deleted: the text with one of its lines changed
+    would give it two values, or keep it.
+
     A document of a stream, as ``YAMLParser.parse_all`` reads it, is written out with the
     ``---`` that starts it and the ``...`` that ends it where its text has them, by
     ruamel.yaml too, so that the documents of the stream stay apart.
@@ -639,7 +659,9 @@ class YAMLParser:
         """Parse the given text.
 
         A text of several documents is refused, with the ``ComposerError`` of ruamel.yaml:
-        ``parse_all`` reads it.
+        ``parse_all`` reads it. A key that a mapping repeats, which YAML does not allow, is
+        read where it has the same value each time, of the same type, and refused otherwise,
+        with the ``DuplicateKeyError`` of ruamel.yaml.
 
         Args:
             stream (str): The text to parse.
@@ -675,8 +697,8 @@ class YAMLParser:
         reads as the document.
 
         ruamel.yaml reports an error in the syntax of the text at its place in the text, but
-        one in what a document holds, such as a key written twice, at its place in the
-        document's part.
+        one in what a document holds, such as a key written twice with two values, at its
+        place in the document's part.
 
         Args:
             stream (str): The text to parse.

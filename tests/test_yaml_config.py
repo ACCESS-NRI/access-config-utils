@@ -848,6 +848,86 @@ def test_parse_not_a_mapping(parser, text) -> None:
         parser.parse(text)
 
 
+@pytest.mark.parametrize(
+    ("text", "once"),
+    [
+        pytest.param(
+            "fields:\n  total_precip:\n  total_lprec:\n  total_precip:\n",
+            "fields:\n  total_precip:\n  total_lprec:\n",
+            id="null",
+        ),
+        pytest.param("a: 1\nb: 2\na: 1  # again\n", "a: 1\nb: 2\n", id="scalar"),
+        pytest.param("a: 16\nb: 2\na: 0x10\n", "a: 16\nb: 2\n", id="another-notation"),
+        pytest.param("a: 'x'\nb: 2\na: x\n", "a: 'x'\nb: 2\n", id="quoted"),
+        pytest.param("a: !t 2\nb: 2\na: !t 2\n", "a: !t 2\nb: 2\n", id="tagged-scalar"),
+        pytest.param("a: .nan\nb: 2\na: .nan\n", "a: .nan\nb: 2\n", id="nan"),
+        pytest.param("a:\n  x: [1, 2]\nb: 2\na:\n  x: [1, 2]\n", "a:\n  x: [1, 2]\nb: 2\n", id="collection"),
+    ],
+)
+def test_parse_reads_a_key_written_again_with_the_same_value(parser: YAMLParser, text: str, once: str) -> None:
+    """Test that a key repeated with the value it has reads as if written once, and is kept.
+
+    YAML does not allow it, but diagnostic tables of ACCESS-OM3 list a field twice (#93).
+    """
+    config = parser.parse(text)
+
+    assert _reads_as(once, config)
+    assert str(config) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("a: 1\nb: 2\na: 2\n", id="another-value"),
+        pytest.param("a: 1\nb: 2\na: 1.0\n", id="float"),
+        pytest.param("a: 1\nb: 2\na: true\n", id="bool"),
+        pytest.param("a: !t 2\nb: 2\na: !u 2\n", id="another-tag"),
+        pytest.param("a:\n  x: 1\nb: 2\na:\n  x: 2\n", id="collection"),
+    ],
+)
+def test_parse_refuses_a_key_written_again_with_another_value(parser: YAMLParser, text: str) -> None:
+    """Test that a key given two values is refused, which readers take differently.
+
+    ruamel.yaml would keep the first value and PyYAML keeps the last; ``1 == 1.0 == True``.
+    """
+    with pytest.raises(DuplicateKeyError):
+        parser.parse(text)
+
+
+@pytest.mark.parametrize(
+    ("edit", "expected"),
+    [
+        pytest.param(
+            lambda c: c["fields"].__setitem__("new", None),
+            "fields:\n    total_precip:\n    total_lprec:\n    new:\n    total_precip:\nother: [ 1, 2 ]\n",
+            id="another-key",
+        ),
+        pytest.param(
+            lambda c: c["fields"].__setitem__("total_precip", 3),
+            "fields:\n    total_precip: 3\n    total_lprec:\nother: [1, 2]\n",
+            id="the-key",
+        ),
+        pytest.param(
+            lambda c: c["fields"].__delitem__("total_precip"),
+            "fields:\n    total_lprec:\nother: [1, 2]\n",
+            id="the-key-deleted",
+        ),
+    ],
+)
+def test_an_edit_of_a_key_written_again_writes_it_once(
+    parser: YAMLParser, edit: Callable[[YAMLConfig], object], expected: str
+) -> None:
+    """Test that the repeated key is kept through other edits, and written once by its own.
+
+    The text with one of its lines changed would give it two values, or keep it, so
+    ruamel.yaml writes the whole configuration, in its spelling (``[1, 2]``).
+    """
+    config = parser.parse("fields:\n    total_precip:\n    total_lprec:\n    total_precip:\nother: [ 1, 2 ]\n")
+    edit(config)
+
+    assert str(config) == expected
+
+
 # A payu manifest as payu writes one: a header, then the files and their hashes.
 MANIFEST = """format: yamanifest
 version: 1.0
