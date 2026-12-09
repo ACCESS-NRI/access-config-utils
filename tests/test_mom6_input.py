@@ -130,8 +130,8 @@ class TestUnusedLines:
             ("foo #override\n", {}),
             ("foo /* #override x */\n", {}),
             ('foo "a/b"\n', {}),
-            ("DT_THERM 3600.0\n", {}),
             ("x */ y\n", {}),
+            ("DT_THERM 3600.0\n", {}),
         ],
     )
     def test_a_line_naming_no_parameter_is_kept_and_read_as_nothing(self, parser, source, expected) -> None:
@@ -361,7 +361,7 @@ class TestCommentsAndBlankLines:
             ("! a //* b\nA = 1\n*/\nB = 2\n", {"B": 2}),
             ("B%\n! x /* y\nX = 1 */\nY = 2\n%B\n", {"B": {"Y": 2}}),
             ("! a /* b */ c /* d\nA = 1\n", {"A": 1}),
-            ("A = 1 ! a /* b\n*/\nB = 2\n", {"A": 1, "B": 2}),
+            ("A = 1 ! a /* b\nX = 2\n*/\nB = 2\n", {"A": 1, "X": 2, "B": 2}),
         ],
     )
     def test_a_bang_comment_opens_a_c_style_comment_as_in_mom6(self, parser, source, expected) -> None:
