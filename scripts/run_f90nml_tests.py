@@ -604,10 +604,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.source is None:
         raise SystemExit(f"error: --source is required.\n\n{SOURCE_HINT}")
 
-    tests, package = locate(args.source.expanduser())
+    tests, package = locate(args.source.expanduser().resolve())
     if package is None and importlib.util.find_spec("f90nml") is None:
         raise SystemExit(
-            f"error: {args.source} ships no f90nml package beside its tests, and none is installed: "
+            f"error: no f90nml package at {tests.parent / 'f90nml'}, and none is installed: "
             f"use a source tree that holds the package, or pip install f90nml.\n\n{SOURCE_HINT}"
         )
     with tempfile.TemporaryDirectory() as workspace:
