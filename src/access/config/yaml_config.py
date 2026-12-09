@@ -391,7 +391,8 @@ class YAMLConfig(CommentedMap):
     comments and directives that stand before the ``---`` starting the document, nor that
     ``---``, so the text's are put before what it writes, as long as the whole still reads
     as the configuration: under a ``%YAML 1.1`` directive, a value written for YAML 1.2 may
-    not.
+    not. What ruamel.yaml writes is read back too, and the error raised if it does not read,
+    as when a collection with a comment before its first entry has been emptied in place.
 
     A document of a stream, as ``YAMLParser.parse_all`` reads it, is written out with the
     ``---`` that starts it and the ``...`` that ends it where its text has them, by
@@ -438,7 +439,14 @@ class YAMLConfig(CommentedMap):
         # ``explicit_start`` is set, the "---" itself. A document of ``parse_all`` has it
         # set for a "---", so one it does not write was taken out.
         head = _head(self._text, not self._explicit[0] and not dumped.startswith("---"))
-        return head + dumped if head and _reads_as(head + dumped, self) else dumped
+        if head and _reads_as(head + dumped, self):
+            return head + dumped
+        try:
+            _round_trip_yaml().load(dumped)
+        except Exception as error:
+            error.add_note("ruamel.yaml writes the configuration as a text that does not read")
+            raise
+        return dumped
 
     def save(self, path: str | os.PathLike[str], *, follow_symlinks: bool = True, atomic: bool = False) -> None:
         """Write the configuration to the file at *path*, as ``str`` gives it.
@@ -473,6 +481,8 @@ class YAMLConfig(CommentedMap):
 
         Raises:
             OSError: If the file cannot be written.
+            YAMLError: If the text ruamel.yaml writes for the configuration does not read,
+                as ``str`` raises it. The file is then left as it was.
         """
         # Written out first, so that a configuration that cannot be leaves the file alone.
         _write_file(path, str(self), follow_symlinks, atomic)
@@ -523,6 +533,8 @@ class YAMLStream(tuple[YAMLConfig, ...]):
 
         Raises:
             OSError: If the file cannot be written.
+            YAMLError: If the text ruamel.yaml writes for a document does not read, as
+                ``str`` raises it. The file is then left as it was.
         """
         _write_file(path, str(self), follow_symlinks, atomic)
 

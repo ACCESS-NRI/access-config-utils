@@ -14,6 +14,7 @@ from ruamel.yaml import YAML, CommentedMap
 from ruamel.yaml.composer import ComposerError
 from ruamel.yaml.constructor import DuplicateKeyError
 from ruamel.yaml.parser import ParserError
+from ruamel.yaml.scanner import ScannerError
 
 from access.config import yaml_config
 from access.config.yaml_config import DEFAULT_INDENT, YAMLConfig, YAMLParser, YAMLStream, _reads_as, guess_indent
@@ -564,6 +565,35 @@ def test_round_trip_falls_back_to_ruamel_yaml_after_the_head(
     config = parser.parse(text)
     edit(config)
     assert str(config) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["a:\n    # c\n    - x\nb: 1\n", "---\na:\n    # c\n    x: 1\nb: 1\n"],
+    ids=["sequence", "mapping-after-the-head"],
+)
+def test_round_trip_raises_where_ruamel_yaml_writes_what_does_not_read(parser: YAMLParser, text: str) -> None:
+    """Test that ``str`` raises rather than return a text that does not read.
+
+    ruamel.yaml writes a collection emptied below a comment as ``[]`` or ``{}`` in column 0.
+    """
+    config = parser.parse(text)
+    config["a"].clear()
+
+    with pytest.raises(ScannerError) as raised:
+        str(config)
+    assert raised.value.__notes__ == ["ruamel.yaml writes the configuration as a text that does not read"]
+
+
+def test_round_trip_writes_what_ruamel_yaml_writes_when_it_reads_as_other_data(parser: YAMLParser) -> None:
+    """Test that a text ruamel.yaml writes is returned if it reads, as the data or not.
+
+    A tuple is written as a list, which reads back as a list.
+    """
+    config = parser.parse("a: 1\n")
+    config["b"] = (1, 2)
+
+    assert str(config) == "a: 1\nb:\n  - 1\n  - 2\n"
 
 
 @pytest.mark.parametrize(
