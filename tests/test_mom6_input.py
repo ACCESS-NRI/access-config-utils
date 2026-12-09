@@ -128,6 +128,8 @@ class TestUnusedLines:
             ("  note 'a b' \"c\" d/e x&y /* c */\n", {}),
             ("seen ! define, undef, #override A\n", {}),
             ("foo #override\n", {}),
+            ("foo /* #override x */\n", {}),
+            ('foo "a/b"\n', {}),
             ("DT_THERM 3600.0\n", {}),
         ],
     )
@@ -147,6 +149,8 @@ class TestUnusedLines:
         [
             "A B = 1\n",
             "foo 'a=b'\n",
+            'foo "a=b"\n',
+            "foo 'a%b'\n",
             "foo%bar\n",
             "#define DT 900\n",
             "#undef USE_X\n",
@@ -162,6 +166,8 @@ class TestUnusedLines:
             "foo &\nDT = 1\n",
             "foo \\\nDT = 1\n",
             "foo & ! c\nDT = 1\n",
+            "! Disabled: /* the next line\n   breaks restarts\nDT = 1\n*/\nB = 2\n",
+            "! see /* here\nDT = 1\n*/\n",
         ],
     )
     def test_a_line_mom6_reads_in_another_way_is_refused(self, parser, source) -> None:
@@ -169,6 +175,8 @@ class TestUnusedLines:
 
         An assignment or a block, a directive, a quote never closed once the comment is
         gone, an unread ``//`` comment, and a line continued on the next, which MOM6 joins.
+        A ``*/`` closes the comment MOM6 opens at a ``/*`` in a ``!`` comment, whose lines
+        would otherwise be read: MOM6 reads only ``B`` in the first file.
         """
         with pytest.raises(UnexpectedInput):
             parser.parse(source)

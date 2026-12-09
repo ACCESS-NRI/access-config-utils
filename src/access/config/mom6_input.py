@@ -30,11 +30,12 @@ the comment runs to the end of the first line holding ``*/``.
 Note: a new string is still written in quotes, and an unquoted one is only written over
 with another such word: by default, any other string raises ``TypeError``. MOM6 also opens a
 C-style comment at a ``/*`` inside a ``!`` comment that has a line to itself, which is read
-here as part of that ``!`` comment, and it reads ``//`` as a comment, which is not read
-here. A parameter given twice is read as its last line, where MOM6 takes the one with
-``#override``, and the ``#define`` and ``#undef`` forms are not read. MOM6 stops on a line
-naming a parameter it reads that is no assignment, such as ``DT_THERM 3600.0``, which is
-skipped here, since which parameters MOM6 reads is not known.
+here as part of that ``!`` comment. A line it would skip holding ``*/`` before any comment,
+which may close such a comment, is therefore refused. MOM6 reads ``//`` as a comment, which
+is not read here. A parameter given twice is read as its last line, where MOM6 takes the one
+with ``#override``, and the ``#define`` and ``#undef`` forms are not read. MOM6 stops on a
+line naming a parameter it reads that is no assignment, such as ``DT_THERM 3600.0``, which
+is skipped here, since which parameters MOM6 reads is not known.
 """
 
 from collections.abc import Mapping
@@ -116,13 +117,16 @@ empty_line: (fortran_comment|c_comment_lines|ws*) NEWLINE
 // A line that is no entry, block line or comment, such as "&MOM_memory_nml", names no
 // parameter, and MOM6 skips it with a warning. It stops on one naming a parameter it reads,
 // which a grammar cannot know. Left out is what MOM6 reads in another way: "=" and "%",
-// "define", "undef" and "#override " before any comment, a "/" opening a comment ("//",
-// "/*"), a quote never closed, and a "&" or "\\" at the end, which joins the next line on.
+// "define", "undef", "#override " and "*/" before any comment, a "/" opening a comment
+// ("//", "/*"), a quote never closed, and a "&" or "\\" at the end, which joins the next
+// line on. A "*/" may close a comment MOM6 opened at a "/*" in a "!" comment, which is read
+// here as part of that one, so the lines it holds are not read as entries.
 unused: UNUSED -> comment
 UNUSED: UNUSED_LEAD UNUSED_ITEM (/[ \\t]*/ UNUSED_ITEM)* /(?<![&\\\\])/
-// The blanks the line starts with, where no directive comes before a comment.
-UNUSED_LEAD: /[ \\t]*(?!(?:[^\\n!\\/]|\\/(?![\\/*]))*?(?:define|undef|#override[ \\t]))/
-// A character that is no blank, "=", "%", "!" or quote, a "/" opening no comment, or a string.
+// The blanks the line starts with, where no directive or "*/" comes before a comment.
+UNUSED_LEAD: /[ \\t]*(?!(?:[^\\n!\\/]|\\/(?![\\/*]))*?(?:define|undef|#override[ \\t]|\\*\\/))/
+// A character that is no blank, "=", "%", "!" or quote, a "/" opening no comment, or a
+// quoted string.
 UNUSED_ITEM: /[^\\s=%!"'\\/]|\\/(?![\\/*])/
            | /"(?:[^\\n"=%!\\/]|\\/(?![\\/*]))*"/
            | /'(?:[^\\n'=%!\\/]|\\/(?![\\/*]))*'/
