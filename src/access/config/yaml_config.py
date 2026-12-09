@@ -367,6 +367,11 @@ class YAMLConfig(CommentedMap):
     ``---`` that starts it and the ``...`` that ends it where its text has them, by
     ruamel.yaml too, so that the documents of the stream stay apart.
 
+    What ruamel.yaml writes for the text as read is worked out by the first ``str()`` and
+    kept. A representer registered with ruamel.yaml after that rewrites the lines it
+    changes, as a changed setting of ``yaml`` does, even where nothing was edited; one
+    registered before the first ``str()`` leaves the text as it is.
+
     Attributes:
         yaml (YAML | None): The instance the configuration is written back out with. One
             with ruamel.yaml's default indentation when ``None``. A setting changed on it
@@ -379,7 +384,8 @@ class YAMLConfig(CommentedMap):
     # parser sets ``explicit_start`` and ``explicit_end`` for a document of a stream.
     _explicit: tuple[bool, bool] = (False, False)
     # What ruamel.yaml writes for that text as read, once ``__str__`` has worked it out.
-    # It depends on the text and ``_explicit`` alone, so it is copied along with them.
+    # It depends on the text and ``_explicit``, so it is copied along with them, and on
+    # ruamel.yaml's representers as they are registered at the first ``__str__``.
     _before: str | None = None
 
     def __str__(self) -> str:

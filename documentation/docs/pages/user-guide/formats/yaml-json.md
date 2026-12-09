@@ -80,9 +80,11 @@ ruamel.yaml keeps the comments, the order of the keys and the quotes of every st
 does not keep the layout of the file. It writes the whole file with one indentation, and it spells
 some values in its own way: `True` as `true`, `null` as nothing, and `[ 1, 2 ]` as `[1, 2]`. `str`
 therefore does not return what ruamel.yaml writes, but edits the text that was parsed. A
-configuration that has not changed is written back exactly as it was read. After an edit, only the
-lines that changed are replaced in the text. The other lines keep their indentation, spacing and
-spelling, even in a file that mixes several indentations. As a second example, we use such a file:
+configuration that has not changed is written back exactly as it was read, unless a representer is
+registered with ruamel.yaml after its first `str`, which rewrites the lines that representer
+changes. After an edit, only the lines that changed are replaced in the text. The other lines keep
+their indentation, spacing and spelling, even in a file that mixes several indentations. As a second
+example, we use such a file:
 
 ```yaml title="mixed.yaml"
 sync:
