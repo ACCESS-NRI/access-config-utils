@@ -54,7 +54,9 @@ text. A parse error from `load` carries a note naming the file.
 
 The result is a `dict`: a `Config` for the grammar parsers (a block is a nested `Config`, a list
 a `ConfigList`), a `YAMLConfig` or a `JSONConfig` for the other two. Read with `[]`, `.get`, `in`.
-A key written without a value reads as `None`.
+A key written without a value reads as `None`; in a Fortran namelist, a null (`x =`, a skipped
+position, a bare `n*`) instead keeps what an earlier assignment in the group wrote, and an edit
+writes to that assignment.
 
 A YAML file of several documents, such as a payu manifest (a header, `---`, then the files and
 their hashes), is refused by `load` and read by `load_all` (`parse_all` for a text): a

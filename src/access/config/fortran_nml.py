@@ -38,7 +38,10 @@ class FortranNMLParser(ConfigParser):
 
     A group written more than once is read as one block per occurrence rather than merged;
     see ``repeated_blocks``. An unqualified assignment over a longer entry overlays it from
-    the first position, as Fortran does, so ``x = 1, 2`` then ``x = 3`` is ``[3, 2]``.
+    the first position, as Fortran does, so ``x = 1, 2`` then ``x = 3`` is ``[3, 2]``. A
+    null leaves the value an earlier assignment in the group gave, as Fortran does too (see
+    ``null_values``): ``x = 1, 2, 3`` then ``x = 4, , 6`` is ``[4, 2, 6]``, and ``x = 1``
+    then ``x =`` is ``1``. An edit writes to the entry whose value it reads.
 
     A new component of a derived type is written as a line of its own, ``a%d = 1``, and a
     ``dict`` assigned to a new type as one such line per component, since a derived type is
@@ -106,6 +109,15 @@ class FortranNMLParser(ConfigParser):
         returns, so each occurrence is kept and handed out as its own block.
         """
         return "separate"
+
+    @property
+    def null_values(self) -> str:
+        """str: ``"keep"`` -- a null leaves a variable as an earlier assignment set it.
+
+        That is the standard's rule, which gfortran and f90nml follow: ``v = 1, 2, 3`` then
+        ``v = 2*`` is still ``[1, 2, 3]``, within one group.
+        """
+        return "keep"
 
     @property
     def grammar(self) -> str:
@@ -312,8 +324,9 @@ REPEAT_COUNT.9: /[0-9]+\*/
 
 // A list may skip a position by writing nothing between two separators: "v = 1, , 3" leaves
 // the second element unset, which gfortran reports as the variable's previous value and this
-// reads as a null, exactly like a position no indexed entry wrote. One "elided" node per
-// position skipped, so the count survives into the tree.
+// reads as the value an earlier assignment wrote there, else as a null, exactly like a
+// position no indexed entry wrote. One "elided" node per position skipped, so the count
+// survives into the tree.
 elided: ws_more* separator_more
 
 empty_line: line_end

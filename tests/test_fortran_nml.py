@@ -287,7 +287,8 @@ class TestAssignmentForms:
     def test_a_list_may_skip_a_position(self, parser, text, expected) -> None:
         """Test that nothing between two separators leaves that element unset.
 
-        gfortran keeps the variable's old value there; here it reads as null, unwritable.
+        gfortran keeps the variable's old value there, and with none it reads as null,
+        unwritable.
         """
         source = f"&L\nV = {text}\n/\n"
         config = parser.parse(source)
@@ -1035,6 +1036,145 @@ class TestArrayQualifiers:
 
         assert dict(config["L"]) == {key: None}
         assert str(config) == source
+
+
+class TestANullLeavesAnEarlierValue:
+    """``null_values``: a null value leaves a variable as an earlier assignment set it."""
+
+    def test_the_parser_declares_it(self, parser) -> None:
+        """Test that the namelist overrides the default, under which a later entry wins."""
+        assert parser.null_values == "keep"
+
+    @pytest.mark.parametrize(
+        ("body", "expected"),
+        [
+            pytest.param("x = 1\nx =", 1, id="valueless"),
+            pytest.param("x = 1\nx = ,", 1, id="valueless-then-comma"),
+            pytest.param("v = 1, 2, 3\nv =", [1, 2, 3], id="valueless-over-a-list"),
+            pytest.param("v = 1, 2, 3\nv = 4, , 6", [4, 2, 6], id="skipped"),
+            pytest.param("v = 1, 2, 3\nv = 2*", [1, 2, 3], id="null-repeat"),
+            pytest.param("v = 1, 2\nv = 2*", [1, 2], id="null-repeat-as-long"),
+            pytest.param("v = 1, 2, 3\nv = 2*, 9", [1, 2, 9], id="null-repeat-then-value"),
+            pytest.param("v = 1, 2, 3\nv = , ,", [1, 2, 3], id="nothing-but-skipped"),
+            pytest.param("v = 1, 2, 3\nv = 4, ,", [4, 2, 3], id="ending-in-nulls"),
+            pytest.param("v = 1, 2, 3\nv = , 5", [1, 5, 3], id="nulls-before-a-value"),
+            pytest.param("v = 1, 2, 3\nv = 7, ,\n 9", [7, 2, 9], id="nulls-ending-a-line"),
+            pytest.param("v(1) = 1\nv(2) = 2\nv(1) =", [1, 2], id="qualified-valueless"),
+            pytest.param("v = 1, 2, 3\nv(2:3) = , 9", [1, 2, 9], id="qualified-skipped"),
+            pytest.param("v = 1, 2\nv = 3*", [1, 2, None], id="past-the-values-held"),
+            pytest.param("x =\nx = 1", 1, id="null-first"),
+        ],
+    )
+    def test_each_null_keeps_what_an_earlier_assignment_wrote(self, parser, body, expected) -> None:
+        """Test each way to write a null over an earlier assignment, as gfortran reads it.
+
+        A position no earlier assignment wrote is still a null.
+        """
+        source = f"&g\n{body}\n/\n"
+        config = parser.parse(source)
+
+        assert list(config["g"].values()) == [expected]
+        assert str(config) == source
+
+    def test_a_component_of_a_derived_type_keeps_its_value_too(self, parser) -> None:
+        """Test that the blocks merged from a type's lines read their nulls the same way."""
+        config = parser.parse("&g\n  a%b = 1, 2\n  a%c = 3\n  a%b = , 5\n/\n")
+
+        assert config["g"]["a"] == {"B": [1, 5], "C": 3}
+
+    def test_another_occurrence_of_the_group_keeps_nothing(self, parser) -> None:
+        """Test that each group a ``READ`` reads is a configuration of its own."""
+        config = parser.parse("&g\n  x = 1\n/\n&g\n  x =\n/\n")
+
+        assert [group["x"] for group in config["g"]] == [1, None]
+
+    @pytest.mark.parametrize(
+        ("body", "edit", "written", "expected"),
+        [
+            pytest.param("v = 1, 2, 3\n v = 2*", (0, 5), "v = 5, 2, 3\n v = 2*", [5, 2, 3], id="null-repeat-first"),
+            pytest.param("v = 1, 2, 3\n v = 2*", (2, 9), "v = 1, 2, 9\n v = 2*", [1, 2, 9], id="null-repeat-last"),
+            pytest.param("v = 1, 2, 3\n v = 4, , 6", (1, 7), "v = 1, 7, 3\n v = 4, , 6", [4, 7, 6], id="kept"),
+            pytest.param("v = 1, 2, 3\n v = 4, , 6", (0, 9), "v = 1, 2, 3\n v = 9, , 6", [9, 2, 6], id="later"),
+            pytest.param("v(1) = 1\n v(2) = 2\n v(1) =", (0, 5), "v(1) = 5\n v(2) = 2\n v(1) =", [5, 2], id="indexed"),
+            pytest.param("x = 1\n x =", (None, 2), "x = 2\n x =", 2, id="scalar"),
+        ],
+    )
+    def test_an_edit_writes_to_the_entry_whose_value_it_reads(self, parser, body, edit, written, expected) -> None:
+        """Test that the null is left as it is, and the file reads as the configuration."""
+        config = parser.parse(f"&g\n {body}\n/\n")
+        position, value = edit
+
+        if position is None:
+            config["g"]["x"] = value
+        else:
+            config["g"]["v"][position] = value
+
+        assert str(config) == f"&g\n {written}\n/\n"
+        assert list(config["g"].values()) == list(parser.parse(str(config))["g"].values()) == [expected]
+
+    def test_a_whole_list_is_written_through_the_entries_it_reads(self, parser) -> None:
+        """Test that each position is written where its value comes from."""
+        config = parser.parse("&g\n v = 1, 2, 3\n v = 4, , 6\n/\n")
+
+        config["g"]["v"] = [7, 8, 9]
+
+        assert str(config) == "&g\n v = 1, 8, 3\n v = 7, , 9\n/\n"
+
+    @pytest.mark.parametrize(
+        ("key", "body"), [("x", "x = 1\n x ="), ("v", "v = 1, 2, 3\n v = 4, , 6"), ("v", "v = 1, 2, 3\n v = 2*")]
+    )
+    def test_deleting_the_key_deletes_the_null_too(self, parser, key, body) -> None:
+        """Test that no line of the key is left to read the next time the file is."""
+        config = parser.parse(f"&g\n {body}\n y = 1\n/\n")
+
+        del config["g"][key]
+
+        assert str(config) == "&g\n y = 1\n/\n"
+
+    @pytest.mark.parametrize("body", ["v = 1, 2, 3\n v = 2*", "v = 1, 2, 3\n v = 4, , 6"])
+    def test_the_list_cannot_change_its_length(self, parser, body) -> None:
+        """Test the rule for a list written in several assignments, as the null makes it."""
+        config = parser.parse(f"&g\n {body}\n/\n")
+
+        with pytest.raises(ValueError, match="assigns it more than once"):
+            config["g"]["v"].append(4)
+        assert str(config) == f"&g\n {body}\n/\n"
+
+    @pytest.mark.parametrize(
+        ("type_changes", "error", "message"),
+        [("refuse", TypeError, "change value type"), ("any", ValueError, "assigns it more than once")],
+    )
+    def test_the_value_cannot_change_its_type(self, type_changes: str, error: type, message: str) -> None:
+        """Test that a scalar kept over a null takes no other type, under any policy."""
+        config = FortranNMLParser(type_changes=type_changes).parse("&g\n x = 1\n x =\n/\n")
+
+        with pytest.raises(error, match=message):
+            config["g"]["x"] = "a"
+        assert str(config) == "&g\n x = 1\n x =\n/\n"
+
+    def test_renaming_renames_the_null_too(self, parser) -> None:
+        """Test that a key kept over a null is renamed on each of its lines."""
+        config = parser.parse("&g\n x = 1\n x =\n/\n")
+
+        config["g"].rename("x", "y")
+
+        assert str(config) == "&g\n y = 1\n y =\n/\n"
+        assert dict(config["g"]) == {"Y": 1}
+
+    def test_a_list_gathered_from_the_entries_is_not_renamed(self, parser) -> None:
+        """Test that a list whose values two entries write is refused, as an overlay is."""
+        config = parser.parse("&g\n v = 1, 2, 3\n v = 4, , 6\n/\n")
+
+        with pytest.raises(ValueError, match="not written under a key of its own"):
+            config["g"].rename("v", "w")
+
+    def test_a_valueless_key_alone_is_still_given_a_value_where_it_stands(self, parser) -> None:
+        """Test that only a null with a value before it reads as that value."""
+        config = parser.parse("&g\n x =\n y = 1\n/\n")
+
+        config["g"]["x"] = 3
+
+        assert str(config) == "&g\n x = 3\n y = 1\n/\n"
 
 
 class TestRepeatCounts:

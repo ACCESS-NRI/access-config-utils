@@ -456,6 +456,20 @@ class TestPlacingAndFlattening:
 
         assert slots == {1: (9, later)}
 
+    @pytest.mark.parametrize("keep_nulls", [False, True])
+    def test_a_null_overwrites_a_position_unless_nulls_keep_it(self, keep_nulls: bool) -> None:
+        """Test that a null leaves a taken position, value and node, only with *keep_nulls*.
+
+        A position nothing took is the null's either way. Fortran keeps: a null value leaves
+        the variable as it was.
+        """
+        earlier, repeat = value_node(text="1"), Tree("repeat", [Token("REPEAT_COUNT", "2*")])
+        slots: dict[int, tuple[object, Tree | None]] = {1: (1, earlier)}
+
+        place_indexed(slots, None, [None, None], [repeat, repeat], keep_nulls=keep_nulls)
+
+        assert slots == {1: (1, earlier) if keep_nulls else (None, repeat), 2: (None, repeat)}
+
     def test_flatten_fills_the_gaps_with_nulls(self) -> None:
         """Test that a position no entry wrote reads as null, backed by no node.
 

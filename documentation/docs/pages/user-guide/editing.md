@@ -319,8 +319,10 @@ not the one you deleted.
 
 ## Giving a value to a key that has none
 
-A key written without a value is read as `None`. When you assign a value to it, the value is written
-into its line, which keeps its place, its indentation and its comment. For example, in a namelist:
+A key written without a value is read as `None`, unless an earlier assignment in a namelist gave it
+one, as [Fortran namelists](formats/fortran-namelists.md#lists) describes. When you assign a value to
+it, the value is written into its line, which keeps its place, its indentation and its comment. For
+example, in a namelist:
 
 ```python
 blank = FortranNMLParser().parse("&grid_nml\n  grid_file =  ! set by the run script\n/\n")

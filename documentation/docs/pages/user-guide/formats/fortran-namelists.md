@@ -66,7 +66,7 @@ from the start of the line, as in `  ,  a = 1`.
 | `'it''s'`, `"abc"` | `str`; a quote is doubled inside a string |
 | `.true.`, `T`, `.FALSE.`, `f` | `bool` |
 | `abc`, a bare word | `str` |
-| `x =`, nothing at all | `None` |
+| `x =`, nothing at all | `None`, or the value an earlier assignment gave, as [Lists](#lists) describes |
 
 A new value is written in the same notation as the one it replaces, as [Editing](../editing.md)
 describes. A new string is written in quotes. Fortran doubles a quote that is part of the string, so
@@ -93,11 +93,20 @@ several ways of writing part of an array, and all of them are read:
 | `v(1) = 1` and `v(3) = 3` | `[1, None, 3]`: indexed assignments make up one list |
 | `v(2:3) = 7, 8` | `[7, 8]` |
 | `v = 1, 2` and then `v = 3` | `[3, 2]`: a later assignment writes from the first position, and leaves the rest |
+| `v = 1, 2, 3` and then `v = 4, , 6` | `[4, 2, 6]`: a skipped position leaves the value an earlier assignment gave |
+| `v = 1, 2, 3` and then `v = 2*` | `[1, 2, 3]`: so does a repeat count with no value |
+| `x = 1` and then `x =` | `1`: so does an assignment with no value |
 
 A blank may come between a name and its qualifier: `v (1) = 1` is `v(1) = 1`. A list holds the
 positions from the first one written to the last, without Fortran's indices. A position between
 them that no entry writes is read as `None`. Such a position has no text in the
 file, so you cannot give it a value: assign a whole new list instead.
+
+A null value, which is a skipped position, a repeat count with no value or an assignment with no
+value, leaves the variable as it was, as Fortran does. It therefore reads as the value that an
+earlier assignment in the group gave that position, and only as `None` where there is none.
+Changing that value changes the earlier assignment, and the null stays in the file as it is: after
+`v = 1, 2, 3` and `v = 4, , 6`, `v[1] = 7` writes `v = 1, 7, 3`, and the list reads `[4, 7, 6]`.
 
 A list written in any of these ways can have its elements changed, but not its length. The reason is
 that the file then says more than the values: which position each entry writes, or how many times a

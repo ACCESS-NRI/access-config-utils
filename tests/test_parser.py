@@ -61,6 +61,7 @@ def test_parser_declares_defaults() -> None:
 
     assert parser.entry_templates == {}
     assert parser.key_case == "keep"
+    assert parser.null_values == "replace"
     assert parser.algorithm == "earley"
     assert parser.config_class is Config
     assert type(parser.parse("a=1")) is Config
@@ -69,6 +70,7 @@ def test_parser_declares_defaults() -> None:
     ctx = parser.parse("a=1")._store.ctx
     assert ctx.entry_templates == {}
     assert ctx.key_case == "keep"
+    assert ctx.null_values == "replace"
     assert ctx.type_changes == "refuse"
     assert ctx.lark.options.parser == "earley"
 
@@ -90,6 +92,28 @@ def test_a_parser_may_have_its_grammar_compiled_for_lalr() -> None:
     assert config._store.ctx.lark.options.parser == "lalr"
     assert dict(config) == {"a": 1, "b": 2}
     assert str(config) == "a=1\nb=2"
+
+
+@pytest.mark.parametrize("earlier", ["1", "1,2,3"])
+def test_a_valueless_entry_replaces_a_value_by_default(parser, earlier: str) -> None:
+    """Test that the later entry wins, a scalar's or a list's, where nulls do not keep."""
+    config = parser.parse(f"a={earlier} a=")
+
+    assert config["a"] is None
+
+
+def test_a_parser_whose_nulls_keep_a_value_reads_the_earlier_one() -> None:
+    """Test that the ``null_values`` a format declares is the one its file is read with."""
+
+    class Keeping(Parser):
+        @property
+        def null_values(self) -> str:
+            return "keep"
+
+    config = Keeping().parse("a=1 a=")
+
+    assert config._store.ctx.null_values == "keep"
+    assert config["a"] == 1
 
 
 def test_a_parser_refuses_a_value_of_another_type_by_default(parser) -> None:

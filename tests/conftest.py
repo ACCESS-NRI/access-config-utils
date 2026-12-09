@@ -334,6 +334,7 @@ class FakeContext:
         lark: Any = None,
         block_rules: tuple[str, ...] = ("block",),
         repeated_blocks: str = "merge",
+        null_values: str = "replace",
         key_case: str = "keep",
     ) -> None:
         self.key_case = key_case
@@ -342,6 +343,7 @@ class FakeContext:
         self.entry_templates: dict[tuple[str, str], str] = {}
         self.block_rules = block_rules
         self.repeated_blocks = repeated_blocks
+        self.null_values = null_values
 
     def accepts_key(self, text: str) -> bool:
         """Accept the names a grammar using ``config.key`` would: identifiers."""

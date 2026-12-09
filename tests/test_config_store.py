@@ -876,6 +876,18 @@ class TestRename:
 
         assert store.render() == "c = 1\nb = 2\nc = 3"
 
+    def test_each_line_has_to_read_as_it_did_not_as_the_key_does(self, ctx) -> None:
+        """Test a key whose lines are of two categories, a scalar and the list it reads as.
+
+        A namelist's ``x = 1`` then ``x =`` reads as the 1, while its second line alone is
+        valueless.
+        """
+        store = parsed(ctx, "a = 1\na = 2, 3\n")
+
+        store.rename("a", "c")
+
+        assert store.render() == "c = 1\nc = 2, 3"
+
     def test_the_new_key_is_normalised_for_the_references_only(self, chain_ctx) -> None:
         """Test that the file takes the key as spelled, and the references its dict form."""
         store = parsed(chain_ctx, "a = 1\n")

@@ -533,10 +533,15 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   a list that became a scalar (`_detach`), so a caller holding it cannot write a list back.
 - **Indexed Fortran assignments are gathered into one list.** `v(1) = 1` and `v(2) = 2` are the
   two-element `V`; `EntryRef.values` holds what such an array reads as, and each element is
-  edited through the node that wrote it. A position no entry writes, or a skipped one
-  (`x = 1, , 3`), reads as null with no node behind it, so it can be read but not written. An
-  unqualified assignment over a longer entry overlays it from the first position, as Fortran
-  does: `x = 1, 2` then `x = 3` is `[3, 2]`. A qualifier the reader does not model, a
+  edited through the node that wrote it. A position no entry writes a value to, or a skipped one
+  (`x = 1, , 3`) that none wrote before, reads as null with no node behind it, so it can be read
+  but not written. An unqualified assignment over a longer entry overlays it from the first
+  position, as Fortran does: `x = 1, 2` then `x = 3` is `[3, 2]`. A null leaves what an earlier
+  assignment wrote, as Fortran does too (`ConfigParser.null_values`, `"keep"` for
+  `FortranNMLParser` and `"replace"`, the later entry winning, by default): `x = 1, 2, 3` then
+  `x = 4, , 6` is `[4, 2, 6]`, its 2 edited through the first entry and the null never
+  rewritten; nothing but nulls over as many values (`x = 1` then `x =`) keeps the reference,
+  a scalar's included, plus an entry node. A qualifier the reader does not model, a
   multidimensional one or the index of a derived type (`a(1)%b`), stays in the key, so two of
   them are two keys. The known limit: an array of derived types written one element per line,
   as WW3 does (`INBND_POINT(1) = 2 2 F`, `INBND_POINT(2) = 2 11 T`), reads as one list of what

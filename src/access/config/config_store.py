@@ -486,7 +486,7 @@ class ConfigStore:
         new = self.ctx.normalise_key(raw_key)
         for entry in ref.entry_nodes:
             container, line, path = locate_entry(entry, self.ctx.lark.options.start)
-            before = list(read_entries(Tree(container.data, [line]), self.ctx))
+            before = read_entries(Tree(container.data, [line]), self.ctx)
             if ref.values is not None or ref.collected or len(entry_chain(entry)) != 1 or key not in before:
                 raise ValueError(
                     f"Cannot rename '{key}': it is not written under a key of its own; delete it and assign it again"
@@ -499,7 +499,8 @@ class ConfigStore:
                 after = read_entries(Tree(container.data, list(nodes)), self.ctx)
             except (UnexpectedInput, ValueError, TypeError):
                 after = {}
-            if list(after) != [new if name == key else name for name in before] or after[new].category != ref.category:
+            renamed = [new if name == key else name for name in before]
+            if list(after) != renamed or after[new].category != before[key].category:
                 raise ValueError(f"Not a valid configuration key here: {raw_key!r}")
         for entry in ref.entry_nodes:
             rewrite_key(entry, raw_key)
