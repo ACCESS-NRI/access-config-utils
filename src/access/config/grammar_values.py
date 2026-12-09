@@ -76,10 +76,11 @@ def _is_fortran_bare_word(value: Any) -> bool:
 def _is_mom6_word(value: Any) -> bool:
     """Report whether a value can be written as an unquoted word by ``mom6_word``.
 
-    It is a ``fortran_identifier`` that may also hold a ``.``, as a file name does.
+    It is a ``fortran_identifier`` that may also hold a ``.``, as a file name does, and a
+    ``*``, as the coordinate mode ``Z*`` does.
     """
     return (
-        type(value) is str and re.fullmatch(r"(?!(?i:t|f|true|false)\.?\Z)[A-Za-z_][A-Za-z0-9_.]*", value) is not None
+        type(value) is str and re.fullmatch(r"(?!(?i:t|f|true|false)\.?\Z)[A-Za-z_][A-Za-z0-9_.*]*", value) is not None
     )
 
 

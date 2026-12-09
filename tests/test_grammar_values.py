@@ -111,16 +111,21 @@ class TestTypeChecking:
             pytest.param(".nc", False, id="leading-dot"),
             pytest.param("1.nc", False, id="leading-digit"),
             pytest.param("a-b", False, id="hyphen"),
+            pytest.param("Z*", True, id="star"),
+            pytest.param("T*", True, id="logical-letter-then-star"),
+            pytest.param("*Z", False, id="leading-star"),
+            pytest.param("a/b", False, id="slash"),
             pytest.param(Path("a.nc"), False, id="path"),
         ],
     )
-    def test_a_mom6_word_is_a_name_that_may_hold_a_dot(self, value, accepted) -> None:
-        """Test that a ``mom6_word`` is a name or a file name, not a logical's spelling."""
+    def test_a_mom6_word_is_a_name_that_may_hold_a_dot_or_a_star(self, value, accepted) -> None:
+        """Test that a ``mom6_word`` is a name, a file name or ``Z*``, not a logical."""
         assert VALUE_TYPE_HANDLER_REGISTRY["mom6_word"].type_check(value) is accepted
 
-    def test_a_fortran_bare_word_still_holds_no_dot(self) -> None:
-        """Test that the dot ``mom6_word`` takes is not taken by ``fortran_identifier``."""
-        assert not VALUE_TYPE_HANDLER_REGISTRY["fortran_identifier"].type_check("a.b")
+    @pytest.mark.parametrize("value", ["a.b", "a*"])
+    def test_a_fortran_bare_word_still_holds_no_dot_or_star(self, value) -> None:
+        """Test that ``fortran_identifier`` takes neither of the two ``mom6_word`` adds."""
+        assert not VALUE_TYPE_HANDLER_REGISTRY["fortran_identifier"].type_check(value)
 
     @pytest.mark.parametrize(
         ("value", "accepted"),

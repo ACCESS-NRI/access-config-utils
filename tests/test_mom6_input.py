@@ -197,13 +197,15 @@ class TestValueTypes:
             ("cfc_atm_20230310.nc", "cfc_atm_20230310.nc"),
             ("t.nc", "t.nc"),
             ("a.", "a."),
+            ("Z*", "Z*"),
+            ("T*", "T*"),
         ],
     )
     def test_each_value_type_reads_and_writes_back_unchanged(self, parser, text, expected) -> None:
         """Test one case per value type.
 
         Booleans are ``True``/``False`` only, a string may hold a ``*``, and a word without
-        quotes is a string, as MOM6 reads ``GRID_CONFIG = mosaic`` and a file name.
+        quotes is a string, as MOM6 reads ``GRID_CONFIG = mosaic``, a file name and ``Z*``.
         """
         source = f"A = {text}\n"
         config = parser.parse(source)
@@ -268,6 +270,7 @@ class TestCommentsAndBlankLines:
             ("/* one line */\nA = 1\n", {"A": 1}),
             ("A = 1 /* after a value */\n", {"A": 1}),
             ("A = mosaic/* touching it\n", {"A": "mosaic"}),
+            ("A = Z*/* touching it\n", {"A": "Z*"}),
             ("A = 1 /* opens nothing\nB = 2\n", {"A": 1, "B": 2}),
             ("/* a */ A = 1\nB = 2\n", {"B": 2}),
             ("  /* x\nA = 1 ! */\nB = 2\n", {"B": 2}),
@@ -304,6 +307,7 @@ class TestRejected:
             "TEST = a-b",
             "TEST = .nc",
             "TEST = 1.nc",
+            "TEST = *Z",
             "%TEST\na=1\n%TEST",
             "TEST%\na=1\nTEST%",
             "BLOCK%\n TEST ='a'",
@@ -320,8 +324,8 @@ class TestRejected:
 
         ``#override`` opens its line and a blank follows it, as MOM6 requires, and the
         define forms are not read. An unquoted word is not a logical's spelling and holds
-        only what a name or a file name does, and MOM6 stops on a C-style comment never
-        closed.
+        only what a name, a file name or ``Z*`` does, and MOM6 stops on a C-style comment
+        never closed.
         """
         with pytest.raises(UnexpectedInput):
             parser.parse(source)
@@ -405,7 +409,17 @@ class TestEditingAValue:
         assert str(config) == "GRID_FILE = ocean_hgrid_v2.nc\nGRID_CONFIG = cartesian.v2\n"
         assert dict(parser.parse(str(config))) == dict(config)
 
-    @pytest.mark.parametrize("value", ["two words", "true", "T", "T.", "a-b", ".b", ""])
+    def test_a_word_holding_a_star_is_written_over_as_one(self, parser) -> None:
+        """Test that ``Z*`` takes another word, and a word takes ``Z*``, without quotes."""
+        config = parser.parse("REGRIDDING_COORDINATE_MODE = Z*\nB = ZSTAR\n")
+
+        config["REGRIDDING_COORDINATE_MODE"] = "ZSTAR"
+        config["B"] = "Z*"
+
+        assert str(config) == "REGRIDDING_COORDINATE_MODE = ZSTAR\nB = Z*\n"
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    @pytest.mark.parametrize("value", ["two words", "true", "T", "T.", "a-b", ".b", "*b", "a/b", ""])
     def test_an_unquoted_word_takes_only_a_word(self, parser, value) -> None:
         """Test that a string with no unquoted spelling is refused, and nothing changes.
 
