@@ -492,6 +492,12 @@ def test_round_trip_falls_back_to_ruamel_yaml_after_the_head(
         pytest.param("a: !t 2\n", "a: 2\n", False, id="untagged"),
         pytest.param("!t a: [!t 1]\n", "!t a: [!t 1]\n", True, id="tagged-key-and-sequence"),
         pytest.param("!t a: 1\n", "!u a: 1\n", False, id="key-of-another-tag"),
+        pytest.param("? [!t 1]\n: x\n", "? [!t 1]\n: x\n", True, id="flow-sequence-key"),
+        pytest.param("? [!t 1]\n: x\n", "? [!u 1]\n: x\n", False, id="flow-sequence-key-of-another-tag"),
+        pytest.param("? {!t 1: 2}\n: x\n", "? {!t 1: 2}\n: x\n", True, id="flow-mapping-key"),
+        pytest.param("? {!t 1: 2}\n: x\n", "? {!t 1: 3}\n: x\n", False, id="flow-mapping-key-of-another-value"),
+        pytest.param("a: !!set {? !t 1}\n", "a: !!set {? !t 1}\n", True, id="set"),
+        pytest.param("a: !!set {? !t 1}\n", "a: !!set {? !u 1}\n", False, id="set-of-another-tag"),
     ],
 )
 def test_reads_as_compares_a_tagged_scalar_by_tag_and_value(
@@ -502,6 +508,19 @@ def test_reads_as_compares_a_tagged_scalar_by_tag_and_value(
     ruamel.yaml's ``TaggedScalar`` defines no ``__eq__``, so two loads of one are unequal.
     """
     assert _reads_as(other, parser.parse(text)) is same
+
+
+def test_round_trip_patches_a_document_given_a_nan(parser: YAMLParser) -> None:
+    """Test that a NaN assigned reads back as the NaN it is, so the text is patched.
+
+    A NaN equals no other, so the check failed and the document was written whole: here
+    the shorthand of a ``%TAG`` directive without the directive, which does not read.
+    """
+    config = parser.parse("%TAG !e! tag:example.com,2000:\n---\na: !e!foo 1\nc: 1\n")
+
+    config["c"] = float("nan")
+
+    assert str(config) == "%TAG !e! tag:example.com,2000:\n---\na: !e!foo 1\nc: .nan\n"
 
 
 @pytest.mark.parametrize("text", ["", "- a\n- b\n", "a\n"], ids=["empty", "sequence", "scalar"])

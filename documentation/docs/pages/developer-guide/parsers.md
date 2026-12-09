@@ -194,4 +194,4 @@ YAML text of several documents is split where ruamel.yaml ends each of them, at 
 and each part is parsed as a text of its own. Each document then writes back its own part, with the
 `---` and the `...` that the part has, even when ruamel.yaml writes the document whole. ruamel.yaml
 does not write the comments and directives before a document's `---`, so a document it writes whole
-is put after those of its text.
+is put after those of its text, as long as the text still reads as the document.

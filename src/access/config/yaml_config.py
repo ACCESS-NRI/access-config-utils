@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import difflib
 import errno
+import math
 import os
 import re
 import stat
@@ -37,7 +38,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from ruamel.yaml import YAML, CommentedMap
-from ruamel.yaml.comments import TaggedScalar
+from ruamel.yaml.comments import CommentedKeyMap, CommentedSet, TaggedScalar
 from ruamel.yaml.events import DocumentEndEvent, DocumentStartEvent
 from ruamel.yaml.representer import RoundTripRepresenter
 
@@ -236,14 +237,24 @@ def _patch(text: str, before: str, after: str) -> str | None:
 def _comparable(data: Any) -> Any:
     """Return *data* as ``==`` can compare it, a tagged scalar as its tag and value.
 
-    ruamel.yaml's ``TaggedScalar`` defines no ``__eq__``, so two loads of one are unequal.
+    ruamel.yaml's ``TaggedScalar`` defines no ``__eq__``, so two loads of one are unequal,
+    and a NaN equals no other. A key may be a flow sequence or mapping, a tuple and a
+    ``CommentedKeyMap``, and a ``!!set`` is a ``CommentedSet``: each may hold one.
     """
     if isinstance(data, dict):
         return {_comparable(key): _comparable(value) for key, value in data.items()}
     if isinstance(data, list):
         return [_comparable(item) for item in data]
+    if isinstance(data, tuple):
+        return tuple(_comparable(item) for item in data)
+    if isinstance(data, CommentedKeyMap):
+        return frozenset((_comparable(key), _comparable(value)) for key, value in data.items())
+    if isinstance(data, CommentedSet):
+        return frozenset(_comparable(item) for item in data)
     if isinstance(data, TaggedScalar):
         return (TaggedScalar, str(data.tag), data.value)
+    if isinstance(data, float) and math.isnan(data):
+        return (float, "nan")
     return data
 
 
@@ -341,7 +352,7 @@ class YAMLConfig(CommentedMap):
     A configuration read from a text is written back out as that text, with only the lines
     that changed replaced, so that the lines that did not change keep the indentation, the
     spacing and the spelling of the text, which ruamel.yaml would write its own way. That
-    text is checked to read as the configuration does, a tagged value compared by its tag
+    text is checked to read as the configuration does, a tagged scalar compared by its tag
     and value, and the whole configuration is written out by ruamel.yaml instead when it
     does not, or when a changed line cannot be placed in it. ruamel.yaml does not write the
     comments and directives that stand before the ``---`` starting the document, nor that
@@ -513,7 +524,8 @@ class YAMLParser:
         ``parse`` parses a text that holds it alone. A part runs to the end of the line
         holding the ``...`` that ends its document, if it has one, or else to where the next
         document begins. What sits between two documents, such as comments and directives,
-        belongs to one of them, and is written back out with it.
+        belongs to one of them, and is written back out with it, as long as the text still
+        reads as the document.
 
         ruamel.yaml reports an error in the syntax of the text at its place in the text, but
         one in what a document holds, such as a key written twice, at its place in the
