@@ -1040,7 +1040,4 @@ themselves are tool-neutral.
 - `parallel_layouts` imports the private `_occupied` from `parallel_component` to compute a
   shared parent's `n_ranks`, which `_validate_as_parent` also computes for itself. A public
   helper in `parallel_component` would give the rule one home and end the private import.
-- `iter_layouts`' docstring is behind the code: its `Raises:` names only the
-  `WeightedAllocation` lazy error, not `WholeRangeAllocation` under a partitioned parent, and its
-  logging note names only the `access.config.parallel_layouts` logger.
 - 53 test functions predate the `-> None` convention (44 of them in `test_parser.py`).

@@ -423,16 +423,18 @@ def iter_layouts(
     yields 14k layouts on 24 cores, 2.2M on 96 and 9.0M on 144), so materialising them all
     to inspect the first few, or to filter them down, is often the dominant cost. Take
     ``list()`` of it only once the search is known to be small. Arguments are validated
-    eagerly, before the first layout is requested, with the one exception noted under
+    eagerly, before the first layout is requested, with the exceptions noted under
     ``Raises``.
 
     Note: an empty result has many possible causes, like fixed allocations that do not fit
     the budget, no thread count in a component's range that divides its core allocation, or
-    a constraint that nothing satisfies. Each dead end is reported on the
-    ``access.config.parallel_layouts`` logger at ``DEBUG`` level, naming the component and
-    the counts involved, so raising the log level is the way to find out which. To see them,
-    call ``logging.basicConfig()`` and then
-    ``logging.getLogger("access.config.parallel_layouts").setLevel(logging.DEBUG)``.
+    a constraint that nothing satisfies. Each dead end is reported at ``DEBUG`` level,
+    naming the component and the counts involved, so raising the log level is the way to
+    find out which. A core split that the fixed allocations cannot fit is reported on the
+    ``access.config.parallel_allocation_strategies`` logger, and every other dead end on
+    the ``access.config.parallel_layouts`` logger. To see them, call
+    ``logging.basicConfig()`` and then ``logging.getLogger(name).setLevel(logging.DEBUG)``
+    for both names.
 
     Args:
         component (ParallelComponent): Root of the component tree. It receives all of
@@ -457,11 +459,14 @@ def iter_layouts(
 
     Raises:
         TypeError: If *allocations* is not a ``RootAllocation``.
-        ValueError: If *total_cores* < 1, or if the strategy tree names a component that is
-            not a sub-component of the matching one, at any depth. A ``WeightedAllocation``
-            laid over a sub-component whose parent shares its cores is a ``ValueError`` too,
-            but the one this call cannot raise eagerly: a strategy's mode is not consulted
-            until the parent holding it is reached, so it surfaces on the first layout
+        ValueError: If *total_cores* < 1, if the strategy tree names a component that is not
+            a sub-component of the matching one, at any depth, or if a bound resolves to an
+            empty range on *total_cores*. Three more mistakes are a ``ValueError`` too, but
+            ones this call cannot raise eagerly: a ``WeightedAllocation`` laid over a
+            sub-component whose parent shares its cores, a ``WholeRangeAllocation`` laid
+            over one whose parent divides them, and a constraint attached where it cannot
+            be evaluated. A strategy's mode and a constraint are not consulted until the
+            search reaches the component holding them, so these surface on the first layout
             requested rather than here.
 
     Examples:
