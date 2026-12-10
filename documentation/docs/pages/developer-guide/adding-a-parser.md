@@ -187,7 +187,7 @@ declare one for every kind.
 
 ## The other properties
 
-Five more properties have defaults. Override them where the defaults do not fit:
+Six more properties have defaults. Override them where the defaults do not fit:
 
 - `algorithm`: the parsing algorithm that Lark builds the grammar for. `"earley"`, the default,
   takes any grammar. `"lalr"` is far faster on a long file, but it takes only a grammar written for
@@ -203,6 +203,11 @@ Five more properties have defaults. Override them where the defaults do not fit:
   one block that holds both. With `"separate"`, each is kept as a block of its own, in a
   `ConfigBlockList`. This is for a format whose reader stops at the first block of a name, as the
   `READ` of Fortran does.
+- `repeated_keys`: which entry of a key written twice is read. With `"last"`, the default, each
+  entry is read over the ones before it. With `"first"`, the first is read, an edit writes to it,
+  and the later ones are left as they are. This is for a format whose reader looks a key up by its
+  first occurrence, as ESMF does with the label of a Resource File. Either way, deleting the key
+  deletes every entry.
 - `null_values`: what a null means after an earlier entry of its key. With `"replace"`, the
   default, the later entry wins, and a valueless one reads as `None`. With `"keep"`, a null leaves
   the value as the earlier entry wrote it, and an edit writes to that entry. This is for a format

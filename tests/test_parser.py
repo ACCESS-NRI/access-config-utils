@@ -61,6 +61,7 @@ def test_parser_declares_defaults() -> None:
 
     assert parser.entry_templates == {}
     assert parser.key_case == "keep"
+    assert parser.repeated_keys == "last"
     assert parser.null_values == "replace"
     assert parser.algorithm == "earley"
     assert parser.config_class is Config
@@ -70,6 +71,7 @@ def test_parser_declares_defaults() -> None:
     ctx = parser.parse("a=1")._store.ctx
     assert ctx.entry_templates == {}
     assert ctx.key_case == "keep"
+    assert ctx.repeated_keys == "last"
     assert ctx.null_values == "replace"
     assert ctx.type_changes == "refuse"
     assert ctx.lark.options.parser == "earley"
@@ -92,6 +94,39 @@ def test_a_parser_may_have_its_grammar_compiled_for_lalr() -> None:
     assert config._store.ctx.lark.options.parser == "lalr"
     assert dict(config) == {"a": 1, "b": 2}
     assert str(config) == "a=1\nb=2"
+
+
+def test_a_parser_reading_the_first_entry_of_a_key_edits_that_entry() -> None:
+    """Test that the ``repeated_keys`` a format declares is the one its file is read with.
+
+    Read as the last, ``a=1,2,3 a=4`` is ``[4, 2, 3]``. Deleting the key deletes both.
+    """
+
+    class First(Parser):
+        @property
+        def repeated_keys(self) -> str:
+            return "first"
+
+    config = First().parse("a=1,2,3 a=4 b=0")
+
+    assert config._store.ctx.repeated_keys == "first"
+    assert config["a"] == [1, 2, 3]
+    config["a"][0] = 5
+    assert str(config) == "a=5,2,3 a=4 b=0"
+    del config["a"]
+    assert str(config) == "b=0"
+
+
+def test_a_repeated_keys_policy_that_does_not_exist() -> None:
+    """Test that a misspelt policy raises, rather than reading as ``"last"``."""
+
+    class Misspelt(Parser):
+        @property
+        def repeated_keys(self) -> str:
+            return "First"
+
+    with pytest.raises(ValueError, match="repeated_keys must be 'last' or 'first', not 'First'"):
+        Misspelt().parse("a=1 a=2")
 
 
 @pytest.mark.parametrize("earlier", ["1", "1,2,3"])

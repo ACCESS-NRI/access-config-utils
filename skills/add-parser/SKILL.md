@@ -6,9 +6,10 @@ description: Add a round-trip parser for a new configuration file format to acce
 # Adding a configuration file parser
 
 A parser is a `ConfigParser` subclass supplying a Lark `grammar` string and the text of the first
-entry of each kind it can write (`entry_templates`). Five more properties have defaults, to
-override where they do not fit: `key_case`, `block_rules`, `repeated_blocks` and `null_values`
-(see [Key addition](#key-addition)), and `algorithm` (see [Earley or LALR](#earley-or-lalr)).
+entry of each kind it can write (`entry_templates`). Six more properties have defaults, to
+override where they do not fit: `key_case`, `block_rules`, `repeated_blocks`, `repeated_keys` and
+`null_values` (see [Key addition](#key-addition)), and `algorithm` (see
+[Earley or LALR](#earley-or-lalr)).
 Everything else — dict construction, round-trip reconstruction, in-place editing, key addition,
 list resizing — is inherited. The cost of that leverage is that the grammar must follow an exact
 naming contract, because `EntryReader` (a Lark `Interpreter`) dispatches on rule names.
@@ -142,6 +143,11 @@ A block written twice is merged into one by default (`repeated_blocks = "merge"`
 own reader stops at the first block of a name, as Fortran's `READ` does, sets `"separate"`: each
 occurrence is then kept and handed out as its own block, in a `ConfigBlockList`.
 
+A key written twice is read as the last entry, laid over the earlier ones, by default
+(`repeated_keys = "last"`). A format whose reader finds the first occurrence of a key, as ESMF
+does a label, sets `"first"`: the first entry is then read and edited, blocks included, and the
+later ones are left as they are. Deleting the key deletes every entry either way.
+
 A null after an earlier entry of its key replaces it by default (`null_values = "replace"`): the
 later entry wins, and a valueless one reads as `None`. A format whose null leaves a value as it
 was, as a Fortran namelist's does, sets `"keep"`: each null position then reads, and is edited
@@ -241,7 +247,8 @@ Mirror `tests/test_fortran_nml.py` / `tests/test_nuopc_config.py`:
   raises `UnsupportedEntryError`,
 - for case-insensitive formats, assert keys are stored in the format's `key_case` and lookup works
   in any case,
-- if the format sets `repeated_blocks = "separate"`, a file writing a block twice,
+- if the format sets `repeated_blocks = "separate"`, a file writing a block twice, and if it sets
+  `repeated_keys = "first"`, a file writing a key twice, edited and deleted,
 - add the format to `PARSERS` in `tests/conftest.py`, with its rows in `CANONICAL` (and
   `CHAIN_CANONICAL` for chains) — one per template it declares, which
   `test_a_shipped_parser_declares_a_template_for_every_entry_it_can_write` checks is all of them —
