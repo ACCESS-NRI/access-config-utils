@@ -2,19 +2,15 @@ name: Conda build
 
 # Beyond the import of the package with only its declared dependencies, which the PyPA build of CI checks at every pull
 # request, what the conda build checks is the recipe, the files it reads and the world outside the repository (the
-# channels, miniconda, the linter's rules, the build action). So it runs for a pull request that changes one of those
-# files, at every push to a release or hotfix branch, whose commit is tagged only once it has passed (Releases, in the
-# contributing guide), and weekly for what changes outside the repository.
+# channels, miniconda, the linter's rules, the build action). So it runs for a pull request into main that changes one
+# of those files, for every pull request into a release or hotfix branch, whose ruleset requires it, at every push to
+# one, whose commit is tagged only once it has passed (Releases, in the contributing guide), and weekly for what
+# changes outside the repository.
 on:
+  # No paths filter: a required check whose workflow it skips stays pending, so a pull request into a release branch
+  # that changes none of those files could not be merged. The recipe-changed job filters the pull requests into main.
   pull_request:
     branches: [ "main", "release/**", "hotfix/**" ]
-    paths:
-      - "conda/**"
-      - "pyproject.toml"
-      - "setup.py"
-      - "LICENSE"
-      - "MANIFEST.in"
-      - ".github/workflows/conda.yml"
   push:
     branches: [ "release/**", "hotfix/**" ]
   schedule:
@@ -29,8 +25,35 @@ env:
   PY_VERSION_BUILD: 3.12
 
 jobs:
+  recipe-changed:
+    name: Recipe changed
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      changed: ${{ steps.files.outputs.changed }}
+    steps:
+      - id: files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')
+          recipe='^(conda/|(pyproject\.toml|setup\.py|LICENSE|MANIFEST\.in|\.github/workflows/conda\.yml)$)'
+          if grep -qE "$recipe" <<<"$files"; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
   conda-build:
     name: Conda Build
+    needs: recipe-changed
+    # recipe-changed runs only for a pull request into main: for any other event, it is skipped and the build runs
+    if: ${{ !cancelled() && (github.base_ref != 'main' || needs.recipe-changed.outputs.changed == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
