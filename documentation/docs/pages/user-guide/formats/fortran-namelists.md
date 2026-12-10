@@ -45,7 +45,10 @@ Fortran does not tell upper case from lower case in names. The keys are therefor
 case, and read in upper case. A key that you add is written as you spelled it.
 
 A group opens with `&` or the older `$`, and closes with `/`, `&end` or `$end`. Comments start
-with `!`. Text between the groups, which Fortran ignores, is kept in the file but not read. Two
+with `!`. Text between the groups, which Fortran ignores, is kept in the file but not read. A file
+with no group at all is all such text, and is read as an empty configuration, as f90nml reads it:
+an empty file, one of comments only, one whose groups were all deleted, or a file of another format
+given to this parser by mistake. Two
 assignments may share a line, parted by a comma or a blank, and the comma may also begin the line
 of the second one, as CICE writes `  , year_init = 0001`. A comma may also come before the first
 assignment of a group, as the CICE history namelists formatted by f90nml write `  , histfreq = 'd'`
@@ -204,6 +207,8 @@ every group of that name.
 - Text that the body of a group cannot hold raises an error. It is not taken for free text around
   the groups, because the configuration would then be missing a whole group, which is worse than
   refusing the file.
+- A group behind a byte-order mark, as a file saved as UTF-8 with a BOM begins, raises an error for
+  the same reason. So does a group behind a blank other than a space or a tab, such as a form feed.
 
 This parser has been compared with [f90nml](https://github.com/marshallward/f90nml), by running it
 against f90nml's own test suite. The comparison is described in

@@ -49,7 +49,8 @@ class FortranNMLParser(ConfigParser):
 
     A group whose body this cannot derive raises, rather than being read as the free text
     that may surround a group: a file that round-trips with a whole group missing from the
-    configuration is worse than one that is refused.
+    configuration is worse than one that is refused. So does a group behind a byte-order
+    mark, or behind a blank other than a space or a tab, such as a form feed.
 
     Note: three qualifiers are not gathered, and keep their text in the key instead, so that
     two of them cannot be read as one: a multidimensional index (``v(1,2)``), an index on a
@@ -152,7 +153,10 @@ _WORD_END = rf"(?![A-Za-z0-9_])(?!{_ASSIGNED})"
 _GRAMMAR = rf"""
 // "start" must be a non-transparent rule: the root node is the container that new entries
 // are added to, and a transparent rule collapses away for a single-namelist file.
-start: random_text? namelist (random_text? namelist)* random_text?
+//
+// A file may hold no group at all, as f90nml reads one, and all of its text is then free
+// text. Deleting every group of a file writes one, which has to be read back.
+start: random_text? (namelist random_text?)*
 
 // A group opens with "&" or the older "$", and closes with "/", "&end" or "$end" -- all four
 // accepted by the compiler. A bare "$" as terminator is not: gfortran rejects it, so it is
@@ -371,6 +375,8 @@ COMMENT.8: /[ \t]*![^\n]*/
 // it: without that, a group whose body the grammar cannot derive is quietly read as text
 // instead, and the file round-trips with the whole group missing from the configuration. Both
 // delimiters have to be excluded, or a "$" group is swallowed exactly as an "&" one once was.
+// A delimiter counts after any whitespace but a line break, and after a byte-order mark: a
+// file written with one would otherwise begin with free text holding its first group.
 //
 // "$" is excluded only when a name follows it, which is what makes it a group. WW3's inputs
 // use a bare "$" as their own comment marker -- 884 lines of it in the namelists on hand --
@@ -380,7 +386,7 @@ COMMENT.8: /[ \t]*![^\n]*/
 // into a terminal of its own priority that matches the same text, and "$" was then lexed as
 // free text wherever it stood.
 random_text: (ANYTHING|NEWLINE)+
-ANYTHING.1: /(?![ \t]*&)(?![ \t]*\$[A-Za-z])[^\n]+/
+ANYTHING.1: /(?!(?:[^\S\n]|\ufeff)*&)(?!(?:[^\S\n]|\ufeff)*\$[A-Za-z])[^\n]+/
 
 // The values. LALR's lexer takes the first terminal that matches, in the order of their
 // priorities, where Earley tried every one the grammar had a use for. So the priorities
