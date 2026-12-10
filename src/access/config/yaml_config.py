@@ -19,6 +19,15 @@ A text can hold several documents, as payu's manifests do. The parser splits it 
 ruamel.yaml says each document ends and reads each part as a text of its own, so that each
 document keeps its own text, and the stream is written back as those texts one after the
 other.
+
+A key that a mapping repeats, which YAML does not allow, is read where it has the same
+value each time, as some diagnostic tables of the ACCESS configurations list a field
+twice. Readers that take such a text differ on which value it has, ruamel.yaml the first
+and PyYAML the last, so they agree only where the two are the same in type and tag too,
+and so are the keys, which ``==`` does not tell (``1 == 1.0 == True``). Nothing is written
+from the lines that repeat a key in a block mapping, so they are kept out of matching the
+dump to the text, and left out of it once an edit changes the key, which they would give
+two values.
 """
 
 from __future__ import annotations
@@ -32,7 +41,7 @@ import re
 import stat
 import sys
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 from io import StringIO
 from itertools import pairwise
@@ -41,8 +50,11 @@ from typing import Any, TypeVar
 
 from ruamel.yaml import YAML, CommentedMap
 from ruamel.yaml.comments import Comment, CommentedBase, CommentedKeyMap, CommentedSet, Format, TaggedScalar
+from ruamel.yaml.constructor import RoundTripConstructor
 from ruamel.yaml.events import DocumentEndEvent, DocumentStartEvent
+from ruamel.yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 from ruamel.yaml.representer import RoundTripRepresenter
+from ruamel.yaml.scalarbool import ScalarBoolean
 
 _T = TypeVar("_T")
 # What undoes a change made to a configuration for a dump.
@@ -65,6 +77,69 @@ _NULL_VALUE = re.compile(r"([:-]) (?:null|Null|NULL|~)(?= #|$)")
 _REST_OF_LINE = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)")
 
 
+# ruamel.yaml's scalar types, which keep how a value is written, and the type each is.
+_SCALAR_TYPES = ((ScalarBoolean, bool), (bool, bool), (int, int), (float, float), (str, str))
+
+
+def _identity(data: Any) -> Any:
+    """Return what tells *data* apart from every value that a reader takes for another.
+
+    ``==`` takes ``1``, ``1.0`` and ``true`` for one value, and the repr of a collection
+    leaves out its tag, so a scalar is its type and repr, and a collection its tag too.
+    """
+    if isinstance(data, TaggedScalar):
+        return TaggedScalar, data.tag.value, data.value
+    tag = data.tag.value if isinstance(data, CommentedBase) else None
+    if isinstance(data, Mapping):
+        return Mapping, tag, tuple((_identity(key), _identity(value)) for key, value in data.items())
+    if isinstance(data, (list, tuple)):
+        return list, tag, tuple(_identity(item) for item in data)
+    if isinstance(data, CommentedSet):
+        return CommentedSet, tag, frozenset(_identity(item) for item in data)
+    for kind, base in _SCALAR_TYPES:
+        if isinstance(data, kind):
+            return base, repr(base(data))
+    return type(data), data
+
+
+def _end_row(node: Node) -> int:
+    """Return the row after the last line a node is written on, or 0 if that is not known.
+
+    ruamel.yaml places an empty value where the next token starts, and an alias where its
+    anchor is, so a collection ends with the last of its keys or items.
+    """
+    if isinstance(node, ScalarNode) and node.value == "" and not node.style:
+        return 0
+    if isinstance(node, MappingNode) and not node.flow_style and node.value:
+        key, value = node.value[-1]
+        return max(key.start_mark.line + 1, _end_row(value))
+    if isinstance(node, SequenceNode) and not node.flow_style and node.value:
+        return _end_row(node.value[-1])
+    return node.end_mark.line + (node.end_mark.column > 0)
+
+
+class _RepeatedKeyConstructor(RoundTripConstructor):
+    """The round-trip constructor, reading a key written again with the value it has.
+
+    It records the rows of the text that a block mapping repeats a key on, value and all.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.repeated_rows: set[int] = set()  # The rows of the repeats read since cleared.
+
+    def check_mapping_key(self, node: Any, key_node: Any, mapping: Any, key: Any, value: Any) -> bool:
+        if key in mapping:
+            first = next(each for each in mapping if each == key)
+            if (_identity(first), _identity(mapping[first])) == (_identity(key), _identity(value)):
+                if not node.flow_style:
+                    start = key_node.start_mark.line
+                    value_node = next(item for each, item in node.value if each is key_node)
+                    self.repeated_rows.update(range(start, max(start + 1, _end_row(value_node))))
+                return False
+        return super().check_mapping_key(node, key_node, mapping, key, value)
+
+
 def _round_trip_yaml(indent: dict[str, int] | None = None) -> YAML:
     """Return a round-trip ``YAML`` instance that changes nothing it does not have to.
 
@@ -72,6 +147,7 @@ def _round_trip_yaml(indent: dict[str, int] | None = None) -> YAML:
     own defaults apply when it is ``None``.
     """
     yaml = YAML()
+    yaml.Constructor = _RepeatedKeyConstructor
     yaml.preserve_quotes = True
     # Never fold a long line, such as a path, onto the next one.
     yaml.width = sys.maxsize
@@ -173,13 +249,14 @@ def _changes(old: list[str], new: list[str]) -> list[tuple[str, int, int, int, i
     return [(tag, i1 + head, i2 + head, j1 + head, j2 + head) for tag, i1, i2, j1, j2 in matcher.get_opcodes()]
 
 
-def _patch(text: str, before: str, after: str) -> str | None:
+def _patch(text: str, before: str, after: str, repeats: frozenset[int]) -> str | None:
     """Return *text* with the change from *before* to *after* made to it, or None.
 
     *before* and *after* are what ruamel.yaml writes for the configuration as it was
     read and as it is now, so they differ in the lines that changed and nowhere else. Each
-    line of *before* is matched to the line of *text* it was written from, and the lines
-    that changed are replaced there, at the indentation the text uses around them. The
+    line of *before* is matched to the line of *text* it was written from, never one of the
+    rows in *repeats*, which repeat a key and are written from nothing, and the lines that
+    changed are replaced there, at the indentation the text uses around them. The
     lines that did not change stay as the text writes them. None means a changed line could
     not be matched.
 
@@ -201,6 +278,7 @@ def _patch(text: str, before: str, after: str) -> str | None:
     # time grows as the square of how often a line repeats, as ``hashes:`` does in every
     # entry of a manifest
     dumped_keys, text_keys = ([_line_key(line) for line in part] for part in (dumped, lines))
+    text_keys = [None if row in repeats else key for row, key in enumerate(text_keys)]
     if dumped_keys == text_keys:
         blocks = [(0, 0, len(text_keys))]
     else:
@@ -483,6 +561,11 @@ class YAMLConfig(CommentedMap):
     back, and the error raised if it does not read, as when ``yaml`` offsets a sequence's
     dashes so far that a mapping in it starts further in than its other keys.
 
+    A key that the text writes more than once, which YAML does not allow, keeps the lines
+    that repeat it through other edits. Once it is changed or deleted, the change is made
+    where the key is first written, and the lines that repeat a key, this one or another,
+    are left out, as they would give it two values, or keep it.
+
     A document of a stream, as ``YAMLParser.parse_all`` reads it, is written out with the
     ``---`` that starts it and the ``...`` that ends it where its text has them, by
     ruamel.yaml too, so that the documents of the stream stay apart.
@@ -500,6 +583,9 @@ class YAMLConfig(CommentedMap):
 
     yaml: YAML | None = None
     _text: str | None = None  # The text the configuration was read from, if any.
+    # The rows of that text that repeat a key with the value it has, which nothing is read
+    # from, as ``_RepeatedKeyConstructor`` records them.
+    _repeats: frozenset[int] = frozenset()
     # Whether that text starts the document with "---" and ends it with "...", as the
     # parser sets ``explicit_start`` and ``explicit_end`` for a document of a stream.
     _explicit: tuple[bool, bool] = (False, False)
@@ -521,9 +607,16 @@ class YAMLConfig(CommentedMap):
         before = self._before
         if dumped == before:
             return self._text
-        patched = _patch(self._text, before, dumped)
+        patched = _patch(self._text, before, dumped, self._repeats)
         if patched is not None and _reads_as(patched, self):
             return patched
+        if self._repeats:
+            # A key the text repeats was changed or deleted, which the repeat would undo.
+            lines = self._text.splitlines(keepends=True)
+            text = "".join(line for row, line in enumerate(lines) if row not in self._repeats)
+            patched = _patch(text, before, dumped, frozenset())
+            if patched is not None and _reads_as(patched, self):
+                return patched
         # ruamel.yaml writes neither what stands before the document's "---" nor, unless
         # ``explicit_start`` is set, the "---" itself. A document of ``parse_all`` has it
         # set for a "---", so one it does not write was taken out.
@@ -581,6 +674,7 @@ class YAMLConfig(CommentedMap):
         """Override method so that a copy is written back out like the original."""
         t.yaml = self.yaml
         t._text = self._text
+        t._repeats = self._repeats
         t._explicit = self._explicit
         t._before = self._before
         return super().copy_attributes(t, memo)
@@ -639,7 +733,9 @@ class YAMLParser:
         """Parse the given text.
 
         A text of several documents is refused, with the ``ComposerError`` of ruamel.yaml:
-        ``parse_all`` reads it.
+        ``parse_all`` reads it. A key that a mapping repeats, which YAML does not allow, is
+        read where it has the same value each time, of the same type and tag, and refused
+        otherwise, with the ``DuplicateKeyError`` of ruamel.yaml.
 
         Args:
             stream (str): The text to parse.
@@ -654,12 +750,14 @@ class YAMLParser:
         # ruamel.yaml goes on reading with the version of a "%YAML" directive it read, in a
         # text that does not start with "---"
         self.parser.version = None
+        self.parser.constructor.repeated_rows.clear()
         config = self.parser.load(stream)
         if not isinstance(config, CommentedMap):
             raise TypeError(f"The top level of a YAML configuration must be a mapping, not {type(config).__name__}")
         config.__class__ = YAMLConfig
         config.yaml = _round_trip_yaml(guess_indent(stream))
         config._text = stream
+        config._repeats = frozenset(self.parser.constructor.repeated_rows)
         return config
 
     def parse_all(self, stream: str) -> YAMLStream:
@@ -675,8 +773,8 @@ class YAMLParser:
         reads as the document.
 
         ruamel.yaml reports an error in the syntax of the text at its place in the text, but
-        one in what a document holds, such as a key written twice, at its place in the
-        document's part.
+        one in what a document holds, such as a key written twice with two values, at its
+        place in the document's part.
 
         Args:
             stream (str): The text to parse.

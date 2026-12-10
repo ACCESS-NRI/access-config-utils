@@ -155,6 +155,22 @@ directive, it may not: ruamel.yaml writes values for YAML 1.2, and YAML 1.1 read
 differently, such as the string `yes`, which it reads as true. ruamel.yaml's text is then written
 alone.
 
+YAML does not allow a mapping to have the same key twice, and ruamel.yaml refuses such a file with a
+`DuplicateKeyError`. Some files do repeat a key, however. For example, some diagnostic tables of
+ACCESS-OM3 list a field twice. `YAMLParser` reads such a file when the key has the same value, of
+the same type and with the same tag, each time, because every reader that accepts the file then
+agrees on its value. A key with two different values still raises `DuplicateKeyError`, because
+readers differ on which value it has: ruamel.yaml would keep the first, and PyYAML keeps the last.
+`1`, `1.0` and `true` are three different values, and as keys they are three different keys, which
+Python takes for one, so a mapping with two of them raises `DuplicateKeyError` too.
+
+The repeated lines are written back as they are, also when you edit other keys. When you change or
+delete a key that is repeated, the change is made where the key is first written, and every line
+that repeats a key is removed, because it would give the key two values, or keep it. The comments
+and blank lines around them stay. A key repeated inside braces, as in `{a: 1, b: 2, a: 1}`, shares
+its line with other keys, which ruamel.yaml writes without the repeat, so an edit on that line
+writes the whole file instead.
+
 The top level of the file has to be a mapping. Anything else raises `TypeError`.
 
 ### Files of several documents
@@ -224,8 +240,8 @@ separates two documents is in the text of one of them.
 
 Every document has to be a mapping, and a file with no document, or with an empty document, raises
 `TypeError`. ruamel.yaml reports an error in the syntax at its line in the file. An error in the
-content of a document, such as a key written twice, is reported at its line in the part of the
-document, counted from the start of the part.
+content of a document, such as a key written twice with two values, is reported at its line in the
+part of the document, counted from the start of the part.
 
 ## JSON
 
