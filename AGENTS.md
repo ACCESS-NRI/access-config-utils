@@ -267,11 +267,17 @@ The variable stands in for the one Read the Docs sets, without which the build r
 The date at the foot of each page comes from git, so a page that has not been committed yet
 makes the strict build warn.
 
-CI (`.github/workflows/ci.yml`): pre-commit, PyPA build, conda recipe lint and build, then pytest on
-3.11 to 3.15 with coverage uploaded to Codecov, and the strict documentation build, for every push
-to `main` or to a release or hotfix branch (below) and every pull request into one. For a push,
-GitHub reads the triggers from the pushed commit, so a branch cut from a commit older than them,
-such as `v0.7.1`, is tested only through its pull requests.
+CI (`.github/workflows/ci.yml`): pre-commit, PyPA build, whose wheel is then imported in an
+environment holding only its declared dependencies, then pytest on 3.11 to 3.15 with coverage
+uploaded to Codecov, and the strict documentation build, for every push to `main` or to a release
+or hotfix branch (below) and every pull request into one. For a push, GitHub reads the triggers
+from the pushed commit, so a branch cut from a commit older than them, such as `v0.7.1`, is tested
+only through its pull requests. The conda recipe is linted and built by a workflow of its own
+(`.github/workflows/conda.yml`), since beyond that import, what it checks depends on the recipe
+and on the world outside the repository: for a pull request that changes `conda/`,
+`pyproject.toml`, `setup.py`, `LICENSE`, `MANIFEST.in` or the workflow, at every push to a
+release or hotfix branch, weekly on `main`, and by hand. A release or hotfix commit is tagged
+once both have passed on a push of it.
 
 ## Branches and releases
 
@@ -290,14 +296,14 @@ commands. Releases up to 0.7.1 were tagged on `main` directly.
   its release branch, not into `main`, rebased onto the release branch in the same way.
 - **A release is a tag `v<version>`, and every tag is in `main`'s history.** Every release is
   prepared on `release/<version>`, cut from `main`, which takes only the fixes that release
-  needs. The commit of its tip that CI passed on is tagged (setuptools-scm reads the version from
-  the tag, so no commit sets it), and the branch is then merged into `main` by a pull request with
-  a merge commit and deleted; one with no commit of its own has nothing to merge, and is only
-  deleted. It is never rebased, which would leave its tag out of `main`'s history, so that
-  setuptools-scm would version the later commits of `main` from an earlier tag. The ruleset
-  still requires it to be up to date with `main`, so `main` is merged into it ("Update branch",
-  or a signed `git merge`), and only once the tag is pushed: a merge before the tag would put
-  unreleased features into the release.
+  needs. The commit of its tip that CI and Conda build passed on is tagged (setuptools-scm reads
+  the version from the tag, so no commit sets it), and the branch is then merged into `main` by a
+  pull request with a merge commit and deleted; one with no commit of its own has nothing to
+  merge, and is only deleted. It is never rebased, which would leave its tag out of `main`'s
+  history, so that setuptools-scm would version the later commits of `main` from an earlier tag.
+  The ruleset still requires it to be up to date with `main`, so `main` is merged into it
+  ("Update branch", or a signed `git merge`), and only once the tag is pushed: a merge before the
+  tag would put unreleased features into the release.
 - **A published release is fixed on `hotfix/<version>`**, cut from its tag (`hotfix/1.0.1` from
   `v1.0`). The fix is committed signed, since a tagged commit cannot be rewritten, and its pull
   request into `main` is opened before the tag, so that it is reviewed before it is published.
@@ -310,8 +316,8 @@ commands. Releases up to 0.7.1 were tagged on `main` directly.
   checking it.
 - Pushing a `v*` tag publishes the release on PyPI and anaconda (`cd.yml`); there is nothing to
   run locally for a release. CI tests a pull request as merged into its base, which is not what a
-  tag releases once `main` has moved on, so a commit is tagged only once CI has passed on a push of
-  it.
+  tag releases once `main` has moved on, so a commit is tagged only once CI and Conda build have
+  passed on a push of it.
 
 ## Conventions
 
