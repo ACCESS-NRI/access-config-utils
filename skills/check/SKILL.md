@@ -14,7 +14,7 @@ python -m pytest
 ```
 
 This mirrors CI (`.github/workflows/ci.yml`): the `formatting` job runs `pre-commit`, which is
-ruff-check plus ruff-format; the `build` job runs `python -m pytest` on Python 3.11, 3.12 and 3.13;
+ruff-check plus ruff-format; the `build` job runs `python -m pytest` on Python 3.11 to 3.15;
 and the `docs` job builds the documentation strictly.
 
 Equivalently, for the formatting half: `pre-commit run --all-files`.

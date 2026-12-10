@@ -14,7 +14,7 @@ A Python library from ACCESS-NRI with two largely independent halves:
    layouts (rank counts, thread counts, cartesian process grids, domain decompositions) for a
    tree of model components.
 
-Python >= 3.11 (CI covers 3.11–3.13). Runtime deps: `lark`, `ruamel.yaml`.
+Python >= 3.11 (CI covers 3.11–3.15). Runtime deps: `lark`, `ruamel.yaml`.
 
 ## Working here
 
@@ -268,7 +268,7 @@ The date at the foot of each page comes from git, so a page that has not been co
 makes the strict build warn.
 
 CI (`.github/workflows/ci.yml`): pre-commit, PyPA build, conda build, then pytest on
-3.11/3.12/3.13 with coverage uploaded to Codecov, and the strict documentation build, for every
+3.11 to 3.15 with coverage uploaded to Codecov, and the strict documentation build, for every
 push to `main` or to a release or hotfix branch (below) and every pull request into one. For a
 push, GitHub reads the triggers from the pushed commit, so a branch cut from a commit older than
 them, such as `v0.7.1`, is tested only through its pull requests.
@@ -1028,5 +1028,3 @@ themselves are tool-neutral.
   `WeightedAllocation` lazy error, not `WholeRangeAllocation` under a partitioned parent, and its
   logging note names only the `access.config.parallel_layouts` logger.
 - 53 test functions predate the `-> None` convention (44 of them in `test_parser.py`).
-- Nothing declares the Python floor: `pyproject.toml` has no `requires-python` and
-  `conda/meta.yaml` says `python >=3.10`, while `typing.Self` makes it 3.11.
