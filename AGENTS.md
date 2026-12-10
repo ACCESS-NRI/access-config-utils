@@ -1028,5 +1028,3 @@ themselves are tool-neutral.
   `WeightedAllocation` lazy error, not `WholeRangeAllocation` under a partitioned parent, and its
   logging note names only the `access.config.parallel_layouts` logger.
 - 53 test functions predate the `-> None` convention (44 of them in `test_parser.py`).
-- Nothing declares the Python floor: `pyproject.toml` has no `requires-python` and
-  `conda/meta.yaml` says `python >=3.10`, while `typing.Self` makes it 3.11.
