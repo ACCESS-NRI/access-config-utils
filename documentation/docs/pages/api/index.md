@@ -63,8 +63,10 @@ from access.config import FixedAllocation, FreeAllocation, RootAllocation, Subdo
 
 The strategies are `RootAllocation`, `FixedAllocation`, `WeightedAllocation`, `FreeAllocation` and
 `WholeRangeAllocation`, and every constraint of `parallel_constraints` is exported too. The modules
-are where each of these is defined and documented, and importing from them works as well. The
-package ships a `py.typed` marker, so a type checker reads its annotations.
+are where each of these is defined and documented, and importing from them works as well, but only
+an import from `access.config` is covered by the [versioning
+policy](../developer-guide/contributing.md#releases): a name can move to another module in any
+release. The package ships a `py.typed` marker, so a type checker reads its annotations.
 
 The internals are documented for developers. They are not a stable interface, and can change from
 one version to the next.

@@ -281,7 +281,7 @@ once both have passed on a push of it.
 
 ## Branches and releases
 
-From release 1.0 on, the project follows the
+From release 1.0.0 on, the project follows the
 [OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow) git
 workflow, in its variant with one long-lived branch, `main`. The
 [contributing page](documentation/docs/pages/developer-guide/contributing.md#branches) has the
@@ -304,8 +304,15 @@ commands. Releases up to 0.7.1 were tagged on `main` directly.
   The ruleset still requires it to be up to date with `main`, so `main` is merged into it
   ("Update branch", or a signed `git merge`), and only once the tag is pushed: a merge before the
   tag would put unreleased features into the release.
+- **A version is MAJOR.MINOR.MICRO, all three numbers written** (`v1.0.0`, `release/1.0.0`,
+  never `v1.0`), and follows [Semantic Versioning](https://semver.org/) from 1.0.0 on: a release
+  that breaks code using the public API raises MAJOR, one that adds to it raises MINOR, and one
+  that only fixes bugs, as a hotfix does, raises MICRO. The public API is the names
+  `access.config` exports, imported from there; any other import path and the internals can change
+  in any release, which leaves out `AllocationStrategy` and the grammar contract a new parser
+  imports. The tags `v0.1` to `v0.7` drop a trailing 0.
 - **A published release is fixed on `hotfix/<version>`**, cut from its tag (`hotfix/1.0.1` from
-  `v1.0`). The fix is committed signed, since a tagged commit cannot be rewritten, and its pull
+  `v1.0.0`). The fix is committed signed, since a tagged commit cannot be rewritten, and its pull
   request into `main` is opened before the tag, so that it is reviewed before it is published.
   It is tagged and merged back as a release branch is, but while a release branch is being
   prepared, `main` is not merged into it: its pull request is retargeted to the release branch and
@@ -851,8 +858,9 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   check in `resolve_root_strategy` enforces it, and it is **required**: there is no mypy in CI,
   so the annotation alone enforces nothing here (the package ships `py.typed`, which helps a
   caller's type checker, not this one).
-  `RootAllocation` declares no `_phase`, so nesting one raises `AttributeError` naming the
-  class; its `_iter_core_shares` exists only to satisfy the ABC and raises `TypeError` (not a
+  `RootAllocation` declares no `_phase`, so nesting one under a partitioned parent raises
+  `AttributeError` naming the class (under a shared one, it is the `ValueError` of a mode with
+  no `_shared_core_range`); its `_iter_core_shares` exists only to satisfy the ABC and raises `TypeError` (not a
   generator, so it fires on the call).
 - **The base has no default mode; the resolved tree has a default for every component.** A
   component the caller's tree leaves out takes one when `resolve_root_strategy` completes the
@@ -917,8 +925,10 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   the sub-component. Weighted and WholeRange are mirror images, each meaningful on one path
   only: a weight is a share of a *divided* budget, so `WeightedAllocation` keeps the `None`; a
   whole range is all of a *shared* one, so `WholeRangeAllocation._iter_core_shares` raises
-  `ValueError` (not a generator). Those two are the errors `iter_layouts` cannot raise eagerly,
-  because a strategy's mode is not consulted until its parent is reached.
+  `ValueError` (not a generator). Those two, a nested `RootAllocation` and a constraint attached
+  where it cannot be evaluated are the errors `iter_layouts` cannot raise eagerly: a strategy's
+  mode and a constraint are consulted only when the search needs them, so a search that ends
+  first, on a fixed allocation that cannot fit, raises none of them.
 - `subcomponents` is `field(hash=False)`, so `@dataclass` generates `__eq__`/`__hash__` per
   class: equality compares the sub-tree, the hash skips the (unhashable) mapping, and the
   subtree memo relies on **equality** to separate strategies sharing a bucket. Don't add a
@@ -1040,7 +1050,4 @@ themselves are tool-neutral.
 - `parallel_layouts` imports the private `_occupied` from `parallel_component` to compute a
   shared parent's `n_ranks`, which `_validate_as_parent` also computes for itself. A public
   helper in `parallel_component` would give the rule one home and end the private import.
-- `iter_layouts`' docstring is behind the code: its `Raises:` names only the
-  `WeightedAllocation` lazy error, not `WholeRangeAllocation` under a partitioned parent, and its
-  logging note names only the `access.config.parallel_layouts` logger.
 - 53 test functions predate the `-> None` convention (44 of them in `test_parser.py`).

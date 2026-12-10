@@ -235,10 +235,13 @@ access.config.parallel_layouts: no valid layout for 'model' on 8 core(s)
 - `ValueError` if `total_cores` is less than 1, if the strategy tree names a component that the
   component tree does not have at that level, or if fractional bounds leave a component no count.
 
-Some mistakes can only be found once the search reaches the component involved. They raise
-`ValueError` on the first `next()`, and not on the call. These are a `WeightedAllocation` under a
+Some mistakes can only be found once the search needs the allocation or the constraint involved.
+They raise an error on the first `next()`, and not on the call. A `WeightedAllocation` under a
 shared parent, a `WholeRangeAllocation` under a parent that divides its cores, and a constraint
-attached where it cannot be evaluated.
+attached where it cannot be evaluated raise `ValueError`. A `RootAllocation` below the root raises
+`ValueError` under a shared parent, and `AttributeError` under a parent that divides its cores. A
+search that ends before it needs them, because a fixed allocation cannot fit for example, finds
+nothing and raises no error.
 
 ## Further examples
 
