@@ -172,8 +172,14 @@ alone parts it from the next, so `a = 1 b = 2` is two lines, and the blank is pa
 Deleting `b`, `join_line_before` gives the rest of its line, the line break included, to `a = 1`, or
 whatever follows would run on from the `1`. It does the same at each level the pruning removes the
 first node of, as for the last component of a derived type, and nothing after an entry ending in a
-skipped position (`a = 1, ,`), whose comma already parts it from what follows. The configurations
-above are then read again, from the nearest one whose container survived.
+skipped position (`a = 1, ,`), whose comma already parts it from what follows. That comma is all
+that parts such an entry from the next assignment, which starts a line of its own, so deleting `b`
+from `a = .true.,b = 1,,c = 2` would leave `a = .true.c = 2`. A fifth repair, `join_line_after`,
+gives the line after to `a = .true.` instead, and the reconstructor writes a comma between them.
+Where neither has a line around it, as in `k = .true. b = 1,,c = 2 d = 3`, there is no comma to
+write, and `c = 2` takes the blank before `b`, as it has none of its own. A blank or comment line
+after `b` needs no repair: its line break already parts it from the line before. The
+configurations above are then read again, from the nearest one whose container survived.
 
 ## Writing the text
 

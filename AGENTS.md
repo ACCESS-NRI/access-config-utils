@@ -58,7 +58,8 @@ src/access/config/
   tree_edits.py         update_node_value, write_values, parse_entry_nodes,
                         splice_entry_nodes, replace_entry_contents, rewrite_key,
                         blank_comments, remove_entry_node, join_line_before,
-                        drop_stranded_blanks, merge_adjacent_repetitions
+                        join_line_after, drop_stranded_blanks,
+                        merge_adjacent_repetitions
   tree_reader.py        EntryRef + EntryReader: tree -> one reference per key
 
   ── entry synthesis: the text of a key the file does not have yet ──
@@ -630,8 +631,15 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   gives the rest of that line, its line break included, to the line before, which otherwise ran
   the next line on from it (`a = .true.c = 3`, which does not parse). It runs again at each
   level the pruning removes the first node of (a derived type's last component), and never after
-  an entry ending in a skipped position, whose comma already separates. Every node is found by
-  identity (`is`), never `list.index`/`remove`: a `Tree` equals any other of the same shape.
+  an entry ending in a skipped position, whose comma already separates. That comma is all that
+  parts such an entry from the next assignment, which starts a line of its own after it, so
+  `join_line_after` gives that line, or that assignment, to the line before, where the
+  reconstructor writes a separator (`a = .true.,b = 1,,c = 2` loses `b` as `a = .true.,c = 2`,
+  not `a = .true.c = 2`); where neither has a line rule around it, the next assignment takes
+  the blank that parted the deleted one from the one before, unless it has one of its own. A
+  blank or comment line after the entry needs nothing, since its line break parts it from the
+  line before. Every node is found by identity (`is`), never `list.index`/`remove`: a `Tree`
+  equals any other of the same shape.
 - **A configuration with no entries left still writes out its comments and blank lines.**
   `__str__` falls back to the empty string only when the grammar cannot derive a container
   without entries (a `start: (...)+` form), where there is no text left to write. That keeps

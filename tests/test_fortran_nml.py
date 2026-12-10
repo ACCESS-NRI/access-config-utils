@@ -889,6 +889,71 @@ class TestSeveralPerLine:
 
         assert str(config) == "&g\n c = 3\n/\n"
 
+    @pytest.mark.parametrize(
+        ("source", "path", "written"),
+        [
+            pytest.param("a = .true.,b = 1,,c = .false.", ["B"], "a = .true.,c = .false.", id="a-line-before"),
+            pytest.param("a = .true. ,b = 1, , ,c = .true.", ["B"], "a = .true.,c = .true.", id="a-blank-before"),
+            pytest.param("a = 'x' ,b = 2, ,c = 3", ["B"], "a = 'x',c = 3", id="a-string-before"),
+            pytest.param("x = .true. b = 1,,c = .false.", ["B"], "x = .true.,c = .false.", id="no-line-before"),
+            pytest.param("k = .true. b = 1,, c = 2 d = 3", ["B"], "k = .true. c = 2 d = 3", id="a-blank-after"),
+            pytest.param(
+                "a = .true.,b = 1,,c = .false. d = 1", ["B"], "a = .true.,c = .false. d = 1", id="no-line-after"
+            ),
+            pytest.param(
+                "k = .true. b = 1, ,,c = 1, , ,d = 1, 2,",
+                ["B"],
+                "k = .true. c = 1, , ,d = 1, 2,",
+                id="neither-has-a-line",
+            ),
+            pytest.param("a = .true., b = 1, ,\n ,c = .false.", ["B"], "a = .true.,c = .false.", id="nulls-on-lines"),
+            pytest.param(
+                "t3%c = .true. ,k = 1, , ,t5%c = .true.", ["K"], "t3%c = .true.,t5%c = .true.", id="derived-types"
+            ),
+            pytest.param("a = .true.,t%c = 1,,d = .false.", ["T", "C"], "a = .true.,d = .false.", id="a-component"),
+            pytest.param("a = 1,,b = 2,,c = 3", ["B"], "a = 1,,c = 3", id="after-a-skipped-position"),
+        ],
+    )
+    def test_an_assignment_ending_in_a_skipped_position_is_deleted(self, parser, source, path, written) -> None:
+        """Test that what its last null's comma parted from the line before stays parted.
+
+        The comma went with the assignment, which left ``.true.c = .false.``, unread.
+        """
+        config = parser.parse(f"&g\n {source}\n/\n")
+        holder = config["G"]
+        for key in path[:-1]:
+            holder = holder[key]
+
+        del holder[path[-1]]
+
+        assert str(config) == f"&g\n {written}\n/\n"
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    @pytest.mark.parametrize(
+        ("line", "key", "written"),
+        [
+            pytest.param("! note", "X", "&g\n k = .true.! note\n c = 3\n/\n", id="a-comment-line"),
+            pytest.param("", "X", "&g\n k = .true.\n c = 3\n/\n", id="a-blank-line"),
+            pytest.param("! note", "T", "&g\n k = .true.! note\n c = 3\n/\n", id="after-a-derived-type"),
+        ],
+    )
+    def test_an_assignment_ending_in_a_skipped_position_before_a_line_of_no_entry_is_deleted(
+        self, parser, line, key, written
+    ) -> None:
+        """Test that an assignment a comment or blank line now follows can be deleted.
+
+        Deleting ``b`` leaves that line after ``x = 1,,``, and deleting ``x`` too gave it
+        the line before, which the grammar cannot derive, so every ``str`` raised.
+        """
+        variable = "t%x" if key == "T" else "x"
+        config = parser.parse(f"&g\n k = .true. {variable} = 1,,b = 2\n{line}\n c = 3\n/\n")
+
+        del config["G"]["B"]
+        del config["G"][key]
+
+        assert str(config) == written
+        assert dict(parser.parse(str(config))) == dict(config)
+
 
 class TestDerivedTypes:
     """``key_derived`` and ``dtype_body``: ``a%b = 1`` is block ``a`` holding ``b = 1``."""

@@ -210,19 +210,21 @@ def join_ctx() -> ParseContext:
 # with a list that may end in a skipped position, and a derived type of one component.
 RUN_ON_GRAMMAR = """
     start: line*
-    ?line: item ("," item)* line_end?
+    ?line: item ("," item)* line_end? | empty_line
     ?item: key_value | key_list | key_block
     key_value: ws* key eq ws* integer
     key_list: ws* key eq ws* integer elided+
     elided: ws* ";"
     key_block: ws* key "%" body
-    body: key_value
+    body: key_value | key_list
     eq: ws* "="
     line_end: ws* NEWLINE
+    empty_line: fortran_comment line_end
 
     %import config.key
     %import config.integer
     %import config.ws
+    %import config.fortran_comment
     %import config.NEWLINE
 """
 
@@ -286,6 +288,45 @@ class TestRemoveEntryNode:
         """Test that the line before takes the rest of a line whose first entry goes.
 
         Pruned with the entry, its line break let the next line run on from the one before.
+        """
+        tree = run_on_ctx.lark.parse(text, start="start")
+        AddParent().visit(tree)
+        entry = next(node.parent for node in tree.find_data("key") if node.children[0] == key)
+
+        remove_entry_node(entry, run_on_ctx.info, run_on_ctx.reconstructor)
+
+        nodes = list(tree.iter_subtrees())
+        assert all(child.parent is node for node in nodes for child in node.children if isinstance(child, Tree))
+        assert run_on_ctx.reconstructor.reconstruct(tree) == written
+
+    @pytest.mark.parametrize(
+        ("text", "key", "written"),
+        [
+            pytest.param("a = 1, b = 2;c = 3\n", "b", "a = 1,c = 3\n", id="a-line-before-takes-the-line-after"),
+            pytest.param("a = 1 b = 2;c = 3\n", "b", "a = 1,c = 3\n", id="the-line-after-takes-an-entry-before"),
+            pytest.param(
+                "a = 1, b = 2;c = 3 d = 4\n", "b", "a = 1,c = 3 d = 4\n", id="a-line-before-takes-an-entry-after"
+            ),
+            pytest.param("a = 1  b = 2;c = 3 d = 4\n", "b", "a = 1  c = 3 d = 4\n", id="an-entry-takes-the-blank"),
+            pytest.param("a = 1 b = 2;  c = 3 d = 4\n", "b", "a = 1  c = 3 d = 4\n", id="unless-it-has-its-own"),
+            pytest.param("a = 1  b%x = 2;c = 3 d = 4\n", "x", "a = 1  c = 3 d = 4\n", id="that-of-a-derived-type"),
+            pytest.param("a = 1, b%x = 2;c = 3\n", "x", "a = 1,c = 3\n", id="the-last-component-of-a-derived-type"),
+            pytest.param("a = 1; b = 2;c = 3\n", "b", "a = 1;c = 3\n", id="a-line-after-one-ending-skipped"),
+            pytest.param("a = 1; b = 2;c = 3 d = 4\n", "b", "a = 1;c = 3 d = 4\n", id="an-entry-after-one"),
+            pytest.param("x = 0\n  b = 2;c = 3 d = 4\n", "b", "x = 0\nc = 3 d = 4\n", id="a-line-ended-before"),
+            pytest.param("  b = 2;c = 3 d = 4", "b", "c = 3 d = 4", id="the-first-line"),
+            pytest.param("a = 1, b = 2;\n", "b", "a = 1\n", id="a-line-break-after"),
+            pytest.param("a = 1 b = 2;! b\nc = 3\n", "b", "a = 1! b\nc = 3\n", id="a-comment-line-after"),
+            pytest.param("a = 1, b = 2;, c = 3 d = 4\n", "b", "a = 1, c = 3 d = 4\n", id="more-of-its-line-after"),
+            pytest.param("a = 1, b = 2;", "b", "a = 1", id="nothing-after"),
+        ],
+    )
+    def test_keeps_what_a_skipped_position_parted_from_the_line_before_parted(
+        self, run_on_ctx, text, key, written
+    ) -> None:
+        """Test that what an entry's skipped position parted from the line before stays so.
+
+        The comma went with the entry, and the two ran together: Fortran's ``.true.c = 3``.
         """
         tree = run_on_ctx.lark.parse(text, start="start")
         AddParent().visit(tree)
