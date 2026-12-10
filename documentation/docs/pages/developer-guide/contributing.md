@@ -292,13 +292,14 @@ describes. The `CI` workflow runs at every push to a release or hotfix branch, a
 request into one, as it does for `main`. For a push, GitHub reads these triggers from the pushed
 commit. A branch that starts from a commit made before they were added, such as `v0.7.1`, is
 therefore tested only through its pull requests. The `Conda build` workflow, which lints and builds
-the conda recipe, runs at every push to a release or hotfix branch too. Otherwise, it runs only for
-a pull request that changes the files the recipe reads, once a week on `main`, and when it is run
-by hand.
+the conda recipe, runs at every push to a release or hotfix branch too, and for every pull request
+into one. Otherwise, it builds the recipe only for a pull request into `main` that changes the files
+the recipe reads, once a week on `main`, and when it is run by hand.
 
 Once the release is ready, and the `CI` and `Conda build` workflows pass on the tip of the release
 branch, tag the commit they passed on with the version. Then push the tag to publish the release.
-In this example, replace `<commit>` with the hash of that commit:
+Only a repository admin can push it, as [Rulesets](#rulesets) describes. In this example, replace
+`<commit>` with the hash of that commit:
 
 ```bash
 git fetch origin
@@ -308,21 +309,22 @@ git push origin v1.0.0
 
 Publishing a release on GitHub, with a new tag whose target is that commit, does the same.
 
-Then merge the release branch into `main` through a pull request, and delete the release branch.
-The pull request is merged with a merge commit, and the release branch is never rebased. This keeps
-the tagged commit in the history of `main`. Otherwise, setuptools-scm would work out the version of
-the later commits of `main` from an earlier tag. A release branch that holds no commit of its own
-has nothing to merge back, since its tag is already on a commit of `main`: delete it. The release
-branch holds the merge commits of the fixes merged into it, so the `Enforce Semi-Linear History`
-workflow passes the pull request of a release or hotfix branch of this repository without checking
-it.
+Then merge the release branch into `main` through a pull request, and delete the release branch,
+which only a repository admin can do. The pull request is merged with a merge commit, and the
+release branch is never rebased. This keeps the tagged commit in the history of `main`. Otherwise,
+setuptools-scm would work out the version of the later commits of `main` from an earlier tag. A
+release branch that holds no commit of its own has nothing to merge back, since its tag is already
+on a commit of `main`: delete it. The release branch holds the merge commits of the fixes merged
+into it, so the `Enforce Semi-Linear History` workflow passes the pull request of a release or
+hotfix branch of this repository without checking it.
 
 GitHub merges the pull request only once the release branch is up to date with `main`, which it
 stops being as soon as a feature is merged into `main`. Since the release branch is never rebased,
 bring it up to date by merging `main` into it. You can use the "Update branch" button of the pull
 request, with its default of a merge commit, or a signed merge, `git merge -S origin/main`, on the
-release branch. Do this only once the tag is pushed. Before the tag, the merge would put unreleased
-features into the release.
+release branch. Either way, the merge goes onto the release branch without a pull request of its
+own, which only a repository admin can do. Do this only once the tag is pushed. Before the tag, the
+merge would put unreleased features into the release.
 
 ### Hotfixes
 
@@ -335,8 +337,10 @@ git push -u origin hotfix/1.0.1
 ```
 
 Commit the fix to the hotfix branch, signed with `git commit -S` unless `commit.gpgsign` already
-signs it: `main` takes only signed commits, and a tagged commit cannot be rewritten. Open a pull
-request from the hotfix branch into `main`, so that the fix is reviewed before it is published.
+signs it: `main` takes only signed commits, and a tagged commit cannot be rewritten. Only a
+repository admin can push the fix to the hotfix branch directly. Anyone else opens a pull request
+into the hotfix branch with it. Open a pull request from the hotfix branch into `main`, so that the
+fix is reviewed before it is published.
 Once the `CI` and `Conda build` workflows pass on the tip of the hotfix branch, tag that commit with
 the new version, `v1.0.1`, and push the tag, as for a release. The hotfix branch is then merged into
 `main` and deleted, in the same way as a release branch.
@@ -345,3 +349,24 @@ Where a release branch is being prepared at that time, the hotfix branch is merg
 so that the coming release includes the fix too. Don't merge `main` into the hotfix branch then,
 since that would put unreleased features into the release. Change the base of its pull request to
 the release branch, and merge it there.
+
+### Rulesets
+
+Besides the ruleset of `main`, four rulesets in the settings of the repository protect the release
+and hotfix branches and the tags of the releases:
+
+- **release and hotfix history**: nobody can force-push a release or hotfix branch, which would drop
+  a tagged commit from its history, and the branch takes only signed commits.
+- **release and hotfix changes**: a release or hotfix branch changes only through a pull request,
+  merged with a merge commit once its branch is up to date and has passed the checks that `main`
+  requires and the `Conda Build` job. The branch cannot be deleted.
+- **release tags**: nobody can move or delete a tag that starts with `v`. To remove one pushed by
+  mistake, an admin first sets the enforcement of this ruleset to Disabled. PyPI never takes the
+  same version twice, so the version of such a tag cannot be published again anyway.
+- **release tag creation**: only a repository admin can create a tag that starts with `v`, and so
+  publish a release.
+
+Repository admins can bypass the second and the fourth. That makes the steps above that go through
+no pull request theirs: pushing a tag, merging `main` into a release branch, committing a fix to a
+hotfix branch directly, and deleting a branch once it is merged back. A bypass covers a whole
+ruleset, so the rules that hold for admins too are in the two that nobody can bypass.
