@@ -84,7 +84,7 @@ algorithm](adding-a-parser.md#choosing-the-algorithm)), which fails in ways of i
     This prints:
 
     ```text
-    [('config__CNAME', 'x'), ('WS', ' '), ('WS_MORE', ' '), ('config__SIGNED_INT', '1'), ('WS_MORE', ' '), ('config__SIGNED_INT', '2'), ('WS_KEY', ' '), ('config__CNAME', 'y'), ('WS', ' '), ('WS_MORE', ' '), ('config__SIGNED_INT', '3'), ('NEWLINE', '\n')]
+    [('NAME', 'x'), ('WS', ' '), ('WS_MORE', ' '), ('config__SIGNED_INT', '1'), ('WS_MORE', ' '), ('config__SIGNED_INT', '2'), ('WS_KEY', ' '), ('NAME', 'y'), ('WS', ' '), ('WS_MORE', ' '), ('config__SIGNED_INT', '3'), ('NEWLINE', '\n')]
     ```
 
     The blank before a value is a `WS_MORE`, and the one before the key `y` is a `WS_KEY`. A blank,

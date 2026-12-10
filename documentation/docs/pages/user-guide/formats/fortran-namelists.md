@@ -209,6 +209,13 @@ every group of that name.
   refusing the file.
 - A group behind a byte-order mark, as a file saved as UTF-8 with a BOM begins, raises an error for
   the same reason. So does a group behind a blank other than a space or a tab, such as a form feed.
+- An assignment that runs on from a value with nothing between them, as in `a = 3b = 2`,
+  `a = 1.b = 2` or `a = 'x'b = 2`, raises an error. gfortran ignores such a value, leaving `a` as
+  it was, or refuses the line, and after a digit the text could not be written back as it was read.
+  A blank or a comma between the two is enough. After a `)`, a `*` or an `=`, as in
+  `a = (1.0, 2.0)b = 2`, the two are read apart, as gfortran reads them. Where an edit would leave a
+  key right after a value that it cannot follow, a blank is written between them: a key added to
+  `&g a = 'x'/` is written `&g a = 'x' b = 2/`.
 
 This parser has been compared with [f90nml](https://github.com/marshallward/f90nml), by running it
 against f90nml's own test suite. The comparison is described in
