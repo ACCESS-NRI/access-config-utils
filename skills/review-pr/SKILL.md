@@ -45,10 +45,10 @@ with who posted it, read off its signature, and leaves out the bots' (Codecov's,
 
 - **No review of yours**: review it (section 1).
 - **Since your last review, the author has posted `ready for another look`**, after a round of
-  fixes or a rebase, **or a person has commented**, on the pull request or in a thread: review it
-  again (section 6). Nothing else starts a round. Your own posts don't, and neither do the
-  author's commits and thread replies before its `ready` comment, so that a round of fixes is read
-  whole.
+  fixes or bringing the branch up to date, **or a person has commented**, on the pull request or
+  in a thread: review it again (section 6). Nothing else starts a round. Your own posts don't,
+  and neither do the author's commits and thread replies before its `ready` comment, so that a
+  round of fixes is read whole.
 - **Your last review is at the head commit, with the verdict `no open finding`**, and no
   `OK to merge at <head sha>` of yours is posted: post it once the checks have passed
   (section 7).
@@ -93,13 +93,12 @@ unit test. One that touches several rows gets all of them:
 | `AGENTS.md`, `README.md`, `skills/`, the template | every name, count, command and link they state, checked against the code\*. `README.md` is also the description on PyPI |
 | `scripts/` | pre-commit, and a run of the script where it can run\* |
 
-CI runs what is not starred: the tests on Python 3.11 to 3.15 with coverage, pre-commit, the PyPA
-build and the import of its wheel, and the strict documentation build at every pull request.
-Conda build runs at every pull request into a release or hotfix branch, and at one into `main`
-that changes the files of the recipe: its `Recipe changed` job skips it otherwise. Where one of
-those has passed at the head
-commit, its result stands for it: read it rather than running it again. Run the starred ones
-yourself, in the worktree, and the others only where CI has not run them.
+CI runs what is not starred. At every pull request it runs the tests on Python 3.11 to 3.15 with
+coverage, pre-commit, the PyPA build and the import of its wheel, and the strict documentation
+build. Conda build runs at the pull requests that the Commands section of `AGENTS.md` lists. Where
+one of those has passed at the head commit, its result stands for it: read it rather than running
+it again. Run the starred ones yourself, in the worktree, and the others only where CI has not
+run them.
 
 ```bash
 sha=$(git rev-parse pr-$pr)
@@ -182,8 +181,9 @@ git -C ../pr-$pr checkout --detach pr-$pr
 git range-diff origin/$base <last reviewed sha> pr-$pr
 ```
 
-`range-diff` pairs the commits of a rebased branch with those before it. On a branch that was not
-rebased, `git diff <last reviewed sha> pr-$pr` shows the same thing.
+`range-diff` pairs each commit of the branch with the one it was before, and leaves merge commits
+out, so it shows the author's increment however the branch was brought up to date: by new
+commits on top, by rewriting them, or by merging the base in.
 
 - **Check each reply.** Read the code a `Fixed in <sha>` points to, and run the check that found
   the problem again. Weigh a disagreement on its evidence: where it holds, say so and resolve the
@@ -214,10 +214,12 @@ Post the OK once all of these hold at the head commit:
 
 - no `Important:` or `Question:` is left open, and every thread you opened is resolved. Name in
   the OK any thread a person opened that is still open: GitHub merges only once it is resolved;
-- every required check has passed, and every other check has passed or was skipped, as
-  `Conda Build` is on a pull request into `main` that leaves the recipe alone;
-- the branch is up to date with its base. If it is not, ask the author to rebase it first, since
-  the rebase makes a new head.
+- every required check has passed, and every other check has passed or was skipped by a
+  condition of its own, as a job is that runs only when certain files change;
+- the branch is as the repository's git workflow requires before a merge
+  ([`skills/git-workflow/SKILL.md`](../git-workflow/SKILL.md)), up to date with its base where it
+  asks for that. If it is not, ask the author to bring it up to date first, since that makes a
+  new head.
 
 ```bash
 gh api repos/$repo/issues/$pr/comments -F body=@ok.md
@@ -225,6 +227,7 @@ gh api repos/$repo/issues/$pr/comments -F body=@ok.md
 
 `ok.md` reads `OK to merge at <full head sha>.`, then what the last round checked and ran, then
 `_Reviewer agent_`. The OK holds for that commit only. Keep watching: what is pushed after it is
-reviewed again once the author posts `ready for another look` (section 6). After a rebase whose
-`range-diff` shows no change, only the checks remain, and then post a new OK. Merging is not
-yours: the author merges, once its user tells it to.
+reviewed again once the author posts `ready for another look` (section 6). Where the branch was
+only brought up to date, and `range-diff` shows no change to the author's commits, only the
+checks remain, and then post a new OK. Merging is not yours: the author merges, once its user
+tells it to.

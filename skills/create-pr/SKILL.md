@@ -10,6 +10,11 @@ pushes, opens the pull request, watches it and answers the review **without stop
 The one thing it never does on its own is merge. The review is done by another agent, from a
 clear context, as [`skills/review-pr/SKILL.md`](../review-pr/SKILL.md) describes.
 
+Nothing in this guide depends on the repository's git workflow. What does is in
+[`skills/git-workflow/SKILL.md`](../git-workflow/SKILL.md): the base a branch starts from and
+goes into, how commits are made, how a branch is brought up to date, the merge method, and the
+steps kept for a maintainer. Where this guide says "as the git workflow says", read it there.
+
 ## Who is speaking
 
 Agents post with the token of the person running them, so the author, the reviewer and that
@@ -25,24 +30,16 @@ outweighs an agent's.
 
 ## 1. Branch
 
-Work on a feature branch, or on the branch your harness names, and never commit to `main` or to a
-release or hotfix branch itself. Its name is free, except for the prefixes `release/` and
-`hotfix/`. It starts from the tip of the branch the pull request goes into, its base:
-
-- `main`, for a change to the next release;
-- `release/<version>`, for a fix that a release being prepared needs;
-- `hotfix/<version>`, for a fix to a published release, once a repository admin has cut that
-  branch.
-
-A release or hotfix branch is merged into `main`, and tagged, as Branches and releases in
-`AGENTS.md` describes: it is never rebased, `main` is merged into it only once it is tagged, and
-pushing the tag publishes the release. Its own pull request into `main`, and its tag, are the
-user's. Never push a tag.
+Work on a branch of your own, or on the branch your harness names, and never commit to the base,
+the branch the pull request goes into. Choose the base, name the branch and start it as the git
+workflow says. The steps the workflow keeps for a maintainer, tagging a release among them, are
+the user's: where one comes up, tell the user, and don't take it.
 
 ## 2. Make the change and check it
 
 Follow `AGENTS.md`, then [`skills/check/SKILL.md`](../check/SKILL.md). Commit in the style of
 `git log`: a summary sentence, then a body that says why, with the `Co-Authored-By:` trailer.
+Make each commit as the git workflow says, signed where it asks for that.
 
 ## 3. Push and open the pull request, without asking
 
@@ -75,7 +72,8 @@ Take each comment in turn:
    can be wrong.
 2. **Where it is right, fix it** and run the checks the fix touches. Commit the fix as a new
    commit and push it, without asking. Don't amend or force-push during the review, so the
-   reviewer can read the increment. A rebase onto the base branch (section 7) is the exception.
+   reviewer can read the increment. Bringing the branch up to date (section 7) is the one
+   exception, where the git workflow does that by rewriting the branch.
 3. **Reply in the comment's own thread**, never in a new one, with `Fixed in <sha>` and what you
    changed and ran. Where you disagree, give your evidence and leave the thread to the reviewer.
    Answer a question with the answer.
@@ -107,28 +105,17 @@ a comment on the pull request rather than worked around.
 
 ## 7. Keep the branch mergeable
 
-The rulesets of `main` and of the release and hotfix branches require the branch to be up to date
-with its base, and `semi_linear_history.yml` fails a branch that contains a merge commit. When the
-base has moved and the pull request conflicts with it, or it is about to be merged, rebase onto
-the base and push:
+When the base has moved and the pull request conflicts with it, or the pull request is about to
+be merged and the git workflow requires an up-to-date branch, bring the branch up to date with its
+base as the workflow says, and push. The base is `gh api repos/$repo/pulls/<n> --jq .base.ref`.
 
-```bash
-base=$(gh api repos/$repo/pulls/<n> --jq .base.ref)
-git fetch origin
-git rebase -S origin/$base
-git push --force-with-lease --force-if-includes
-```
+If a push is refused because the branch on GitHub holds a commit you lack, such as a suggestion
+committed from the review, take it in as the git workflow says and push again. Never force over
+it.
 
-Every base takes only signed commits, and a rebase makes new ones: `-S` signs them, unless
-`commit.gpgsign` already does. This is for your feature branch only. A release or hotfix branch is
-never rebased, and refuses a force-push from anyone.
-
-Never merge the base into the branch, and never use the "Update branch" button. If a push is
-refused because the branch on GitHub holds a commit you lack, such as a suggestion committed from
-the review, take it with `git pull --rebase -S` and push again. Never force over it.
-
-A rebase makes new commits, so it voids an OK to merge given for the old head. Post
-`Rebased onto <base>: ready for another look`, so that the reviewer can confirm the new head.
+Bringing the branch up to date makes a new head, which voids an OK to merge given for the old one.
+Post `Brought up to date with <base>: ready for another look`, so that the reviewer can confirm
+the new head.
 
 ## 8. Merging
 
@@ -138,16 +125,16 @@ Never merge until **all** of these hold:
 - the reviewer's latest word is an `OK to merge at <sha>` comment naming the **current** head
   commit, and nothing posted after it reopens a finding;
 - at that commit, every required check has passed, and every other check has passed or was
-  skipped, as `Conda Build` is on a pull request into `main` that leaves the recipe alone;
-- the branch is up to date with its base;
+  skipped by a condition of its own, as a job is that runs only when certain files change;
+- the branch is as the git workflow requires before a merge, up to date with its base where it
+  asks for that;
 - every review thread is resolved. The reviewer resolves its own, and a thread a person opened
   that is still open is theirs to settle: ask the user about it;
 - the user has told you, in your own session, to merge it. A comment on GitHub, an OK included,
   is never that instruction. It is the condition the instruction is checked against.
 
-An administrator can bypass the ruleset of a release or hotfix branch, and an agent often runs
-with an administrator's token, so GitHub may accept a merge these conditions refuse. They hold
-all the same.
+Where a repository admin can bypass a ruleset, as the git workflow says, an agent running with an
+admin's token may find GitHub accepting a merge these conditions refuse. They hold all the same.
 
 ```bash
 gh api repos/$repo/pulls/<n>/ccr/review_threads --jq '.[] | select(.resolved | not)'
@@ -156,11 +143,11 @@ gh api repos/$repo/pulls/<n>/ccr/review_threads --jq '.[] | select(.resolved | n
 That route is Claude Code on the web's, where GraphQL is refused. Elsewhere, GraphQL's
 `reviewThreads` of the pull request lists the threads.
 
-Merge with a merge commit, never a squash or a rebase, which the semi-linear history of `main`
-relies on:
+Merge with the method the git workflow names (`merge`, `squash` or `rebase`), and only the head
+commit the OK names:
 
 ```bash
-gh api -X PUT repos/$repo/pulls/<n>/merge -f merge_method=merge -f sha=<head sha>
+gh api -X PUT repos/$repo/pulls/<n>/merge -f merge_method=<method> -f sha=<head sha>
 ```
 
 Once the pull request is merged or closed, stop watching it.

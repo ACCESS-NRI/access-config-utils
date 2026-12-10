@@ -288,7 +288,8 @@ From release 1.0.0 on, the project follows the
 [OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow) git
 workflow, in its variant with one long-lived branch, `main`. The
 [contributing page](documentation/docs/pages/developer-guide/contributing.md#branches) has the
-commands. Releases up to 0.7.1 were tagged on `main` directly.
+commands, and [`skills/git-workflow/SKILL.md`](skills/git-workflow/SKILL.md) the steps an agent
+takes. Releases up to 0.7.1 were tagged on `main` directly.
 
 - **A feature branch** starts from the tip of `main` and is merged back by a pull request with a
   merge commit. Its name is free, except for the prefixes `release/` and `hotfix/`. The ruleset
@@ -1053,6 +1054,7 @@ Read the relevant one *before* starting the task:
 | [`skills/grammar-debug/SKILL.md`](skills/grammar-debug/SKILL.md) | a file fails to parse, a round-trip differs, a key is missing, or an edit corrupts the output |
 | [`skills/add-parallel-constraint/SKILL.md`](skills/add-parallel-constraint/SKILL.md) | adding a constraint to the layout enumeration library |
 | [`skills/check/SKILL.md`](skills/check/SKILL.md) | finishing a change, before committing or opening a PR |
+| [`skills/git-workflow/SKILL.md`](skills/git-workflow/SKILL.md) | starting a branch, choosing a pull request's base, bringing a branch up to date, merging, or a release branch, a hotfix branch or a tag comes up |
 | [`skills/create-pr/SKILL.md`](skills/create-pr/SKILL.md) | a change is ready to go in as a pull request, or a pull request you opened gets a review, a comment or a CI result |
 | [`skills/review-pr/SKILL.md`](skills/review-pr/SKILL.md) | asked to review a pull request, or to look at one again after its author answered |
 | [`skills/use-access-config/SKILL.md`](skills/use-access-config/SKILL.md) | *using* the library from another project: reading and editing a configuration file, or running a layout search |
