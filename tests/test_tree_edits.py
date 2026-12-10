@@ -15,7 +15,7 @@ which asks the reconstructor whether a line still derives.
 
 import pytest
 from conftest import entry_node, key_node, value_node
-from lark import Token, Tree
+from lark import Lark, Token, Tree
 from lark.exceptions import UnexpectedInput
 
 from access.config.grammar_compiled import ParseContext, compile_grammar
@@ -563,9 +563,10 @@ class TestParseEntryNodes:
     """
 
     @pytest.fixture(scope="class")
-    def lark(self):
+    @classmethod
+    def lark(cls) -> Lark:
         """Fixture returning the compiled parser for the grammar above."""
-        return compile_grammar(self.GRAMMAR).lark
+        return compile_grammar(cls.GRAMMAR).lark
 
     def test_produces_the_nodes_of_the_container_rule(self, lark) -> None:
         """Test that parsing with the container as the start symbol yields its children.
@@ -626,7 +627,8 @@ class TestWritingValues:
     """
 
     @pytest.fixture(scope="class")
-    def lark(self):
+    @classmethod
+    def lark(cls) -> Lark:
         """Fixture returning a parser whose entry rules are start symbols."""
         return compile_grammar(REPEAT_GRAMMAR).lark
 
