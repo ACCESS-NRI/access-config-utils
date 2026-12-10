@@ -462,12 +462,15 @@ def iter_layouts(
         ValueError: If *total_cores* < 1, if the strategy tree names a component that is not
             a sub-component of the matching one, at any depth, or if a bound resolves to an
             empty range on *total_cores*. Three more mistakes are a ``ValueError`` too, but
-            ones this call cannot raise eagerly: a ``WeightedAllocation`` laid over a
-            sub-component whose parent shares its cores, a ``WholeRangeAllocation`` laid
-            over one whose parent divides them, and a constraint attached where it cannot
-            be evaluated. A strategy's mode and a constraint are not consulted until the
-            search reaches the component holding them, so these surface on the first layout
-            requested rather than here.
+            ones this call cannot raise eagerly: a ``WeightedAllocation`` or a nested
+            ``RootAllocation`` laid over a sub-component whose parent shares its cores, a
+            ``WholeRangeAllocation`` laid over one whose parent divides them, and a
+            constraint attached where it cannot be evaluated. A strategy's mode and a
+            constraint are consulted only when the search needs them, so these surface on
+            the first layout requested rather than here, and not at all in a search that
+            ends before it needs them, such as one with a fixed allocation that cannot fit.
+        AttributeError: If a ``RootAllocation`` is nested over a sub-component whose parent
+            divides its cores. It surfaces as the lazy ``ValueError`` cases do.
 
     Examples:
         Take the first valid layout without enumerating the rest:

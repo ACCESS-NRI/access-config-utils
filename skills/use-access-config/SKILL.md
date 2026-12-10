@@ -173,6 +173,7 @@ for layout in iter_layouts(model, 104, allocations=allocations):
       logging.getLogger(name).setLevel(logging.DEBUG)
   ```
 
-  Bad arguments raise `ValueError` or `TypeError`, most at the call and a few at the first `next()`.
+  Bad arguments raise `ValueError` or `TypeError`, most at the call and a few at the first `next()`
+  (`AttributeError` for a `RootAllocation` below the root, under a parent that divides its cores).
 
 The full documentation is at <https://access-config-utils.readthedocs.io/>.

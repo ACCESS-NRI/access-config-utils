@@ -856,8 +856,9 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   check in `resolve_root_strategy` enforces it, and it is **required**: there is no mypy in CI,
   so the annotation alone enforces nothing here (the package ships `py.typed`, which helps a
   caller's type checker, not this one).
-  `RootAllocation` declares no `_phase`, so nesting one raises `AttributeError` naming the
-  class; its `_iter_core_shares` exists only to satisfy the ABC and raises `TypeError` (not a
+  `RootAllocation` declares no `_phase`, so nesting one under a partitioned parent raises
+  `AttributeError` naming the class (under a shared one, it is the `ValueError` of a mode with
+  no `_shared_core_range`); its `_iter_core_shares` exists only to satisfy the ABC and raises `TypeError` (not a
   generator, so it fires on the call).
 - **The base has no default mode; the resolved tree has a default for every component.** A
   component the caller's tree leaves out takes one when `resolve_root_strategy` completes the
@@ -922,8 +923,10 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   the sub-component. Weighted and WholeRange are mirror images, each meaningful on one path
   only: a weight is a share of a *divided* budget, so `WeightedAllocation` keeps the `None`; a
   whole range is all of a *shared* one, so `WholeRangeAllocation._iter_core_shares` raises
-  `ValueError` (not a generator). Those two are the errors `iter_layouts` cannot raise eagerly,
-  because a strategy's mode is not consulted until its parent is reached.
+  `ValueError` (not a generator). Those two, a nested `RootAllocation` and a constraint attached
+  where it cannot be evaluated are the errors `iter_layouts` cannot raise eagerly: a strategy's
+  mode and a constraint are consulted only when the search needs them, so a search that ends
+  first, on a fixed allocation that cannot fit, raises none of them.
 - `subcomponents` is `field(hash=False)`, so `@dataclass` generates `__eq__`/`__hash__` per
   class: equality compares the sub-tree, the hash skips the (unhashable) mapping, and the
   subtree memo relies on **equality** to separate strategies sharing a bucket. Don't add a
