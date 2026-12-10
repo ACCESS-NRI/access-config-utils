@@ -214,30 +214,33 @@ changing a docstring or a page, also build the documentation in strict mode, as 
 `AGENTS.md`, the README, the task guides in `skills/` and these pages state names, counts and rules.
 If your change affects one of them, update them in the same change, because nothing checks them.
 
-## Branches and releases
+## Branches
 
-From release 1.0 on, the project follows the
-[OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow) git workflow,
-in its variant with a single long-lived branch, `main`. Every other branch starts from `main` or
-from a release, reaches `main` by a pull request, and is then deleted. There are three kinds of
-branch:
+From release 1.0 on, the project follows
+[OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow), a git workflow
+with one long-lived branch, `main`. Every other branch lasts only as long as the work it holds, and
+is then merged back and deleted. There are three kinds of them:
 
-- A **feature branch** holds a change to the package. It starts from the tip of `main`, and its
-  name is free, except that the prefixes `release/` and `hotfix/` are reserved for the other two.
-- A **release branch**, such as `release/1.0`, prepares a release.
-- A **hotfix branch**, such as `hotfix/1.0.1`, fixes a release that has already been made.
+- A feature branch holds one change, such as a new feature, a bug fix or an improvement to the
+  documentation. It starts from `main`, and is merged back into `main` through a pull request. Its
+  name is free, except that the prefixes `release/` and `hotfix/` are reserved for the other two
+  kinds.
+- A release branch prepares a release, and is named after its version, such as `release/1.0`. It
+  starts from the commit of `main` that the release is made from.
+- A hotfix branch fixes a release that is already published, and is named after the version it
+  makes, such as `hotfix/1.0.1`. It starts from the tag of the release it fixes.
 
-A release is a tag `v<version>`, such as `v1.0`, and every tag is in the history of `main`. The
-releases up to 0.7.1 were tagged on `main` directly.
+New features keep being merged into `main` while a release is prepared. A pull request with a fix
+that the release needs is therefore opened against its release branch, rather than against `main`.
+The fix reaches `main` when the release branch is merged back.
 
-### Pull requests
+## Pull requests
 
-The history of `main` is semi-linear, apart from the release and hotfix branches. This means that
-each pull request is merged with a merge commit of its own, but a feature branch is rebased onto the
-tip of `main` first and holds no merge commit itself. GitHub merges a pull request only once its
-branch is up to date with `main`. The `Enforce Semi-Linear History` workflow also fails a pull
-request whose branch contains a merge commit, unless it is a release or a hotfix branch of this
-repository, which is brought up to date [by a merge](#releases) instead.
+The history of `main` is semi-linear, apart from the release and hotfix branches, as
+[Releases](#releases) describes. This means that each pull request is merged with a merge commit of
+its own, but its branch is rebased onto the tip of `main` first and holds no merge commit itself.
+GitHub merges a pull request only once its branch is up to date with `main`. The `Enforce
+Semi-Linear History` workflow also fails a pull request whose branch contains a merge commit.
 
 To bring your branch up to date, rebase it onto `main` and push it again:
 
@@ -250,17 +253,23 @@ git push --force-with-lease --force-if-includes
 `main` takes only signed commits, and a rebase makes new ones: `-S` signs them, unless
 `commit.gpgsign` already does. `--force-if-includes`, from git 2.30, refuses the push when the
 branch on GitHub holds a commit that yours never included, such as a suggestion committed during
-the review, rather than overwriting it.
+the review, rather than overwriting it. A pull request into a release branch is brought up to date
+in the same way, with the release branch in place of `main`.
 
 Don't use the "Update branch" button of the pull request to merge `main` into a feature branch. By
 default it adds a merge commit, which the workflow refuses.
 
-### Releases
+## Releases
 
-The version of the package is read from its tag by
-[setuptools-scm](https://setuptools-scm.readthedocs.io/), so no commit has to set it. A release
-that needs no commit of its own therefore needs no branch either: tag the commit of `main` that it
-releases. Otherwise, start a release branch at that commit, which is normally the tip of `main`:
+A release is published by pushing a tag that starts with `v`, such as `v1.0`. The `CD` workflow
+then publishes the package on [PyPI](https://pypi.org/project/access-config-utils/) and on the
+[accessnri conda channel](https://anaconda.org/accessnri/access-config-utils), and Read the Docs
+builds the documentation of the new version. The version of the package is read from the tag by
+[setuptools-scm](https://setuptools-scm.readthedocs.io/), so no commit sets it.
+
+From release 1.0 on, every release is prepared on a release branch. The releases up to 0.7.1 were
+tagged on `main` directly. To start a release, create its branch from `main`, or from an earlier
+commit of `main`, and push it:
 
 ```bash
 git fetch origin
@@ -268,56 +277,58 @@ git switch -c release/1.0 origin/main
 git push -u origin release/1.0
 ```
 
-Commit what the release needs to the branch, and open a pull request from it into `main`.
-Meanwhile, `main` takes pull requests as usual. What they bring is in the next release, and not in
-this one.
+The fixes that the release needs are then merged into the release branch, as [Branches](#branches)
+describes. The `CI` workflow runs at every push to a release or hotfix branch, and for every pull
+request into one, as it does for `main`. For a push, GitHub reads these triggers from the pushed
+commit. A branch that starts from a commit made before they were added, such as `v0.7.1`, is
+therefore tested only through its pull requests.
 
-The continuous integration runs on every push to a release or hotfix branch, as well as on its pull
-request. Only the runs on the branch test what its tag will release: the run on the pull request
-tests the branch as it would be merged into `main`, which differs from it once `main` has moved on.
-
-When the branch is ready, and the continuous integration has passed on its last push, tag its last
-commit and push the tag:
+Once the release is ready, and the `CI` workflow passes on the tip of the release branch, tag the
+commit it passed on with the version. Then push the tag to publish the release. In this example,
+replace `<commit>` with the hash of that commit:
 
 ```bash
 git fetch origin
-git tag v1.0 origin/release/1.0
+git tag v1.0 <commit>
 git push origin v1.0
 ```
 
-Publishing a release on GitHub, with a new tag whose target is the branch, does the same. Pushing
-the tag starts the `CD` workflow, which publishes the package on
-[PyPI](https://pypi.org/project/access-config-utils/) and on the [accessnri conda
-channel](https://anaconda.org/accessnri/access-config-utils). Read the Docs then builds the
-documentation of the new version.
+Publishing a release on GitHub, with a new tag whose target is that commit, does the same.
 
-Then merge the branch back into `main`. If `main` has moved on, bring the branch up to date by
-merging `main` into it, and not by a rebase, which would leave the tag out of the history of `main`:
+Then merge the release branch into `main` through a pull request, and delete the release branch.
+The pull request is merged with a merge commit, and the release branch is never rebased. This keeps
+the tagged commit in the history of `main`. Otherwise, setuptools-scm would work out the version of
+the later commits of `main` from an earlier tag. A release branch that holds no commit of its own
+has nothing to merge back, since its tag is already on a commit of `main`: delete it. The release
+branch holds the merge commits of the fixes merged into it, so the `Enforce Semi-Linear History`
+workflow passes the pull request of a release or hotfix branch of this repository without checking
+it.
 
-```bash
-git switch release/1.0
-git merge -S origin/main
-git push
-```
-
-Merge `main` into the branch only once the branch is tagged, because what `main` brought would
-otherwise be released too. Finally, merge the pull request, and delete the branch.
+GitHub merges the pull request only once the release branch is up to date with `main`, which it
+stops being as soon as a feature is merged into `main`. Since the release branch is never rebased,
+bring it up to date by merging `main` into it. You can use the "Update branch" button of the pull
+request, with its default of a merge commit, or a signed merge, `git merge -S origin/main`, on the
+release branch. Do this only once the tag is pushed. Before the tag, the merge would put unreleased
+features into the release.
 
 ### Hotfixes
 
-A fix that cannot wait for the next release goes on a hotfix branch, which starts at the tag of the
-release that it fixes:
+To fix a published release, create a hotfix branch from its tag, and push it:
 
 ```bash
 git fetch origin --tags
 git switch -c hotfix/1.0.1 v1.0
+git push -u origin hotfix/1.0.1
 ```
 
-The branch is then finished as a release branch is. Commit the fix and open a pull request into
-`main`. Once the continuous integration has passed on the last push to the branch, tag its last
-commit `v1.0.1` and push the tag.
+Commit the fix to the hotfix branch, signed with `git commit -S` unless `commit.gpgsign` already
+signs it: `main` takes only signed commits, and a tagged commit cannot be rewritten. Open a pull
+request from the hotfix branch into `main`, so that the fix is reviewed before it is published.
+Once the `CI` workflow passes on the tip of the hotfix branch, tag that commit with the new version,
+`v1.0.1`, and push the tag, as for a release. The hotfix branch is then merged into `main` and
+deleted, in the same way as a release branch.
 
-If a release branch is open, don't merge `main` into the hotfix. Once it is tagged, merge it into
-the release branch with `git merge -S`, push that branch, and close the hotfix's pull request: the
-fix reaches `main` with the release. Otherwise, merge `main` into the hotfix branch, merge the pull
-request, and delete the branch.
+Where a release branch is being prepared at that time, the hotfix branch is merged into it instead,
+so that the coming release includes the fix too. Don't merge `main` into the hotfix branch then,
+since that would put unreleased features into the release. Change the base of its pull request to
+the release branch, and merge it there.
