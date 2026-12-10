@@ -1,10 +1,10 @@
 name: Conda build
 
-# What the conda build checks is the recipe, the files it reads and the world outside the repository (the channels,
-# miniconda, the linter's rules, the build action), not the code, which the PyPA build of CI packages at every pull
-# request. So it runs for a pull request that changes one of those files, at every push to a release or hotfix branch,
-# whose commit is tagged only once it has passed (Releases, in the contributing guide), and weekly for what changes
-# outside the repository.
+# Beyond the import of the package with only its declared dependencies, which the PyPA build of CI checks at every pull
+# request, what the conda build checks is the recipe, the files it reads and the world outside the repository (the
+# channels, miniconda, the linter's rules, the build action). So it runs for a pull request that changes one of those
+# files, at every push to a release or hotfix branch, whose commit is tagged only once it has passed (Releases, in the
+# contributing guide), and weekly for what changes outside the repository.
 on:
   pull_request:
     branches: [ "main", "release/**", "hotfix/**" ]

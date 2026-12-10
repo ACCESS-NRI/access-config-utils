@@ -42,6 +42,15 @@ jobs:
       - run: |
           python3 -m pip install --upgrade build && python3 -m build
 
+      # The one check at every pull request that imports the package with nothing installed but its declared
+      # dependencies: the tests run with the devel and test extras, which bring in more (pyyaml, through pre-commit).
+      # The job's own pip installs into the environment, so that PIP_UPLOADED_PRIOR_TO applies as it does elsewhere.
+      - name: Import the wheel in an environment of its own
+        run: |
+          python3 -m venv --without-pip "$RUNNER_TEMP/wheel"
+          python3 -m pip --python "$RUNNER_TEMP/wheel/bin/python" install dist/*.whl
+          "$RUNNER_TEMP/wheel/bin/python" -c "import access.config"
+
   build:
     needs: formatting
     runs-on: ubuntu-latest
