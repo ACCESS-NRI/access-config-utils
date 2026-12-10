@@ -267,11 +267,16 @@ The variable stands in for the one Read the Docs sets, without which the build r
 The date at the foot of each page comes from git, so a page that has not been committed yet
 makes the strict build warn.
 
-CI (`.github/workflows/ci.yml`): pre-commit, PyPA build, conda recipe lint and build, then pytest on
-3.11 to 3.15 with coverage uploaded to Codecov, and the strict documentation build, for every push
-to `main` or to a release or hotfix branch (below) and every pull request into one. For a push,
-GitHub reads the triggers from the pushed commit, so a branch cut from a commit older than them,
-such as `v0.7.1`, is tested only through its pull requests.
+CI (`.github/workflows/ci.yml`): pre-commit, PyPA build, then pytest on 3.11 to 3.15 with
+coverage uploaded to Codecov, and the strict documentation build, for every push to `main` or to
+a release or hotfix branch (below) and every pull request into one. For a push, GitHub reads the
+triggers from the pushed commit, so a branch cut from a commit older than them, such as `v0.7.1`,
+is tested only through its pull requests. The conda recipe is linted and built by a workflow of
+its own (`.github/workflows/conda.yml`), since it depends on the recipe and on the world outside
+the repository rather than on the code: for a pull request that changes `conda/`,
+`pyproject.toml`, `setup.py`, `LICENSE`, `MANIFEST.in` or the workflow, at every push to a
+release or hotfix branch, weekly on `main`, and by hand. A release or hotfix commit is tagged
+once both have passed on a push of it.
 
 ## Branches and releases
 
