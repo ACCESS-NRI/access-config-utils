@@ -271,9 +271,11 @@ The version follows [Semantic Versioning](https://semver.org/) from release 1.0.
 with all three of its numbers, MAJOR.MINOR.MICRO, even where the last is 0: the tag is `v1.0.0`,
 never `v1.0` as `v0.7` was. A release that breaks code using the public API raises MAJOR. One that
 adds to the public API raises MINOR, and one that only fixes bugs, as a hotfix does, raises MICRO.
-The public API is what you import from `access.config`, as [What to import from
-where](../api/index.md#what-to-import-from-where) describes. The internals can change in any
-release.
+The public API is the names that `access.config` exports, imported from there, as [What to import
+from where](../api/index.md#what-to-import-from-where) lists them. Any other import path can change
+in any release, and so can the modules under Internals in the API reference. That leaves out
+`AllocationStrategy`, the base class of the allocation modes, which `access.config` does not
+export, and the grammar contract that a new parser imports from `access.config.grammar_contract`.
 
 From release 1.0.0 on, every release is prepared on a release branch. The releases up to 0.7.1 were
 tagged on `main` directly. To start a release, create its branch from `main`, or from an earlier

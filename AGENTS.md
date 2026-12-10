@@ -307,8 +307,10 @@ commands. Releases up to 0.7.1 were tagged on `main` directly.
 - **A version is MAJOR.MINOR.MICRO, all three numbers written** (`v1.0.0`, `release/1.0.0`,
   never `v1.0`), and follows [Semantic Versioning](https://semver.org/) from 1.0.0 on: a release
   that breaks code using the public API raises MAJOR, one that adds to it raises MINOR, and one
-  that only fixes bugs, as a hotfix does, raises MICRO. The public API is what `access.config`
-  exports; the internals can change in any release. The tags up to `v0.7.1` drop a trailing 0.
+  that only fixes bugs, as a hotfix does, raises MICRO. The public API is the names
+  `access.config` exports, imported from there; any other import path and the internals can change
+  in any release, which leaves out `AllocationStrategy` and the grammar contract a new parser
+  imports. The tags `v0.1` to `v0.7` drop a trailing 0.
 - **A published release is fixed on `hotfix/<version>`**, cut from its tag (`hotfix/1.0.1` from
   `v1.0.0`). The fix is committed signed, since a tagged commit cannot be rewritten, and its pull
   request into `main` is opened before the tag, so that it is reviewed before it is published.
