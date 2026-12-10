@@ -59,6 +59,7 @@ jobs:
           miniconda-version: "latest"
           python-version: ${{ env.PY_VERSION }}
           environment-file: conda/environment.yml
+          conda-remove-defaults: "true"
           auto-update-conda: false
           auto-activate-base: false
           show-channel-urls: true
