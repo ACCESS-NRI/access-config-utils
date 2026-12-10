@@ -5,7 +5,9 @@ name: CI
 
 on:
   push:
-    branches: [ "main" ]
+    # A release or hotfix branch is tagged as it stands, which its pull request, tested as
+    # merged into main, does not test once main has moved on
+    branches: [ "main", "release/**", "hotfix/**" ]
   pull_request:
     branches: [ "main" ]
 
