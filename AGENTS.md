@@ -1053,7 +1053,15 @@ Read the relevant one *before* starting the task:
 | [`skills/grammar-debug/SKILL.md`](skills/grammar-debug/SKILL.md) | a file fails to parse, a round-trip differs, a key is missing, or an edit corrupts the output |
 | [`skills/add-parallel-constraint/SKILL.md`](skills/add-parallel-constraint/SKILL.md) | adding a constraint to the layout enumeration library |
 | [`skills/check/SKILL.md`](skills/check/SKILL.md) | finishing a change, before committing or opening a PR |
+| [`skills/create-pr/SKILL.md`](skills/create-pr/SKILL.md) | a change is ready to go in as a pull request, or a pull request you opened gets a review, a comment or a CI result |
+| [`skills/review-pr/SKILL.md`](skills/review-pr/SKILL.md) | asked to review a pull request, or to look at one again after its author answered |
 | [`skills/use-access-config/SKILL.md`](skills/use-access-config/SKILL.md) | *using* the library from another project: reading and editing a configuration file, or running a layout search |
+
+When a task ends in a pull request, its author pushes, opens it, watches it and pushes the fixes
+its review calls for without asking. It merges only when its user says so, and only after the
+reviewer's OK names the head commit. The review is done by another agent, from a clear context.
+Each agent signs what it posts on GitHub with its role (`_Author agent_`, `_Reviewer agent_`),
+since both usually post under their user's login.
 
 `.claude/skills` is a symlink to `skills/` so that Claude Code auto-discovers them; the guides
 themselves are tool-neutral.

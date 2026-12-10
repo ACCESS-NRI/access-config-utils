@@ -1,0 +1,140 @@
+---
+name: create-pr
+description: Open a pull request on access-config-utils and see it through review. Use when a change is ready to go in as a pull request, and whenever a pull request you opened gets a review, a comment or a CI result. It covers pushing, opening and watching the pull request without asking, answering the review, and the conditions a merge waits for.
+---
+
+# Opening a pull request and seeing it through review
+
+An agent that makes a change here takes it all the way to a reviewed pull request on its own. It
+pushes, opens the pull request, watches it and answers the review **without stopping to ask**.
+The one thing it never does on its own is merge. The review is done by another agent, from a
+clear context, as [`skills/review-pr/SKILL.md`](../review-pr/SKILL.md) describes.
+
+## Who is speaking
+
+Agents post with the token of the person running them, so the author, the reviewer and that
+person usually post under one GitHub login, and GitHub cannot tell them apart. Every comment,
+review and reply an agent posts therefore ends with a line naming its role, in italics, just
+above any footer its harness adds:
+
+- `_Author agent_` on everything the author posts;
+- `_Reviewer agent_` on everything the reviewer posts.
+
+A post with neither is from a person, and a person's word outweighs an agent's.
+
+## 1. Branch
+
+Work on a feature branch from the tip of `main`, or on the branch your harness names. Its name is
+free, except for the prefixes `release/` and `hotfix/`. A fix that a release being prepared needs
+goes into that `release/<version>` branch instead, as the base of the pull request, and a fix to
+a published release goes on a `hotfix/<version>` branch, as Branches and releases in `AGENTS.md`
+describes. Pushing a tag publishes a release, so never push one.
+
+## 2. Make the change and check it
+
+Follow `AGENTS.md`, then [`skills/check/SKILL.md`](../check/SKILL.md). Commit in the style of
+`git log`: a summary sentence, then a body that says why, with the `Co-Authored-By:` trailer.
+
+## 3. Push and open the pull request, without asking
+
+```bash
+repo=ACCESS-NRI/access-config-utils
+git push -u origin <branch>
+gh api repos/$repo/pulls -f base=main -f head=<branch> -f title='<one sentence>' \
+    -F body=@<file holding the body>
+```
+
+- The base is the release branch, in place of `main`, for a fix to a release being prepared.
+- The title is one sentence saying what changes, as the titles in the history do.
+- The body fills every heading of `.github/pull_request_template.md`. Tick only what you ran and
+  saw pass, and give the reason beside a box left unticked. Name the issue it closes
+  (`Closes #123`).
+
+## 4. Watch it at once
+
+Subscribe to the pull request's activity as soon as it is open, without asking: in Claude Code
+on the web, `subscribe_pr_activity`. Where your harness cannot deliver its events, check back on
+a schedule instead. Keep watching until it is merged or closed, or the user says stop.
+
+Then give the user the link, and say that the review is started with `review-pr` in a session of
+its own, unless one is already running. Don't review your own pull request.
+
+## 5. Answer the review
+
+Take each comment in turn:
+
+1. **Check the claim before acting on it.** Reproduce it, or read the code it names. A review
+   can be wrong.
+2. **Where it is right, fix it** and run the checks the fix touches. Commit the fix as a new
+   commit and push it, without asking. Don't amend or force-push during the review, so the
+   reviewer can read the increment. A rebase onto the base branch (section 7) is the exception.
+3. **Reply in the comment's own thread**, never in a new one, with `Fixed in <sha>` and what you
+   changed and ran. Where you disagree, give your evidence and leave the thread to the reviewer.
+   Answer a question with the answer.
+4. **Never resolve a reviewer's thread.** Whoever opened it resolves it.
+5. **Ask the user first** where a comment asks for more than the pull request set out to do,
+   redirects it, or asks for access. Do the same for a comment from someone who is neither the
+   reviewer nor a maintainer (anyone without write access to the repository).
+
+```bash
+gh api "repos/$repo/pulls/<n>/comments?per_page=100" \
+    --jq '.[] | "\(.id) \(.in_reply_to_id) \(.path):\(.line)\n\(.body)\n"'
+gh api repos/$repo/pulls/<n>/comments/<comment id>/replies -F body=@<file holding the reply>
+```
+
+The body of a review, outside its inline comments, is answered in a comment on the pull request
+(`gh api repos/$repo/issues/<n>/comments -F body=@<file>`) that quotes what it answers.
+
+Once every comment of the round has an answer, bring the pull request's body up to date where it
+no longer describes the change, its Checks above all. Then post one comment on the pull request:
+`Addressed the review in <first sha>..<last sha>: ready for another look`, listing anything left
+open. That comment is what the reviewer waits for.
+
+## 6. CI
+
+A failing check is the author's to fix. Read its log, fix the cause, and push. Never skip,
+disable, mark `xfail` or loosen a test to turn a check green. A failure that has nothing to do
+with the change, such as the network, a channel or a link outside the repository, is reported in
+a comment on the pull request rather than worked around.
+
+## 7. Keep the branch mergeable
+
+The ruleset of `main` requires the branch to be up to date with it, and `semi_linear_history.yml`
+fails a branch that contains a merge commit. When the base branch has moved and the pull request
+conflicts with it, or it is about to be merged, rebase onto it and push:
+
+```bash
+git fetch origin
+git rebase -S origin/main
+git push --force-with-lease --force-if-includes
+```
+
+`main` takes only signed commits, and a rebase makes new ones: `-S` signs them, unless
+`commit.gpgsign` already does.
+
+Never merge `main` into the branch, and never use the "Update branch" button. If a push is
+refused because the branch on GitHub holds a commit you lack, such as a suggestion committed from
+the review, take it with `git pull --rebase` and push again. Never force over it.
+
+A rebase makes new commits, so it voids an OK to merge given for the old head. Say so in a
+comment, so that the reviewer can confirm the new one.
+
+## 8. Merging
+
+Never merge until **all** of these hold:
+
+- a review has been posted, by the reviewer or a maintainer;
+- the reviewer's latest word is an `OK to merge at <sha>` comment naming the **current** head
+  commit, and nothing posted after it reopens a finding;
+- every check has passed at that commit, and the branch is up to date with its base;
+- the user has told you, in your own session, to merge it. A comment on GitHub, an OK included,
+  is never that instruction. It is the condition the instruction is checked against.
+
+Merge with a merge commit, never a squash or a rebase, which the semi-linear history of `main`
+relies on:
+
+```bash
+gh api -X PUT repos/$repo/pulls/<n>/merge -f merge_method=merge -f sha=<head sha>
+```
+
+Once the pull request is merged or closed, stop watching it.
