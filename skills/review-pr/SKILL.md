@@ -12,8 +12,8 @@ merge. It never pushes to the branch, approves or merges.
 
 Agents usually post under the login of the person running them, so every comment, review and
 reply you post ends with the line `_Reviewer agent_`, in italics, just above any footer your
-harness adds. The author's posts end with `_Author agent_`, and a post with neither is from a
-person ([`skills/create-pr/SKILL.md`](../create-pr/SKILL.md)).
+harness adds. The author's posts end with `_Author agent_`, and a post with neither, from a login
+that is not a bot, is from a person ([`skills/create-pr/SKILL.md`](../create-pr/SKILL.md)).
 
 ## 0. Start from a clear context
 
@@ -31,10 +31,17 @@ commit you last reviewed, and its body ends with its verdict:
 repo=ACCESS-NRI/access-config-utils; pr=<n>
 gh api "repos/$repo/pulls/$pr/reviews?per_page=100" --jq \
     '[.[] | select(.body | contains("_Reviewer agent_"))] | last | {commit_id, submitted_at, body}'
-gh api "repos/$repo/issues/$pr/comments?per_page=100" \
-    --jq '.[] | "\(.created_at)  \(.body | split("\n") | first)"'
+for kind in issues pulls; do
+  gh api "repos/$repo/$kind/$pr/comments?per_page=100" --jq '.[] | select(.user.type != "Bot")
+      | "\(.created_at)  \(if (.body | contains("_Author agent_")) then "author"
+        elif (.body | contains("_Reviewer agent_")) then "reviewer" else "person" end)
+        \(.body | split("\n") | first)"'
+done
 gh api repos/$repo/pulls/$pr --jq .head.sha
 ```
+
+The loop lists the comments on the pull request (`issues`) and in its threads (`pulls`), each
+with who posted it, read off its signature, and leaves out the bots' (Codecov's, Read the Docs').
 
 - **No review of yours**: review it (section 1).
 - **Since your last review, the author has posted `ready for another look`**, after a round of
@@ -87,8 +94,10 @@ unit test. One that touches several rows gets all of them:
 | `scripts/` | pre-commit, and a run of the script where it can run\* |
 
 CI runs what is not starred: the tests on Python 3.11 to 3.15 with coverage, pre-commit, the PyPA
-build and the import of its wheel, and the strict documentation build at every pull request, and
-Conda build where the files of the recipe change. Where one of those has passed at the head
+build and the import of its wheel, and the strict documentation build at every pull request.
+Conda build runs at every pull request into a release or hotfix branch, and at one into `main`
+that changes the files of the recipe: its `Recipe changed` job skips it otherwise. Where one of
+those has passed at the head
 commit, its result stands for it: read it rather than running it again. Run the starred ones
 yourself, in the worktree, and the others only where CI has not run them.
 
@@ -205,8 +214,8 @@ Post the OK once all of these hold at the head commit:
 
 - no `Important:` or `Question:` is left open, and every thread you opened is resolved. Name in
   the OK any thread a person opened that is still open: GitHub merges only once it is resolved;
-- every required check has passed, and every other check has passed or did not run because of its
-  path filter;
+- every required check has passed, and every other check has passed or was skipped, as
+  `Conda Build` is on a pull request into `main` that leaves the recipe alone;
 - the branch is up to date with its base. If it is not, ask the author to rebase it first, since
   the rebase makes a new head.
 

@@ -20,7 +20,8 @@ above any footer its harness adds:
 - `_Author agent_` on everything the author posts;
 - `_Reviewer agent_` on everything the reviewer posts.
 
-A post with neither is from a person, and a person's word outweighs an agent's.
+A post with neither, from a login that is not a bot, is from a person, and a person's word
+outweighs an agent's.
 
 ## 1. Branch
 
@@ -30,7 +31,8 @@ release or hotfix branch itself. Its name is free, except for the prefixes `rele
 
 - `main`, for a change to the next release;
 - `release/<version>`, for a fix that a release being prepared needs;
-- `hotfix/<version>`, for a fix to a published release, once a maintainer has cut that branch.
+- `hotfix/<version>`, for a fix to a published release, once a repository admin has cut that
+  branch.
 
 A release or hotfix branch is merged into `main`, and tagged, as Branches and releases in
 `AGENTS.md` describes: it is never rebased, `main` is merged into it only once it is tagged, and
@@ -135,8 +137,8 @@ Never merge until **all** of these hold:
 - a review has been posted, by the reviewer or a maintainer;
 - the reviewer's latest word is an `OK to merge at <sha>` comment naming the **current** head
   commit, and nothing posted after it reopens a finding;
-- at that commit, every required check has passed, and every other check has passed or did not
-  run because of its path filter;
+- at that commit, every required check has passed, and every other check has passed or was
+  skipped, as `Conda Build` is on a pull request into `main` that leaves the recipe alone;
 - the branch is up to date with its base;
 - every review thread is resolved. The reviewer resolves its own, and a thread a person opened
   that is still open is theirs to settle: ask the user about it;
