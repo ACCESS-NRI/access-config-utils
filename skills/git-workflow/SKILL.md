@@ -44,9 +44,8 @@ it merges. `semi_linear_history.yml` fails a branch that contains a merge commit
 up to date by rebasing it onto its base:
 
 ```bash
-base=$(gh api repos/ACCESS-NRI/access-config-utils/pulls/<n> --jq .base.ref)
 git fetch origin
-git rebase -S origin/$base
+git rebase -S origin/<base>
 git push --force-with-lease --force-if-includes
 ```
 
@@ -63,14 +62,9 @@ force-push from anyone.
 
 ## Merging
 
-A pull request is merged with a merge commit, whatever its base, never squashed or rebased. That
-keeps the history of `main` semi-linear, and the ruleset of a release or hotfix branch allows no
-other method.
-
-```bash
-gh api -X PUT repos/ACCESS-NRI/access-config-utils/pulls/<n>/merge \
-    -f merge_method=merge -f sha=<head sha>
-```
+A pull request is merged with a merge commit (the method `merge`), whatever its base, never
+squashed or rebased. That keeps the history of `main` semi-linear, and the ruleset of a release or
+hotfix branch allows no other method.
 
 The ruleset of `main` holds for everyone. Repository admins bypass `release and hotfix changes`,
 and an agent often runs with an admin's token, so GitHub may merge a pull request into a release

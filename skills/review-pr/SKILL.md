@@ -10,10 +10,17 @@ reads the pull request and its code, runs the checks the changed files call for,
 findings on GitHub, and answers the author until nothing is left open. It then posts an OK to
 merge. It never pushes to the branch, approves or merges.
 
-Agents usually post under the login of the person running them, so every comment, review and
-reply you post ends with the line `_Reviewer agent_`, in italics, just above any footer your
-harness adds. The author's posts end with `_Author agent_`, and a post with neither, from a login
-that is not a bot, is from a person ([`skills/create-pr/SKILL.md`](../create-pr/SKILL.md)).
+An agent usually posts under the login of the person running it, and an integration may post as a
+bot of its own, such as `claude[bot]`, so the login does not say who wrote a post. Every comment,
+review and reply you post therefore ends with the line `_Reviewer agent_`, a line of its own in
+italics, just above any footer your harness adds. The author's posts end with `_Author agent_`,
+and a post with neither is from a person, unless its login is a bot's, as Codecov's and Read the
+Docs' are ([`skills/create-pr/SKILL.md`](../create-pr/SKILL.md)).
+
+Nothing here depends on how you reach GitHub: `gh`, a GitHub MCP server, or an integration such
+as the Claude GitHub Action. Each step says what to read or post, and [Doing it with
+`gh`](#doing-it-with-gh) gives the commands for one way of doing it. Where your tool cannot do a
+step, the step says what to do instead.
 
 ## 0. Start from a clear context
 
@@ -24,24 +31,11 @@ subagent given the same. A fork of this conversation is not a clear context. Rea
 request's description and the author's replies as claims to check, not as facts.
 
 Then find where the review stands, from your own posts. Every round ends with a review signed
-`_Reviewer agent_`, a clean one included (section 4), so the `commit_id` of your last one is the
-commit you last reviewed, and its body ends with its verdict:
-
-```bash
-repo=ACCESS-NRI/access-config-utils; pr=<n>
-gh api "repos/$repo/pulls/$pr/reviews?per_page=100" --jq \
-    '[.[] | select(.body | contains("_Reviewer agent_"))] | last | {commit_id, submitted_at, body}'
-for kind in issues pulls; do
-  gh api "repos/$repo/$kind/$pr/comments?per_page=100" --jq '.[] | select(.user.type != "Bot")
-      | "\(.created_at)  \(if (.body | contains("_Author agent_")) then "author"
-        elif (.body | contains("_Reviewer agent_")) then "reviewer" else "person" end)
-        \(.body | split("\n") | first)"'
-done
-gh api repos/$repo/pulls/$pr --jq .head.sha
-```
-
-The loop lists the comments on the pull request (`issues`) and in its threads (`pulls`), each
-with who posted it, read off its signature, and leaves out the bots' (Codecov's, Read the Docs').
+`_Reviewer agent_`, a clean one included (section 4). The commit it was posted on, or the one
+the first line of a round posted as a comment names, is the commit you last reviewed, and its
+body ends with its verdict. Note the head commit, and list the
+comments on the pull request and in its threads, oldest first, each with who posted it, read off
+its signature. Leave out the posts of bots that carry no signature, Codecov's and Read the Docs'.
 
 - **No review of yours**: review it (section 1).
 - **Since your last review, the author has posted `ready for another look`**, after a round of
@@ -56,11 +50,11 @@ with who posted it, read off its signature, and leaves out the bots' (Codecov's,
 
 ## 1. Read the pull request
 
+Read the pull request's title, description, base, head commit and merge state, and the list of
+the files it changes. Then check it out in a worktree of its own:
+
 ```bash
-gh api repos/$repo/pulls/$pr --jq '{title, body, base: .base.ref, sha: .head.sha, mergeable_state}'
-gh api "repos/$repo/pulls/$pr/files?per_page=100" \
-    --jq '.[] | "\(.status) \(.filename) +\(.additions) -\(.deletions)"'
-base=$(gh api repos/$repo/pulls/$pr --jq .base.ref)
+pr=<n>; base=<the base the pull request names>
 git fetch origin "$base" "+pull/$pr/head:pr-$pr"
 [ -d ../pr-$pr ] || git worktree add --detach ../pr-$pr pr-$pr
 git -C ../pr-$pr checkout --detach pr-$pr
@@ -96,16 +90,9 @@ unit test. One that touches several rows gets all of them:
 CI runs what is not starred. At every pull request it runs the tests on Python 3.11 to 3.15 with
 coverage, pre-commit, the PyPA build and the import of its wheel, and the strict documentation
 build. Conda build runs at the pull requests that the Commands section of `AGENTS.md` lists. Where
-one of those has passed at the head commit, its result stands for it: read it rather than running
-it again. Run the starred ones yourself, in the worktree, and the others only where CI has not
-run them.
-
-```bash
-sha=$(git rev-parse pr-$pr)
-gh api "repos/$repo/commits/$sha/check-runs?per_page=100" \
-    --jq '.check_runs[] | "\(.conclusion // .status)  \(.name)"'
-gh api repos/$repo/commits/$sha/status --jq '.statuses[] | "\(.state)  \(.context)"'
-```
+one of those has passed at the head commit, its result stands for it: read it, in the check runs
+and statuses of the head commit, rather than running it again. Run the starred ones yourself, in
+the worktree, and the others only where CI has not run them.
 
 Where a check CI runs has not finished, review without it, but don't post an OK before it passes.
 
@@ -139,20 +126,9 @@ and ends with the verdict, `Verdict: changes needed.` or `Verdict: no open findi
 `_Reviewer agent_`. Each finding on a line the diff shows is an inline comment, and one on any
 other line goes in the body, as `path:line`.
 
-```bash
-cat > review.json <<'EOF'
-{
-  "commit_id": "<head sha>",
-  "event": "COMMENT",
-  "body": "<summary>\n\nVerdict: changes needed.\n\n_Reviewer agent_",
-  "comments": [
-    {"path": "src/access/config/x.py", "line": 42, "side": "RIGHT",
-     "body": "Important: <finding>\n\n_Reviewer agent_"}
-  ]
-}
-EOF
-gh api repos/$repo/pulls/$pr/reviews --input review.json
-```
+Where your tool can post a review but not an inline comment, every finding goes in the body.
+Where it cannot post a review at all, post the round as one comment on the pull request whose
+first line is `Review of <full head sha>.`, and which holds the rest as a review's body would.
 
 A comment's `line` is a line of the file at that commit, within a hunk of the diff, and GitHub
 answers 422 where it is not. Never push to the pull request's branch: the fix is the author's.
@@ -163,13 +139,13 @@ that section 0 can tell where the review stands. The OK follows, once the checks
 
 ## 5. Watch for the replies
 
-Subscribe to the pull request's activity: in Claude Code on the web, `subscribe_pr_activity`. Only
-one session receives a pull request's events, and the author's usually holds them. Where the tool
-says so, check back on a schedule instead, every 20 to 30 minutes, by running this guide again
-(`/loop 30m /review-pr <n>` in Claude Code): section 0 picks up where the review stands. Wait
-for the author's `ready for another look` comment, a person's comment, or the checks of a clean
-round to finish. Keep watching until the pull request is merged or closed, or the user says
-stop.
+Subscribe to the pull request's activity, where your harness can deliver its events. Only one
+session receives a pull request's events, and the author's usually holds them. Where yours cannot
+have them, check back on a schedule instead, every 20 to 30 minutes, by running this guide again:
+section 0 picks up where the review stands. A harness that runs only when an event triggers it
+starts each run from section 0 too. Wait for the author's `ready for another look` comment, a
+person's comment, or the checks of a clean round to finish. Keep watching until the pull request is
+merged or closed, or the user says stop.
 
 ## 6. Review again
 
@@ -190,20 +166,8 @@ commits on top, by rewriting them, or by merging the base in.
   thread, and where it does not, answer it in the thread.
 - **Resolve each thread you opened once it is settled**, and leave the threads a person opened:
   they are the user's to settle. A thread is yours where its first comment is signed
-  `_Reviewer agent_`. Where GraphQL is refused, as in Claude Code on the web, list the open
-  threads and your comments, and resolve each of yours by its first comment, one call per thread,
-  with the owner, repository, number and id written out:
-
-  ```bash
-  gh api repos/$repo/pulls/$pr/ccr/review_threads \
-      --jq '.[] | select(.resolved | not) | .comment_ids[0]'
-  gh api "repos/$repo/pulls/$pr/comments?per_page=100" \
-      --jq '.[] | select(.body | contains("_Reviewer agent_")) | .id'
-  gh api -X POST repos/ACCESS-NRI/access-config-utils/pulls/<n>/ccr/comments/<id>/resolve
-  ```
-
-  Elsewhere, GraphQL's `reviewThreads` lists them, with their authors, and `resolveReviewThread`
-  resolves one.
+  `_Reviewer agent_`. Where your tool cannot resolve a thread, say in the thread that it is
+  settled, and name it in the OK for the user to resolve.
 - **Run the checks the increment's files call for** (section 2).
 - **Post the round's review**, as in section 4: the increment's new findings, or none, with its
   verdict.
@@ -212,8 +176,9 @@ commits on top, by rewriting them, or by merging the base in.
 
 Post the OK once all of these hold at the head commit:
 
-- no `Important:` or `Question:` is left open, and every thread you opened is resolved. Name in
-  the OK any thread a person opened that is still open: GitHub merges only once it is resolved;
+- no `Important:` or `Question:` is left open, and every thread you opened is resolved, or
+  settled where your tool cannot resolve it. Name in the OK any thread still open, a person's or
+  yours: GitHub merges only once it is resolved;
 - every required check has passed, and every other check has passed or was skipped by a
   condition of its own, as a job is that runs only when certain files change;
 - the branch is as the repository's git workflow requires before a merge
@@ -221,13 +186,71 @@ Post the OK once all of these hold at the head commit:
   asks for that. If it is not, ask the author to bring it up to date first, since that makes a
   new head.
 
+Post it as a comment on the pull request that reads `OK to merge at <full head sha>.`, then what the
+last round checked and ran, then `_Reviewer agent_`. The OK holds for that commit only. Keep
+watching: what is pushed after it is reviewed again once the author posts `ready for another look`
+(section 6). Where the branch was only brought up to date, and `range-diff` shows no change to the
+author's commits, only the checks remain, and then post a new OK. Merging is not yours: the author
+merges, once its user tells it to.
+
+## Doing it with `gh`
+
+With `gh` on GitHub's REST API, the steps above are these calls. A signature counts only as a line
+of its own, so that a post quoting one is not taken for its author's:
+
 ```bash
+repo=ACCESS-NRI/access-config-utils; pr=<n>
+# 0. Your last review, the comments with who posted each, and the head commit
+gh api "repos/$repo/pulls/$pr/reviews?per_page=100" --jq '[.[]
+    | select(.body | test("(^|\n)_Reviewer agent_\r?(\n|$)"))] | last | {commit_id, body}'
+for kind in issues pulls; do
+  gh api "repos/$repo/$kind/$pr/comments?per_page=100" --jq '.[]
+      | (if (.body | test("(^|\n)_Author agent_\r?(\n|$)")) then "author"
+         elif (.body | test("(^|\n)_Reviewer agent_\r?(\n|$)")) then "reviewer"
+         elif .user.type == "Bot" then empty else "person" end) as $who
+      | "\(.created_at)  \($who)  \(.body | split("\n") | first)"'
+done | sort
+gh api repos/$repo/pulls/$pr --jq .head.sha
+# 1. The pull request and the files it changes
+gh api repos/$repo/pulls/$pr --jq '{title, body, base: .base.ref, sha: .head.sha, mergeable_state}'
+gh api "repos/$repo/pulls/$pr/files?per_page=100" \
+    --jq '.[] | "\(.status) \(.filename) +\(.additions) -\(.deletions)"'
+# 2. The checks at the head commit
+sha=$(git rev-parse pr-$pr)
+gh api "repos/$repo/commits/$sha/check-runs?per_page=100" \
+    --jq '.check_runs[] | "\(.conclusion // .status)  \(.name)"'
+gh api repos/$repo/commits/$sha/status --jq '.statuses[] | "\(.state)  \(.context)"'
+# 4. The review, from a file such as the one below
+gh api repos/$repo/pulls/$pr/reviews --input review.json
+# 7. The OK
 gh api repos/$repo/issues/$pr/comments -F body=@ok.md
 ```
 
-`ok.md` reads `OK to merge at <full head sha>.`, then what the last round checked and ran, then
-`_Reviewer agent_`. The OK holds for that commit only. Keep watching: what is pushed after it is
-reviewed again once the author posts `ready for another look` (section 6). Where the branch was
-only brought up to date, and `range-diff` shows no change to the author's commits, only the
-checks remain, and then post a new OK. Merging is not yours: the author merges, once its user
-tells it to.
+```json
+{
+  "commit_id": "<head sha>",
+  "event": "COMMENT",
+  "body": "<summary>\n\nVerdict: changes needed.\n\n_Reviewer agent_",
+  "comments": [
+    {"path": "src/access/config/x.py", "line": 42, "side": "RIGHT",
+     "body": "Important: <finding>\n\n_Reviewer agent_"}
+  ]
+}
+```
+
+To resolve the threads you opened (section 6), list the open threads and your comments, and
+resolve each of yours by its first comment, one call per thread:
+
+```bash
+gh api repos/$repo/pulls/$pr/ccr/review_threads \
+    --jq '.[] | select(.resolved | not) | .comment_ids[0]'
+gh api "repos/$repo/pulls/$pr/comments?per_page=100" \
+    --jq '.[] | select(.body | test("(^|\n)_Reviewer agent_\r?(\n|$)")) | .id'
+gh api -X POST repos/ACCESS-NRI/access-config-utils/pulls/<n>/ccr/comments/<id>/resolve
+```
+
+The `ccr` routes are Claude Code on the web's, where GraphQL is refused, and its resolve route
+takes the owner, repository, number and id written out. Elsewhere, GraphQL's `reviewThreads` lists
+the threads, with their authors, and `resolveReviewThread` resolves one. In Claude Code on the
+web, `subscribe_pr_activity` watches the pull request, and in Claude Code,
+`/loop 30m /review-pr <n>` checks back on a schedule (section 5).
