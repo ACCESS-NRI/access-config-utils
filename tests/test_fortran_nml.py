@@ -64,7 +64,7 @@ class TestOneTokenOfLookahead:
             re.findall(r"Shift/Reduce conflict for terminal (\w+): \(resolving as shift\)\n \* <(\w+) :", log)
         )
         ends_a_line = ("COMMENT", "NEWLINE", "WS")
-        starts_a_key = ("WS_KEY", "config__CNAME")
+        starts_a_key = ("WS_KEY", "NAME")
         # Each conflict, and the number of states of the parser it is in: one more state is
         # one more place where Lark chose.
         known = {
@@ -954,6 +954,25 @@ class TestSeveralPerLine:
         assert str(config) == written
         assert dict(parser.parse(str(config))) == dict(config)
 
+    @pytest.mark.parametrize(
+        ("body", "expected"),
+        [
+            pytest.param("a = (1.0, 2.0)b = 2", {"A": 1 + 2j, "B": 2}, id="after-a-bracket"),
+            pytest.param("a = 3*b = 2", {"A": [None, None, None], "B": 2}, id="after-a-repeat-count"),
+            pytest.param("a =b = 2", {"A": None, "B": 2}, id="after-an-equals-sign"),
+        ],
+    )
+    def test_an_assignment_may_run_on_from_what_gfortran_parts_from_it(self, parser, body, expected) -> None:
+        """Test that a key with nothing before it stays one where gfortran reads it as one.
+
+        gfortran 13.3 reads each of these as this does, and each is written back whole.
+        """
+        source = f"&g\n {body}\n/\n"
+        config = parser.parse(source)
+
+        assert dict(config["G"]) == expected
+        assert str(config) == source
+
 
 class TestDerivedTypes:
     """``key_derived`` and ``dtype_body``: ``a%b = 1`` is block ``a`` holding ``b = 1``."""
@@ -1687,6 +1706,12 @@ class TestRejected:
             "\ufeff&a\n x = 1\n/\n&b\n y = 2\n/\n",
             "\ufeff$g\n x = 1\n/\n",
             "&a\n x = 1\n/\n\f&b\n y = 2\n/\n",
+            # An assignment running on from a value, which gfortran ignores or refuses.
+            "&g\n a = 3b = 2\n/\n",
+            "&g\n a = 1.b = 2\n/\n",
+            "&g\n a = 'x'b = 2\n/\n",
+            '&g\n a = "x"b = 2\n/\n',
+            "&g\n t%c = 3k = 3*0\n/\n",
         ],
     )
     def test_malformed_input_raises(self, parser, source) -> None:
@@ -1724,7 +1749,7 @@ class TestRoundTripFidelity:
         assert str(parser.parse(source)) == source
 
     def test_a_key_may_hold_digits_and_underscores(self, parser) -> None:
-        """Test that ``key`` is a ``CNAME``, and that its case is kept in the file."""
+        """Test that a key is a name as ``CNAME`` has it, and keeps its case in the file."""
         source = "&L\nA_1b = 1\n/\n"
         config = parser.parse(source)
 
