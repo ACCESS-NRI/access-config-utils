@@ -146,7 +146,8 @@ occurrence is then kept and handed out as its own block, in a `ConfigBlockList`.
 A key written twice is read as the last entry, laid over the earlier ones, by default
 (`repeated_keys = "last"`). A format whose reader finds the first occurrence of a key, as ESMF
 does a label, sets `"first"`: the first entry is then read and edited, blocks included, and the
-later ones are left as they are. Deleting the key deletes every entry either way.
+later ones are left as they are. The components of a chain, one block spelled over several
+entries, still merge. Deleting the key deletes every entry either way.
 
 A null after an earlier entry of its key replaces it by default (`null_values = "replace"`): the
 later entry wins, and a valueless one reads as `None`. A format whose null leaves a value as it

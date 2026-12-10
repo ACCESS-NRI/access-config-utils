@@ -184,8 +184,9 @@ class ConfigParser(ABC):
 
         ``"first"`` reads the first entry and leaves the later ones as they are, as a reader
         that looks a label up by finding its first occurrence does: ESMF's Resource Files.
-        An edit then writes to the first entry, and a block written twice is that block
-        alone, whatever ``repeated_blocks`` says.
+        An edit then writes to the first entry, ``Config.file_order`` places the key there,
+        and a block written twice is that block alone, whatever ``repeated_blocks`` says.
+        The components of a chain, one block spelled over several entries, still merge.
 
         Either way, deleting the key deletes every entry that writes it.
 
@@ -233,9 +234,12 @@ class ConfigParser(ABC):
             Config: instance of the Config class storing the parsed data.
 
         Raises:
-            ValueError: If ``repeated_keys`` is neither ``"last"`` nor ``"first"``, or
-                ``null_values`` is neither ``"replace"`` nor ``"keep"``.
+            ValueError: If ``repeated_blocks`` is neither ``"merge"`` nor ``"separate"``,
+                ``repeated_keys`` neither ``"last"`` nor ``"first"``, or ``null_values``
+                neither ``"replace"`` nor ``"keep"``.
         """
+        if self.repeated_blocks not in ("merge", "separate"):
+            raise ValueError(f"repeated_blocks must be 'merge' or 'separate', not {self.repeated_blocks!r}")
         if self.repeated_keys not in ("last", "first"):
             raise ValueError(f"repeated_keys must be 'last' or 'first', not {self.repeated_keys!r}")
         if self.null_values not in ("replace", "keep"):

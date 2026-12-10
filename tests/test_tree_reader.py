@@ -309,6 +309,20 @@ class TestKeysReadFromTheirFirstEntry:
 
         assert refs["a"] == replace(alone, entry_nodes=(first, entry))
 
+    def test_the_components_of_a_chain_still_merge(self) -> None:
+        """Test that a block a secondary rule holds merges, as where the last is read.
+
+        A derived type spells one block over several entries: ``t%b`` and ``t%c`` are one.
+        """
+        first = entry_node("key_block", "a", Tree("dtype_body", [entry_node("key_value", "b", value_node())]))
+        second = entry_node("key_block", "a", Tree("dtype_body", [entry_node("key_value", "c", value_node())]))
+        ctx = FakeContext(block_rules=("block", "dtype_body"), repeated_keys="first")
+
+        refs = read_entries(container(first, second), ctx)
+
+        assert len(refs["a"].block_node.children) == 2
+        assert refs["a"].entry_nodes == (first, second)
+
     @pytest.mark.parametrize("repeated_blocks", ["merge", "separate"])
     def test_a_block_written_twice_is_the_first_alone(self, repeated_blocks: str) -> None:
         """Test that only the first block is read, and that it stays addable.

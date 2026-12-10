@@ -34,7 +34,8 @@ not read as one.
 
 A format may read the first entry of a key instead (``ConfigParser.repeated_keys``), as ESMF
 looks a label up. Then none of this overlaying happens: the first entry is what the key
-reads, and a later one is listed only so that deleting the key deletes it too.
+reads, and a later one is listed only so that deleting the key deletes it too. The
+components of a chain, one block spelled over several entries, are still read together.
 """
 
 from __future__ import annotations
@@ -207,16 +208,16 @@ class EntryReader(Interpreter):
         self.visit(container)
         return self._refs
 
-    def _record(self, key: str, ref: EntryRef) -> None:
+    def _record(self, key: str, ref: EntryRef, *, chain: bool = False) -> None:
         """Store *ref* for *key*, keeping the entry nodes of any earlier assignment.
 
         The later assignment's category and value nodes are what the configuration reports,
-        or the first's where the format reads that (``ConfigParser.repeated_keys``), but
-        deleting the key has to remove every entry that wrote it, so all stay listed.
+        or the first's where the format reads that (``ConfigParser.repeated_keys``), unless
+        *chain* says that *ref* is one more part of a chain. All entries stay listed.
         """
         previous = self._refs.get(key)
         if previous is not None:
-            read = previous if self._ctx.repeated_keys == "first" else ref
+            read = previous if self._ctx.repeated_keys == "first" and not chain else ref
             ref = replace(read, entry_nodes=previous.entry_nodes + ref.entry_nodes)
         self._refs[key] = ref
 
@@ -408,7 +409,10 @@ class EntryReader(Interpreter):
                 previous = self._refs.get(key)
                 if previous is not None and previous.category != KEY_BLOCK:
                     raise ValueError(f"'{key}' is assigned a value and used as a block")
-                self._record(key, self._block_ref(tree, child, previous))
+                # A block no primary rule holds is a chain, one block spelled over several
+                # entries, so its components are read together whichever entry is read.
+                chain = str(child.data) != self._ctx.block_rules[0]
+                self._record(key, self._block_ref(tree, child, previous), chain=chain)
                 return
 
     def _block_ref(self, tree: Tree, body: Tree, previous: EntryRef | None) -> EntryRef:

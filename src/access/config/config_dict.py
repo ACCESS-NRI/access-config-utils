@@ -634,7 +634,8 @@ class Config(dict):
           of a Fortran group written more than once, a ``ConfigBlockList``;
         - any other key has one pair, with ``None``, at the last entry that writes it, also
           where its value comes from several: a variable assigned twice, an array gathered
-          from indexed entries, or a block merged from several.
+          from indexed entries, or a block merged from several. Where the format reads the
+          first entry of a key, as a NUOPC run sequence does a label, it is at the first.
 
         Returns:
             list[tuple[str, int | None]]: Each entry's key, as the dict holds it, and record

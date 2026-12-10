@@ -1038,6 +1038,13 @@ class TestFileOrder:
 
         assert store.file_order() == order
 
+    def test_a_key_read_from_its_first_entry_is_where_it_is_first_written(self) -> None:
+        """Test that a format reading the first entry of a key places the key there."""
+        ctx = ParseContext(compile_grammar(GRAMMAR), {}, repeated_keys="first")
+        store = parsed(ctx, "a = 1\nb = 2\na = 3\nc = 4\n")
+
+        assert store.file_order() == [("a", None), ("b", None), ("c", None)]
+
     def test_each_record_is_where_the_file_writes_it(self, ctx) -> None:
         """Test records of one key with another key between them, as a field table has."""
         store = parsed(ctx, 'r: "x", "a=1"\nb = 2\nr: "y", "a=2"\n')

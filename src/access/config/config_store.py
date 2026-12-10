@@ -512,9 +512,10 @@ class ConfigStore:
 
         A key read as separate items, an entry each -- records, or the occurrences of a
         block the format keeps apart -- has a pair per item, with its index. Any other key
-        has one, with ``None``, at the last entry that writes it. ``refs`` has the keys in
-        the order they are first written, which is another order where the file writes a
-        key's entries apart.
+        has one, with ``None``, at the entry it is read from: the last that writes it, or
+        the first where the format reads that (``ConfigParser.repeated_keys``). ``refs`` has
+        the keys in the order they are first written, which is another order where the file
+        writes a key's entries apart.
         """
         position = {id(node): at for at, node in enumerate(self.tree.iter_subtrees_topdown())}
         order: dict[int, tuple[str, int | None]] = {}
@@ -523,7 +524,8 @@ class ConfigStore:
                 for index, node in enumerate(ref.entry_nodes):
                     order[position[id(node)]] = (key, index)
             else:
-                order[position[id(ref.entry_nodes[-1])]] = (key, None)
+                read = ref.entry_nodes[0] if self.ctx.repeated_keys == "first" else ref.entry_nodes[-1]
+                order[position[id(read)]] = (key, None)
         return [order[at] for at in sorted(order)]
 
     def reread(self, ref: EntryRef | None = None) -> dict[str, EntryRef]:
