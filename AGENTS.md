@@ -281,7 +281,7 @@ once both have passed on a push of it.
 
 ## Branches and releases
 
-From release 1.0 on, the project follows the
+From release 1.0.0 on, the project follows the
 [OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow) git
 workflow, in its variant with one long-lived branch, `main`. The
 [contributing page](documentation/docs/pages/developer-guide/contributing.md#branches) has the
@@ -304,8 +304,13 @@ commands. Releases up to 0.7.1 were tagged on `main` directly.
   The ruleset still requires it to be up to date with `main`, so `main` is merged into it
   ("Update branch", or a signed `git merge`), and only once the tag is pushed: a merge before the
   tag would put unreleased features into the release.
+- **A version is MAJOR.MINOR.MICRO, all three numbers written** (`v1.0.0`, `release/1.0.0`,
+  never `v1.0`), and follows [Semantic Versioning](https://semver.org/) from 1.0.0 on: a release
+  that breaks code using the public API raises MAJOR, one that adds to it raises MINOR, and one
+  that only fixes bugs, as a hotfix does, raises MICRO. The public API is what `access.config`
+  exports; the internals can change in any release. The tags up to `v0.7.1` drop a trailing 0.
 - **A published release is fixed on `hotfix/<version>`**, cut from its tag (`hotfix/1.0.1` from
-  `v1.0`). The fix is committed signed, since a tagged commit cannot be rewritten, and its pull
+  `v1.0.0`). The fix is committed signed, since a tagged commit cannot be rewritten, and its pull
   request into `main` is opened before the tag, so that it is reviewed before it is published.
   It is tagged and merged back as a release branch is, but while a release branch is being
   prepared, `main` is not merged into it: its pull request is retargeted to the release branch and

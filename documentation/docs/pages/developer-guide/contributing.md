@@ -216,7 +216,7 @@ If your change affects one of them, update them in the same change, because noth
 
 ## Branches
 
-From release 1.0 on, the project follows
+From release 1.0.0 on, the project follows
 [OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow), a git workflow
 with one long-lived branch, `main`. Every other branch lasts only as long as the work it holds, and
 is then merged back and deleted. There are three kinds of them:
@@ -225,7 +225,7 @@ is then merged back and deleted. There are three kinds of them:
   documentation. It starts from `main`, and is merged back into `main` through a pull request. Its
   name is free, except that the prefixes `release/` and `hotfix/` are reserved for the other two
   kinds.
-- A release branch prepares a release, and is named after its version, such as `release/1.0`. It
+- A release branch prepares a release, and is named after its version, such as `release/1.0.0`. It
   starts from the commit of `main` that the release is made from.
 - A hotfix branch fixes a release that is already published, and is named after the version it
   makes, such as `hotfix/1.0.1`. It starts from the tag of the release it fixes.
@@ -261,20 +261,28 @@ default it adds a merge commit, which the workflow refuses.
 
 ## Releases
 
-A release is published by pushing a tag that starts with `v`, such as `v1.0`. The `CD` workflow
+A release is published by pushing a tag that starts with `v`, such as `v1.0.0`. The `CD` workflow
 then publishes the package on [PyPI](https://pypi.org/project/access-config-utils/) and on the
 [accessnri conda channel](https://anaconda.org/accessnri/access-config-utils), and Read the Docs
 builds the documentation of the new version. The version of the package is read from the tag by
 [setuptools-scm](https://setuptools-scm.readthedocs.io/), so no commit sets it.
 
-From release 1.0 on, every release is prepared on a release branch. The releases up to 0.7.1 were
+The version follows [Semantic Versioning](https://semver.org/) from release 1.0.0 on. It is written
+with all three of its numbers, MAJOR.MINOR.MICRO, even where the last is 0: the tag is `v1.0.0`,
+never `v1.0` as `v0.7` was. A release that breaks code using the public API raises MAJOR. One that
+adds to the public API raises MINOR, and one that only fixes bugs, as a hotfix does, raises MICRO.
+The public API is what you import from `access.config`, as [What to import from
+where](../api/index.md#what-to-import-from-where) describes. The internals can change in any
+release.
+
+From release 1.0.0 on, every release is prepared on a release branch. The releases up to 0.7.1 were
 tagged on `main` directly. To start a release, create its branch from `main`, or from an earlier
 commit of `main`, and push it:
 
 ```bash
 git fetch origin
-git switch -c release/1.0 origin/main
-git push -u origin release/1.0
+git switch -c release/1.0.0 origin/main
+git push -u origin release/1.0.0
 ```
 
 The fixes that the release needs are then merged into the release branch, as [Branches](#branches)
@@ -292,8 +300,8 @@ In this example, replace `<commit>` with the hash of that commit:
 
 ```bash
 git fetch origin
-git tag v1.0 <commit>
-git push origin v1.0
+git tag v1.0.0 <commit>
+git push origin v1.0.0
 ```
 
 Publishing a release on GitHub, with a new tag whose target is that commit, does the same.
@@ -320,7 +328,7 @@ To fix a published release, create a hotfix branch from its tag, and push it:
 
 ```bash
 git fetch origin --tags
-git switch -c hotfix/1.0.1 v1.0
+git switch -c hotfix/1.0.1 v1.0.0
 git push -u origin hotfix/1.0.1
 ```
 
