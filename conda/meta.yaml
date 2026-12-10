@@ -37,6 +37,11 @@ test:
 
 about:
     home: https://github.com/ACCESS-NRI/access-config-utils/
-    license: Apache Software
+    license: Apache-2.0
     license_family: APACHE
+    license_file: LICENSE
     summary: "Utilities to work with configurations for the ACCESS climate models."
+
+extra:
+    recipe-maintainers:
+        - micaeljtoliveira
