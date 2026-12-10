@@ -23,18 +23,29 @@ Start a new session given only the number and this guide, or, where that cannot 
 subagent given the same. A fork of this conversation is not a clear context. Read the pull
 request's description and the author's replies as claims to check, not as facts.
 
-Then find where the review stands. Your earlier reviews are those signed `_Reviewer agent_`,
-and the `commit_id` of the last one is the commit you last reviewed:
+Then find where the review stands, from your own posts. Every round ends with a review signed
+`_Reviewer agent_`, a clean one included (section 4), so the `commit_id` of your last one is the
+commit you last reviewed, and its body ends with its verdict:
 
 ```bash
 repo=ACCESS-NRI/access-config-utils; pr=<n>
-gh api "repos/$repo/pulls/$pr/reviews?per_page=100" \
-    --jq '.[] | select(.body | contains("_Reviewer agent_")) | "\(.submitted_at) \(.commit_id)"'
+gh api "repos/$repo/pulls/$pr/reviews?per_page=100" --jq \
+    '[.[] | select(.body | contains("_Reviewer agent_"))] | last | {commit_id, submitted_at, body}'
+gh api "repos/$repo/issues/$pr/comments?per_page=100" \
+    --jq '.[] | "\(.created_at)  \(.body | split("\n") | first)"'
+gh api repos/$repo/pulls/$pr --jq .head.sha
 ```
 
-With none, review it (section 1). Where the head has moved since, or a comment on the pull request
-(`issues/$pr/comments`) or in a thread (`pulls/$pr/comments`) is newer than your last review or
-OK, review it again (section 6). Otherwise there is nothing to do yet.
+- **No review of yours**: review it (section 1).
+- **Since your last review, the author has posted `ready for another look`**, after a round of
+  fixes or a rebase, **or a person has commented**, on the pull request or in a thread: review it
+  again (section 6). Nothing else starts a round. Your own posts don't, and neither do the
+  author's commits and thread replies before its `ready` comment, so that a round of fixes is read
+  whole.
+- **Your last review is at the head commit, with the verdict `no open finding`**, and no
+  `OK to merge at <head sha>` of yours is posted: post it once the checks have passed
+  (section 7).
+- Otherwise there is nothing to do yet.
 
 ## 1. Read the pull request
 
@@ -42,17 +53,18 @@ OK, review it again (section 6). Otherwise there is nothing to do yet.
 gh api repos/$repo/pulls/$pr --jq '{title, body, base: .base.ref, sha: .head.sha, mergeable_state}'
 gh api "repos/$repo/pulls/$pr/files?per_page=100" \
     --jq '.[] | "\(.status) \(.filename) +\(.additions) -\(.deletions)"'
-git fetch origin main "+pull/$pr/head:pr-$pr"
-git worktree add --detach ../pr-$pr pr-$pr
+base=$(gh api repos/$repo/pulls/$pr --jq .base.ref)
+git fetch origin "$base" "+pull/$pr/head:pr-$pr"
+[ -d ../pr-$pr ] || git worktree add --detach ../pr-$pr pr-$pr
+git -C ../pr-$pr checkout --detach pr-$pr
 ```
 
-Use the base branch the pull request names in place of `main`. Note the head commit: the review
-and any OK name it. Before running anything in the worktree, install it in an environment of its
-own (`pip install -e ".[devel,test]"`): `python -c "import access.config as a; print(a.__file__)"`
-has to name a file under `../pr-$pr`, since an editable install of another checkout tests that
-checkout's code. Read the whole diff (`git diff origin/main...pr-$pr`), and the issue it
-closes, if any. Then read the code around the diff: a change is judged by what it touches, not
-only by what it says.
+Note the head commit: the review and any OK name it. Before running anything in the worktree,
+install it in an environment of its own (`pip install -e ".[devel,test]"`):
+`python -c "import access.config as a; print(a.__file__)"` has to name a file under `../pr-$pr`,
+since an editable install of another checkout tests that checkout's code. Read the whole diff
+(`git diff origin/$base...pr-$pr`), and the issue it closes, if any. Then read the code around the
+diff: a change is judged by what it touches, not only by what it says.
 
 ## 2. Choose the checks from the changed files
 
@@ -64,7 +76,7 @@ unit test. One that touches several rows gets all of them:
 |---|---|
 | `src/access/config/` | the tests; for each module `<m>` changed, `tests/test_<m>.py` alone taking it to 100% (the command in `skills/check/SKILL.md`)\*; a binding check of the new tests: break a line they cover, see them fail, restore it and clear the bytecode\*; pre-commit |
 | `entry_fragments.py`, `entry_render.py` | also `python -m pytest --doctest-modules src/access/config/ --no-cov`\* |
-| `tests/conftest.py` | the tests, since every test file reads it |
+| `tests/conftest.py` | the tests, since every test file reads it; for each `tests/test_<m>.py` using what changed, that file alone taking `<m>` to 100%\* |
 | `tests/test_<m>.py`, and no other file under `tests/` | that file alone taking `<m>` to 100%\*, the binding check of its new tests\*, pre-commit |
 | a docstring, or `documentation/` | the strict documentation build; the examples of a changed page, run and compared with the output it shows\* |
 | `conda/`, `setup.py`, `MANIFEST.in`, `LICENSE` | Conda build; the PyPA build and the import of its wheel; what the sdist and the wheel hold\* |
@@ -115,15 +127,16 @@ A suspicion you could not confirm is a question, not a finding.
 Post one review a round, with the event `COMMENT`. GitHub refuses an approval or a request for
 changes from the login that opened the pull request, which is usually the one you post as, and
 the verdict is in the text. Its body names the commit reviewed, what you ran and with what result,
-and the verdict: changes needed, or OK to merge once the checks pass. Each finding on a line the
-diff shows is an inline comment, and one on any other line goes in the body, as `path:line`.
+and ends with the verdict, `Verdict: changes needed.` or `Verdict: no open finding.`, just above
+`_Reviewer agent_`. Each finding on a line the diff shows is an inline comment, and one on any
+other line goes in the body, as `path:line`.
 
 ```bash
 cat > review.json <<'EOF'
 {
   "commit_id": "<head sha>",
   "event": "COMMENT",
-  "body": "<summary>\n\n_Reviewer agent_",
+  "body": "<summary>\n\nVerdict: changes needed.\n\n_Reviewer agent_",
   "comments": [
     {"path": "src/access/config/x.py", "line": 42, "side": "RIGHT",
      "body": "Important: <finding>\n\n_Reviewer agent_"}
@@ -137,7 +150,8 @@ A comment's `line` is a line of the file at that commit, within a hunk of the di
 answers 422 where it is not. Never push to the pull request's branch: the fix is the author's.
 A fix of a line or two can be offered as a `suggestion` block in the comment.
 
-A review with no finding goes straight to the OK (section 7).
+A clean round is posted as a review too, with no comment and the verdict `no open finding`, so
+that section 0 can tell where the review stands. The OK follows, once the checks pass (section 7).
 
 ## 5. Watch for the replies
 
@@ -145,8 +159,8 @@ Subscribe to the pull request's activity: in Claude Code on the web, `subscribe_
 one session receives a pull request's events, and the author's usually holds them. Where the tool
 says so, check back on a schedule instead, every 20 to 30 minutes, by running this guide again
 (`/loop 30m /review-pr <n>` in Claude Code): section 0 picks up where the review stands. Wait
-for the author's `ready for another look` comment, a new commit, a reply in a thread, or a
-person's comment. Keep watching until the pull request is merged or closed, or the user says
+for the author's `ready for another look` comment, a person's comment, or the checks of a clean
+round to finish. Keep watching until the pull request is merged or closed, or the user says
 stop.
 
 ## 6. Review again
@@ -154,9 +168,9 @@ stop.
 Read only what changed since the commit you last reviewed:
 
 ```bash
-git fetch origin main "+pull/$pr/head:pr-$pr"
+git fetch origin "$base" "+pull/$pr/head:pr-$pr"
 git -C ../pr-$pr checkout --detach pr-$pr
-git range-diff origin/main <last reviewed sha> pr-$pr
+git range-diff origin/$base <last reviewed sha> pr-$pr
 ```
 
 `range-diff` pairs the commits of a rebased branch with those before it. On a branch that was not
@@ -165,19 +179,34 @@ rebased, `git diff <last reviewed sha> pr-$pr` shows the same thing.
 - **Check each reply.** Read the code a `Fixed in <sha>` points to, and run the check that found
   the problem again. Weigh a disagreement on its evidence: where it holds, say so and resolve the
   thread, and where it does not, answer it in the thread.
-- **Resolve each thread you opened once it is settled.** Leave the threads a person opened. With
-  GraphQL, that is `resolveReviewThread`. Where GraphQL is refused, as in Claude Code on the web,
-  the threads are listed by `gh api repos/$repo/pulls/$pr/ccr/review_threads` and resolved through
-  `repos/$repo/pulls/$pr/ccr/comments/<comment id>/resolve`.
+- **Resolve each thread you opened once it is settled**, and leave the threads a person opened:
+  they are the user's to settle. A thread is yours where its first comment is signed
+  `_Reviewer agent_`. Where GraphQL is refused, as in Claude Code on the web, list the open
+  threads and your comments, and resolve each of yours by its first comment, one call per thread,
+  with the owner, repository, number and id written out:
+
+  ```bash
+  gh api repos/$repo/pulls/$pr/ccr/review_threads \
+      --jq '.[] | select(.resolved | not) | .comment_ids[0]'
+  gh api "repos/$repo/pulls/$pr/comments?per_page=100" \
+      --jq '.[] | select(.body | contains("_Reviewer agent_")) | .id'
+  gh api -X POST repos/ACCESS-NRI/access-config-utils/pulls/<n>/ccr/comments/<id>/resolve
+  ```
+
+  Elsewhere, GraphQL's `reviewThreads` lists them, with their authors, and `resolveReviewThread`
+  resolves one.
 - **Run the checks the increment's files call for** (section 2).
-- **Post a new finding of the increment in a new review**, as in section 4.
+- **Post the round's review**, as in section 4: the increment's new findings, or none, with its
+  verdict.
 
 ## 7. OK to merge
 
 Post the OK once all of these hold at the head commit:
 
-- no `Important:` or `Question:` is left open, and every thread you opened is resolved;
-- every check has passed, or did not run because of its path filter;
+- no `Important:` or `Question:` is left open, and every thread you opened is resolved. Name in
+  the OK any thread a person opened that is still open: GitHub merges only once it is resolved;
+- every required check has passed, and every other check has passed or did not run because of its
+  path filter;
 - the branch is up to date with its base. If it is not, ask the author to rebase it first, since
   the rebase makes a new head.
 
@@ -186,7 +215,7 @@ gh api repos/$repo/issues/$pr/comments -F body=@ok.md
 ```
 
 `ok.md` reads `OK to merge at <full head sha>.`, then what the last round checked and ran, then
-`_Reviewer agent_`. The OK holds for that commit only. Keep watching. Review anything pushed
-after it as in section 6. After a rebase whose `range-diff` shows no change, only the checks
-remain, and then post a new OK. Merging is not yours: the author merges, once its user tells it
-to.
+`_Reviewer agent_`. The OK holds for that commit only. Keep watching: what is pushed after it is
+reviewed again once the author posts `ready for another look` (section 6). After a rebase whose
+`range-diff` shows no change, only the checks remain, and then post a new OK. Merging is not
+yours: the author merges, once its user tells it to.

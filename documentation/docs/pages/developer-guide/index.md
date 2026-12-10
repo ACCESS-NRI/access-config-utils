@@ -100,10 +100,10 @@ implements.
 ## Task guides
 
 The [`skills/`](https://github.com/ACCESS-NRI/access-config-utils/tree/main/skills) directory of the
-repository holds step-by-step guides for the recurring tasks: adding a parser, debugging a grammar,
-adding a constraint, the checks to run before committing, and opening and reviewing a pull request.
-They are written for coding agents, but you can read them as they are. The pages of this guide
-cover the same tasks for people:
+repository holds step-by-step guides for the recurring tasks: using the library from another
+project, adding a parser, debugging a grammar, adding a constraint, the checks to run before
+committing, and opening and reviewing a pull request. They are written for coding agents, but you
+can read them as they are. The pages of this guide cover some of the same tasks for people:
 
 - [How parsing and editing work](parsers.md)
 - [Adding a parser](adding-a-parser.md)

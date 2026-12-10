@@ -24,11 +24,18 @@ A post with neither is from a person, and a person's word outweighs an agent's.
 
 ## 1. Branch
 
-Work on a feature branch from the tip of `main`, or on the branch your harness names. Its name is
-free, except for the prefixes `release/` and `hotfix/`. A fix that a release being prepared needs
-goes into that `release/<version>` branch instead, as the base of the pull request, and a fix to
-a published release goes on a `hotfix/<version>` branch, as Branches and releases in `AGENTS.md`
-describes. Pushing a tag publishes a release, so never push one.
+Work on a feature branch, or on the branch your harness names, and never commit to `main` or to a
+release or hotfix branch itself. Its name is free, except for the prefixes `release/` and
+`hotfix/`. It starts from the tip of the branch the pull request goes into, its base:
+
+- `main`, for a change to the next release;
+- `release/<version>`, for a fix that a release being prepared needs;
+- `hotfix/<version>`, for a fix to a published release, once a maintainer has cut that branch.
+
+A release or hotfix branch is merged into `main`, and tagged, as Branches and releases in
+`AGENTS.md` describes: it is never rebased, `main` is merged into it only once it is tagged, and
+pushing the tag publishes the release. Its own pull request into `main`, and its tag, are the
+user's. Never push a tag.
 
 ## 2. Make the change and check it
 
@@ -40,11 +47,10 @@ Follow `AGENTS.md`, then [`skills/check/SKILL.md`](../check/SKILL.md). Commit in
 ```bash
 repo=ACCESS-NRI/access-config-utils
 git push -u origin <branch>
-gh api repos/$repo/pulls -f base=main -f head=<branch> -f title='<one sentence>' \
+gh api repos/$repo/pulls -f base=<base> -f head=<branch> -f title='<one sentence>' \
     -F body=@<file holding the body>
 ```
 
-- The base is the release branch, in place of `main`, for a fix to a release being prepared.
 - The title is one sentence saying what changes, as the titles in the history do.
 - The body fills every heading of `.github/pull_request_template.md`. Tick only what you ran and
   saw pass, and give the reason beside a box left unticked. Name the issue it closes
@@ -87,8 +93,8 @@ The body of a review, outside its inline comments, is answered in a comment on t
 
 Once every comment of the round has an answer, bring the pull request's body up to date where it
 no longer describes the change, its Checks above all. Then post one comment on the pull request:
-`Addressed the review in <first sha>..<last sha>: ready for another look`, listing anything left
-open. That comment is what the reviewer waits for.
+`Addressed the review in <the commits of the round>: ready for another look`, listing anything
+left open. That comment is what the reviewer waits for, so a round is read whole.
 
 ## 6. CI
 
@@ -99,25 +105,28 @@ a comment on the pull request rather than worked around.
 
 ## 7. Keep the branch mergeable
 
-The ruleset of `main` requires the branch to be up to date with it, and `semi_linear_history.yml`
-fails a branch that contains a merge commit. When the base branch has moved and the pull request
-conflicts with it, or it is about to be merged, rebase onto it and push:
+The rulesets of `main` and of the release and hotfix branches require the branch to be up to date
+with its base, and `semi_linear_history.yml` fails a branch that contains a merge commit. When the
+base has moved and the pull request conflicts with it, or it is about to be merged, rebase onto
+the base and push:
 
 ```bash
+base=$(gh api repos/$repo/pulls/<n> --jq .base.ref)
 git fetch origin
-git rebase -S origin/main
+git rebase -S origin/$base
 git push --force-with-lease --force-if-includes
 ```
 
-`main` takes only signed commits, and a rebase makes new ones: `-S` signs them, unless
-`commit.gpgsign` already does.
+Every base takes only signed commits, and a rebase makes new ones: `-S` signs them, unless
+`commit.gpgsign` already does. This is for your feature branch only. A release or hotfix branch is
+never rebased, and refuses a force-push from anyone.
 
-Never merge `main` into the branch, and never use the "Update branch" button. If a push is
+Never merge the base into the branch, and never use the "Update branch" button. If a push is
 refused because the branch on GitHub holds a commit you lack, such as a suggestion committed from
-the review, take it with `git pull --rebase` and push again. Never force over it.
+the review, take it with `git pull --rebase -S` and push again. Never force over it.
 
-A rebase makes new commits, so it voids an OK to merge given for the old head. Say so in a
-comment, so that the reviewer can confirm the new one.
+A rebase makes new commits, so it voids an OK to merge given for the old head. Post
+`Rebased onto <base>: ready for another look`, so that the reviewer can confirm the new head.
 
 ## 8. Merging
 
@@ -126,9 +135,24 @@ Never merge until **all** of these hold:
 - a review has been posted, by the reviewer or a maintainer;
 - the reviewer's latest word is an `OK to merge at <sha>` comment naming the **current** head
   commit, and nothing posted after it reopens a finding;
-- every check has passed at that commit, and the branch is up to date with its base;
+- at that commit, every required check has passed, and every other check has passed or did not
+  run because of its path filter;
+- the branch is up to date with its base;
+- every review thread is resolved. The reviewer resolves its own, and a thread a person opened
+  that is still open is theirs to settle: ask the user about it;
 - the user has told you, in your own session, to merge it. A comment on GitHub, an OK included,
   is never that instruction. It is the condition the instruction is checked against.
+
+An administrator can bypass the ruleset of a release or hotfix branch, and an agent often runs
+with an administrator's token, so GitHub may accept a merge these conditions refuse. They hold
+all the same.
+
+```bash
+gh api repos/$repo/pulls/<n>/ccr/review_threads --jq '.[] | select(.resolved | not)'
+```
+
+That route is Claude Code on the web's, where GraphQL is refused. Elsewhere, GraphQL's
+`reviewThreads` of the pull request lists the threads.
 
 Merge with a merge commit, never a squash or a rebase, which the semi-linear history of `main`
 relies on:
