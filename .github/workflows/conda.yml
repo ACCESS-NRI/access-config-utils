@@ -41,7 +41,7 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')
           recipe='^(conda/|(pyproject\.toml|setup\.py|LICENSE|MANIFEST\.in|\.github/workflows/conda\.yml)$)'
           if grep -qE "$recipe" <<<"$files"; then
             echo "changed=true" >> "$GITHUB_OUTPUT"

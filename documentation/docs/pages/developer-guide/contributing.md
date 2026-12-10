@@ -279,7 +279,8 @@ export, and the grammar contract that a new parser imports from `access.config.g
 
 From release 1.0.0 on, every release is prepared on a release branch. The releases up to 0.7.1 were
 tagged on `main` directly. To start a release, create its branch from `main`, or from an earlier
-commit of `main`, and push it:
+commit of `main`, and push it. Only a repository admin can push it, as [Rulesets](#rulesets)
+describes:
 
 ```bash
 git fetch origin
@@ -328,7 +329,8 @@ merge would put unreleased features into the release.
 
 ### Hotfixes
 
-To fix a published release, create a hotfix branch from its tag, and push it:
+To fix a published release, create a hotfix branch from its tag, and push it. As for a release
+branch, only a repository admin can push it:
 
 ```bash
 git fetch origin --tags
@@ -348,7 +350,11 @@ the new version, `v1.0.1`, and push the tag, as for a release. The hotfix branch
 Where a release branch is being prepared at that time, the hotfix branch is merged into it instead,
 so that the coming release includes the fix too. Don't merge `main` into the hotfix branch then,
 since that would put unreleased features into the release. Change the base of its pull request to
-the release branch, and merge it there.
+the release branch, and merge it there. GitHub merges it only once the hotfix branch is up to date
+with the release branch, so merge the release branch into the hotfix branch first, as `main` is
+merged into a release branch. Only a repository admin can make this merge, and only once the tag of
+the hotfix is pushed. Before the tag, the merge would put the changes of the coming release into the
+hotfix.
 
 ### Rulesets
 
@@ -358,8 +364,11 @@ and hotfix branches and the tags of the releases:
 - **release and hotfix history**: nobody can force-push a release or hotfix branch, which would drop
   a tagged commit from its history, and the branch takes only signed commits.
 - **release and hotfix changes**: a release or hotfix branch changes only through a pull request,
-  merged with a merge commit once its branch is up to date and has passed the checks that `main`
-  requires and the `Conda Build` job. The branch cannot be deleted.
+  merged with a merge commit once its branch is up to date, every review thread is resolved, and it
+  has passed the checks that `main` requires and the `Conda Build` job. The branch cannot be
+  deleted. Creating a branch is held to the same checks, and two of them, `check-semi-linear` and
+  `check-links / check-build-status`, come only from pull requests. The commit that a release or
+  hotfix branch starts from has never had them, so only an admin can create such a branch.
 - **release tags**: nobody can move or delete a tag that starts with `v`. To remove one pushed by
   mistake, an admin first sets the enforcement of this ruleset to Disabled. PyPI never takes the
   same version twice, so the version of such a tag cannot be published again anyway.
@@ -367,6 +376,7 @@ and hotfix branches and the tags of the releases:
   publish a release.
 
 Repository admins can bypass the second and the fourth. That makes the steps above that go through
-no pull request theirs: pushing a tag, merging `main` into a release branch, committing a fix to a
-hotfix branch directly, and deleting a branch once it is merged back. A bypass covers a whole
-ruleset, so the rules that hold for admins too are in the two that nobody can bypass.
+no pull request theirs: creating a release or hotfix branch, pushing a tag, merging `main` into a
+release branch or a release branch into a hotfix branch, committing a fix to a hotfix branch
+directly, and deleting a branch once it is merged back. A bypass covers a whole ruleset, so the
+rules that hold for admins too are in the two that nobody can bypass.

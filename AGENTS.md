@@ -321,7 +321,8 @@ commands. Releases up to 0.7.1 were tagged on `main` directly.
   request into `main` is opened before the tag, so that it is reviewed before it is published.
   It is tagged and merged back as a release branch is, but while a release branch is being
   prepared, `main` is not merged into it: its pull request is retargeted to the release branch and
-  merged there, so that release has the fix too.
+  merged there, so that release has the fix too, once an admin has merged the release branch into
+  it, after its tag.
 - A release or hotfix branch holds the merge commits of what was merged into it.
   `semi_linear_history.yml` checks the pull requests into one as it checks those into `main`, but
   passes one whose head is a release or hotfix branch of this repository, not of a fork, without
@@ -334,12 +335,16 @@ commands. Releases up to 0.7.1 were tagged on `main` directly.
 - **Four rulesets protect the release and hotfix branches and the `v*` tags**, besides the one of
   `main`. Two hold for everyone: `release and hotfix history` refuses a force push and an unsigned
   commit, and `release tags` refuses moving or deleting a tag. Repository admins bypass the other
-  two: `release and hotfix changes` (a pull request merged with a merge commit, up to date, signed,
-  past `main`'s required checks and `Conda Build`, and no deletion) and `release tag creation`
-  (no new tag). That makes the steps with no pull request an admin's: merging `main` into a
-  release branch, committing a hotfix directly, deleting a branch merged back, and pushing a tag.
-  A bypass covers a whole ruleset, so a rule that must hold for admins too goes in one nobody
-  bypasses. The rulesets live in the repository's settings, not in a file.
+  two: `release and hotfix changes` (a pull request merged with a merge commit, up to date, its
+  review threads resolved, signed, past `main`'s required checks and `Conda Build`, and no
+  deletion) and `release tag creation` (no new tag). That makes the steps with no pull request an
+  admin's: creating a release or hotfix branch, merging `main` into a release branch or a release
+  branch into a hotfix branch retargeted to it, committing a hotfix directly, deleting a branch
+  merged back, and pushing a tag. Creating a branch is one because the required checks hold at
+  creation too, and `check-semi-linear` and `check-links / check-build-status` run only for pull
+  requests, so no commit a branch is cut from has them. A bypass covers a whole ruleset, so a rule
+  that must hold for admins too goes in one nobody bypasses. The rulesets live in the repository's
+  settings, not in a file.
 
 ## Conventions
 
