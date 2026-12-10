@@ -175,6 +175,27 @@ class ConfigParser(ABC):
         return "merge"
 
     @property
+    def repeated_keys(self) -> str:
+        """Which entry of a key the file writes more than once is the one read.
+
+        ``"last"``, the default, reads each entry over what the ones before it wrote, so the
+        last one written wins. Where it writes fewer values than an earlier entry, or a null
+        that keeps one (``null_values``), the earlier entry's values stand past it.
+
+        ``"first"`` reads the first entry and leaves the later ones as they are, as a reader
+        that looks a label up by finding its first occurrence does: ESMF's Resource Files.
+        An edit then writes to the first entry, ``Config.file_order`` places the key there,
+        and a block written twice is that block alone, whatever ``repeated_blocks`` says.
+        The components of a chain, one block spelled over several entries, still merge.
+
+        Either way, deleting the key deletes every entry that writes it.
+
+        Returns:
+            str: ``"last"`` or ``"first"``.
+        """
+        return "last"
+
+    @property
     def null_values(self) -> str:
         """What a null value does to what an earlier entry of its key set.
 
@@ -213,8 +234,14 @@ class ConfigParser(ABC):
             Config: instance of the Config class storing the parsed data.
 
         Raises:
-            ValueError: If ``null_values`` is neither ``"replace"`` nor ``"keep"``.
+            ValueError: If ``repeated_blocks`` is neither ``"merge"`` nor ``"separate"``,
+                ``repeated_keys`` neither ``"last"`` nor ``"first"``, or ``null_values``
+                neither ``"replace"`` nor ``"keep"``.
         """
+        if self.repeated_blocks not in ("merge", "separate"):
+            raise ValueError(f"repeated_blocks must be 'merge' or 'separate', not {self.repeated_blocks!r}")
+        if self.repeated_keys not in ("last", "first"):
+            raise ValueError(f"repeated_keys must be 'last' or 'first', not {self.repeated_keys!r}")
         if self.null_values not in ("replace", "keep"):
             raise ValueError(f"null_values must be 'replace' or 'keep', not {self.null_values!r}")
         ctx = ParseContext(
@@ -222,6 +249,7 @@ class ConfigParser(ABC):
             self.entry_templates,
             tuple(self.block_rules),
             self.repeated_blocks,
+            self.repeated_keys,
             self.null_values,
             self.key_case,
             self._type_changes,

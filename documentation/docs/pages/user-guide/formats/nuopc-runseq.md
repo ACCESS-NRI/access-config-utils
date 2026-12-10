@@ -93,9 +93,12 @@ A new line has to be a string. Anything else, such as a number, raises `TypeErro
 cannot have a blank at either end, contain a `#` or start with `::`. Such a string raises
 `UnsupportedEntryError`, because it would not be read back as the same line.
 
+A label written twice is read as its first table, because that is the one ESMF finds. An edit
+changes the first table and leaves the later ones as they are. A change of its length raises
+`ValueError`, because the file assigns the label more than once. Deleting the label deletes every
+table, after which you can assign it again.
+
 ## What is not read
 
 - Text outside a table, which ESMF ignores.
 - A table that is not closed, and a label written as `runSeq:` rather than `runSeq::`.
-
-A label written twice is read as the last of the tables, whereas ESMF finds the first.

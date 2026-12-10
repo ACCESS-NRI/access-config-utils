@@ -42,10 +42,13 @@ list can grow and shrink, a whole run sequence can be assigned, or lines inserte
 removed, with the lines that stay written exactly as they were and a new line indented like
 its neighbours. The files CMEPS generates end some lines with spaces, which are kept.
 
+A label written twice reads as its first table, the one ESMF finds. An edit changes that
+table and leaves the later ones as they are, a change of its length is refused, since the
+file assigns the label more than once, and deleting the label deletes every table.
+
 Note: text outside a table is refused, though ESMF would ignore it. A table with a single
 line reads as a string and an empty one as ``None``, as a single value does in every format,
-so neither can become a list in place. And a label written twice reads as the last table,
-where ESMF finds the first.
+so neither can become a list in place.
 """
 
 from __future__ import annotations
@@ -67,6 +70,11 @@ class NUOPCRunSeqParser(ConfigParser):
             (START_RULE, KEY_LIST): "{key}::\n{value}\n{value}\n::\n",
             (START_RULE, KEY_NULL): "{key}::\n::\n",
         }
+
+    @property
+    def repeated_keys(self) -> str:
+        """str: ``"first"``, since ESMF finds the first table of a label."""
+        return "first"
 
     @property
     def grammar(self) -> str:

@@ -334,6 +334,7 @@ class FakeContext:
         lark: Any = None,
         block_rules: tuple[str, ...] = ("block",),
         repeated_blocks: str = "merge",
+        repeated_keys: str = "last",
         null_values: str = "replace",
         key_case: str = "keep",
     ) -> None:
@@ -343,6 +344,7 @@ class FakeContext:
         self.entry_templates: dict[tuple[str, str], str] = {}
         self.block_rules = block_rules
         self.repeated_blocks = repeated_blocks
+        self.repeated_keys = repeated_keys
         self.null_values = null_values
 
     def accepts_key(self, text: str) -> bool:

@@ -635,6 +635,16 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   reads one block holding both, `"separate"` keeps each occurrence as a block of its own, in a
   `ConfigBlockList`. Fortran is `"separate"`, because its `READ` stops at the first group of a
   name.
+- `ConfigParser.repeated_keys` says which entry of a key written more than once is read:
+  `"last"` (the default) reads each over the ones before it, `"first"` keeps the first entry's
+  reference, a block of the primary block rule included whatever `repeated_blocks` says, and
+  lists the later entries only in `entry_nodes`, so that deleting the key deletes them, and
+  `file_order` places the key at the first. A chain's components, a block held by the other
+  block rules, still merge: they are one block spelled over several entries.
+  `EntryReader._record` is the one place that decides it. `NUOPCRunSeqParser` is `"first"`,
+  because ESMF finds the first table of a label. Either way a key the file writes more than once
+  cannot change its length or type, unless it is a list of records, which gains and loses
+  entries (`ConfigStore._resize_records`).
 - `AddParent` asserts that no `Tree` is parented twice — if you build tree nodes by hand, every
   node must be a distinct object, never a shared instance. Never re-visit a tree that has
   already been annotated; the insertion path annotates each new subtree on its own before

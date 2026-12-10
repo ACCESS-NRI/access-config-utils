@@ -282,6 +282,66 @@ class TestRepeatedBlocksKeptApart:
             read_entries(container(scalar, block), FakeContext())
 
 
+class TestKeysReadFromTheirFirstEntry:
+    """A format reading the first entry of a key written more than once, as ESMF does."""
+
+    FIRST = FakeContext(repeated_keys="first")
+
+    @pytest.mark.parametrize(
+        "later",
+        [
+            pytest.param(lambda: entry_node("key_value", "a", value_node("integer", "4")), id="value"),
+            pytest.param(lambda: entry_node("key_list", "a", value_node(), value_node()), id="shorter-list"),
+            pytest.param(lambda: entry_node("key_null", "a"), id="null"),
+            pytest.param(lambda: indexed("key_value", "a", "2", value_node()), id="indexed"),
+        ],
+    )
+    def test_a_later_entry_leaves_the_first_as_it_is(self, later) -> None:
+        """Test that the first entry's reference stands, and the later entry is listed.
+
+        A shorter list is not laid over the first, as it is where the last entry is read.
+        """
+        first = entry_node("key_list", "a", value_node("integer", "1"), value_node("integer", "2"), value_node())
+        alone = read_entries(container(first), self.FIRST)["a"]
+        entry = later()
+
+        refs = read_entries(container(first, entry), self.FIRST)
+
+        assert refs["a"] == replace(alone, entry_nodes=(first, entry))
+
+    def test_the_components_of_a_chain_still_merge(self) -> None:
+        """Test that a block a secondary rule holds merges, as where the last is read.
+
+        A derived type spells one block over several entries: ``t%b`` and ``t%c`` are one.
+        """
+        first = entry_node("key_block", "a", Tree("dtype_body", [entry_node("key_value", "b", value_node())]))
+        second = entry_node("key_block", "a", Tree("dtype_body", [entry_node("key_value", "c", value_node())]))
+        ctx = FakeContext(block_rules=("block", "dtype_body"), repeated_keys="first")
+
+        refs = read_entries(container(first, second), ctx)
+
+        assert len(refs["a"].block_node.children) == 2
+        assert refs["a"].entry_nodes == (first, second)
+
+    @pytest.mark.parametrize("repeated_blocks", ["merge", "separate"])
+    def test_a_block_written_twice_is_the_first_alone(self, repeated_blocks: str) -> None:
+        """Test that only the first block is read, and that it stays addable.
+
+        So it is whether ``repeated_blocks`` merges the blocks or keeps them apart.
+        """
+        first_body = Tree("block", [entry_node("key_value", "b", value_node())])
+        first = entry_node("key_block", "a", first_body)
+        second = entry_node("key_block", "a", Tree("block", [entry_node("key_value", "c", value_node())]))
+        ctx = FakeContext(repeated_blocks=repeated_blocks, repeated_keys="first")
+
+        refs = read_entries(container(first, second), ctx)
+
+        assert refs["a"].block_node is first_body
+        assert len(refs["a"].block_nodes) == 1
+        assert refs["a"].addable
+        assert refs["a"].entry_nodes == (first, second)
+
+
 def indexed(category: str, key: str, spec: str, *children: Tree) -> Tree:
     """Return an entry node carrying an array qualifier, the ``(3)`` of ``v(3) = 1``."""
     return Tree(category, [key_node(key), Tree("index", [Token("INDEX", spec)]), *children])

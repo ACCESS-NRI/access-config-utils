@@ -61,6 +61,7 @@ def test_parser_declares_defaults() -> None:
 
     assert parser.entry_templates == {}
     assert parser.key_case == "keep"
+    assert parser.repeated_keys == "last"
     assert parser.null_values == "replace"
     assert parser.algorithm == "earley"
     assert parser.config_class is Config
@@ -70,6 +71,7 @@ def test_parser_declares_defaults() -> None:
     ctx = parser.parse("a=1")._store.ctx
     assert ctx.entry_templates == {}
     assert ctx.key_case == "keep"
+    assert ctx.repeated_keys == "last"
     assert ctx.null_values == "replace"
     assert ctx.type_changes == "refuse"
     assert ctx.lark.options.parser == "earley"
@@ -92,6 +94,51 @@ def test_a_parser_may_have_its_grammar_compiled_for_lalr() -> None:
     assert config._store.ctx.lark.options.parser == "lalr"
     assert dict(config) == {"a": 1, "b": 2}
     assert str(config) == "a=1\nb=2"
+
+
+def test_a_parser_reading_the_first_entry_of_a_key_edits_that_entry() -> None:
+    """Test that the ``repeated_keys`` a format declares is the one its file is read with.
+
+    Read as the last, ``a=1,2,3 a=4`` is ``[4, 2, 3]``. Deleting the key deletes both.
+    """
+
+    class First(Parser):
+        @property
+        def repeated_keys(self) -> str:
+            return "first"
+
+    config = First().parse("a=1,2,3 a=4 b=0")
+
+    assert config._store.ctx.repeated_keys == "first"
+    assert config["a"] == [1, 2, 3]
+    config["a"][0] = 5
+    assert str(config) == "a=5,2,3 a=4 b=0"
+    del config["a"]
+    assert str(config) == "b=0"
+
+
+def test_a_repeated_blocks_policy_that_does_not_exist() -> None:
+    """Test that a misspelt policy raises, rather than reading as ``"merge"``."""
+
+    class Misspelt(Parser):
+        @property
+        def repeated_blocks(self) -> str:
+            return "Separate"
+
+    with pytest.raises(ValueError, match="repeated_blocks must be 'merge' or 'separate', not 'Separate'"):
+        Misspelt().parse("a=1")
+
+
+def test_a_repeated_keys_policy_that_does_not_exist() -> None:
+    """Test that a misspelt policy raises, rather than reading as ``"last"``."""
+
+    class Misspelt(Parser):
+        @property
+        def repeated_keys(self) -> str:
+            return "First"
+
+    with pytest.raises(ValueError, match="repeated_keys must be 'last' or 'first', not 'First'"):
+        Misspelt().parse("a=1 a=2")
 
 
 @pytest.mark.parametrize("earlier", ["1", "1,2,3"])
@@ -1231,6 +1278,26 @@ def test_config_add_a_block_through_a_chain_of_keys() -> None:
     assert held is config["tracer"]
     assert held["c"] == {"z": "3"}
     assert dict(HeaderParser().parse(str(config))) == dict(config)
+
+
+def test_config_headers_of_a_type_merge_where_the_first_entry_is_read() -> None:
+    """Test that a chain is one block spelled over several headers, whichever entry is read.
+
+    Read as a repeated key, the second name was lost, and assigning to it wrote a header.
+    """
+
+    class First(HeaderParser):
+        @property
+        def repeated_keys(self) -> str:
+            return "first"
+
+    text = '"tracer", "a"\n  "x", \'1\' /\n"tracer", "b"\n  "y", \'2\' /\n'
+    config = First().parse(text)
+
+    assert dict(config) == {"tracer": {"a": {"x": "1"}, "b": {"y": "2"}}}
+    with pytest.raises(SyntaxError):
+        config["tracer"]["b"] = {"y": "3"}
+    assert str(config) == text
 
 
 def test_config_records_written_one_entry_each() -> None:

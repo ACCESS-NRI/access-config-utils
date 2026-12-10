@@ -192,6 +192,8 @@ class ParseContext:
         repeated_blocks (str): What a file writing the same block twice means, ``"merge"``
             or ``"separate"``. Applies only to the first of *block_rules*; see
             ``ConfigParser.repeated_blocks``.
+        repeated_keys (str): Which entry of a key written more than once is read,
+            ``"last"`` or ``"first"``; see ``ConfigParser.repeated_keys``.
         null_values (str): What a null value does to what an earlier entry of its key
             set, ``"replace"`` or ``"keep"``; see ``ConfigParser.null_values``.
         key_case (str): The case keys are stored in: ``"keep"``, ``"upper"`` or
@@ -204,6 +206,7 @@ class ParseContext:
     entry_templates: Mapping[tuple[str, str], str]
     block_rules: tuple[str, ...] = (BLOCK_RULE,)
     repeated_blocks: str = "merge"
+    repeated_keys: str = "last"
     null_values: str = "replace"
     key_case: str = "keep"
     type_changes: str = "refuse"

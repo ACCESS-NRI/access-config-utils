@@ -402,6 +402,54 @@ class TestAddingAndDeleting:
         assert str(config) == "runSeq::\n@3600\n  OCN\n@\n::\n\n"
 
 
+class TestALabelWrittenTwice:
+    """``repeated_keys``: ESMF finds the first table of a label, so that is the one read."""
+
+    TWICE = "runSeq::\n@3600\n  ATM\n@\n::\nrunSeq::\n@1800\n  ICE\n  OCN\n@\n::\n"
+
+    @pytest.mark.parametrize(
+        ("source", "expected"),
+        [
+            pytest.param(TWICE, ["@3600", "ATM", "@"], id="longer-later"),
+            pytest.param(
+                "runSeq::\n@3600\n  ATM\n  OCN\n@\n::\nrunSeq::\n@1800\n  ICE\n@\n::\n",
+                ["@3600", "ATM", "OCN", "@"],
+                id="shorter-later",
+            ),
+            pytest.param("runSeq::\n::\nrunSeq::\n@1800\n  ICE\n@\n::\n", None, id="empty-first"),
+        ],
+    )
+    def test_the_first_table_is_read(self, parser, source, expected) -> None:
+        """Test that a later table is neither read nor laid over the first where shorter."""
+        assert parser.parse(source)["runSeq"] == expected
+
+    def test_an_edit_changes_the_first_table(self, parser) -> None:
+        """Test that the table ESMF runs is the one changed, and the later one is kept."""
+        config = parser.parse(self.TWICE)
+
+        config["runSeq"][0] = "@7200"
+
+        assert str(config) == self.TWICE.replace("@3600", "@7200")
+
+    def test_a_change_of_length_is_refused(self, parser) -> None:
+        """Test that a line added to a label written twice raises, the file unchanged."""
+        config = parser.parse(self.TWICE)
+
+        with pytest.raises(ValueError, match="the file assigns it more than once"):
+            config["runSeq"].append("WAV")
+
+        assert str(config) == self.TWICE
+
+    def test_deleting_the_label_deletes_every_table(self, parser) -> None:
+        """Test that no later table is left to be read once the label is gone."""
+        config = parser.parse(self.TWICE)
+
+        del config["runSeq"]
+        config["runSeq"] = ["@1800", "ATM", "@"]
+
+        assert str(config) == "runSeq::\n@1800\nATM\n@\n::\n"
+
+
 @pytest.mark.parametrize(("container", "category", "expected"), canonical_rows("nuopc_runseq"))
 def test_canonical_entry_text(parser, container, category, expected) -> None:
     """Test the text of a new table, with no neighbour to copy a style from."""

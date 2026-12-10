@@ -31,6 +31,11 @@ leaves the key as it was, a scalar included: ``x = 1`` then ``x =`` is ``1``. Ot
 later entry at least as long covers every position, and simply wins. A qualifier this does
 not model, a multidimensional one, stays in the key, so that ``v(1,1)`` and ``v(3,3)`` are
 not read as one.
+
+A format may read the first entry of a key instead (``ConfigParser.repeated_keys``), as ESMF
+looks a label up. Then none of this overlaying happens: the first entry is what the key
+reads, and a later one is listed only so that deleting the key deletes it too. The
+components of a chain, one block spelled over several entries, are still read together.
 """
 
 from __future__ import annotations
@@ -76,9 +81,10 @@ class EntryRef:
         category (str): One of ``ENTRY_CATEGORIES``, saying which shape this entry has.
         entry_nodes (tuple[Tree, ...]): Every node that wrote this key, in the order the
             file has them. Usually one. A file may assign a key more than once, and the
-            configuration reads the last assignment over what it leaves of the earlier ones
-            -- but *all* of them have to go when the key is deleted, or it comes back the
-            next time the file is read.
+            configuration reads the last assignment over what it leaves of the earlier ones,
+            or the first where the format reads that (``ConfigParser.repeated_keys``) --
+            but *all* of them have to go when the key is deleted, or it comes back the next
+            time the file is read.
         value_nodes (tuple[Tree | None, ...]): The node backing each of the entry's values,
             in order. One for ``key_value``, one per element for ``key_list``, none for
             ``key_block`` and ``key_null``. A repeat node appears once per element it
@@ -202,15 +208,17 @@ class EntryReader(Interpreter):
         self.visit(container)
         return self._refs
 
-    def _record(self, key: str, ref: EntryRef) -> None:
+    def _record(self, key: str, ref: EntryRef, *, chain: bool = False) -> None:
         """Store *ref* for *key*, keeping the entry nodes of any earlier assignment.
 
         The later assignment's category and value nodes are what the configuration reports,
-        but deleting the key has to remove every entry that wrote it, so all stay listed.
+        or the first's where the format reads that (``ConfigParser.repeated_keys``), unless
+        *chain* says that *ref* is one more part of a chain. All entries stay listed.
         """
         previous = self._refs.get(key)
         if previous is not None:
-            ref = replace(ref, entry_nodes=previous.entry_nodes + ref.entry_nodes)
+            read = previous if self._ctx.repeated_keys == "first" and not chain else ref
+            ref = replace(read, entry_nodes=previous.entry_nodes + ref.entry_nodes)
         self._refs[key] = ref
 
     def _refuse_records(self, key: str) -> None:
@@ -401,7 +409,10 @@ class EntryReader(Interpreter):
                 previous = self._refs.get(key)
                 if previous is not None and previous.category != KEY_BLOCK:
                     raise ValueError(f"'{key}' is assigned a value and used as a block")
-                self._record(key, self._block_ref(tree, child, previous))
+                # A block no primary rule holds is a chain, one block spelled over several
+                # entries, so its components are read together whichever entry is read.
+                chain = str(child.data) != self._ctx.block_rules[0]
+                self._record(key, self._block_ref(tree, child, previous), chain=chain)
                 return
 
     def _block_ref(self, tree: Tree, body: Tree, previous: EntryRef | None) -> EntryRef:

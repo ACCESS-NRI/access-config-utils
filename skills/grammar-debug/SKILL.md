@@ -127,7 +127,8 @@ The parse and round-trip are fine, but assignment writes to the wrong place.
   once per element it covers and `None` marks an array position nothing wrote; none otherwise),
   `block_nodes` for a `key_block` (more than one when `repeated_blocks` is `"separate"`),
   `entry_nodes` for the whole entries (more than one when the file assigns a key twice, which is
-  what `__delitem__` unlinks), and `values` for a Fortran array gathered from several entries:
+  what `__delitem__` unlinks; the values are the first entry's where `repeated_keys` is `"first"`),
+  and `values` for a Fortran array gathered from several entries:
   indexed ones, or one whose values a later one, shorter or holding a null, leaves standing.
   Print `cfg._store.refs[key]`, on the `Config` holding the key, to see which is which.
 - A list of another length refused: `ValueError` "A list needs at least two elements", or
