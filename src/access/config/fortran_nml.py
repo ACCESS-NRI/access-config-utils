@@ -52,8 +52,10 @@ class FortranNMLParser(ConfigParser):
     configuration is worse than one that is refused. So does a group behind a byte-order
     mark, or behind a blank other than a space or a tab, such as a form feed. And so does
     an assignment that runs on from a value ending in a digit, a point or a quote, as in
-    ``a = 3b = 2``: gfortran ignores that value or refuses the line, and the text would be
-    written back with a blank that changes what gfortran reads.
+    ``a = 3b = 2``: gfortran ignores that value or refuses the line, and after a digit the
+    text would be written back with a blank that changes what gfortran reads. Where an edit
+    leaves a key right after such a value, as a key added to a group closing on the line of
+    its last value does, the key is written with a blank before it.
 
     Note: three qualifiers are not gathered, and keep their text in the key instead, so that
     two of them cannot be read as one: a multidimensional index (``v(1,2)``), an index on a
@@ -375,7 +377,8 @@ WS_KEY.5: /[ \t]+(?={_KEY_AHEAD})/
 // neither read as gfortran reads it nor written back as it was. A key after a ")", a "*"
 // or an "=" stays one, as gfortran reads "(1.0,2.0)b = 2", "3*b = 2" and "a =b = 2", and
 // those are written back whole. No word ends where a name begins: every word terminal
-// looks ahead for the end of its word.
+// looks ahead for the end of its word. A key that an edit leaves after a value is written
+// with a blank before it, since the reconstructor writes each token where it can be lexed.
 key: NAME
 NAME: /(?<![0-9.'"])[A-Za-z_][A-Za-z0-9_]*/
 ws: WS

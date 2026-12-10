@@ -433,6 +433,12 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   on indented lines is one string, read as Rose joins it and written only over itself.
 - **Never `%ignore` whitespace that must survive round-tripping.** Capture it in the explicit
   `ws` rule from `config.lark`.
+- **The reconstructor writes each token where its terminal can lex it.** Lark writes a blank
+  between two word characters; `compile_grammar`'s `_Reconstructor` also writes one before a token
+  whose terminal does not match it after the item written before it. The Fortran key looks behind
+  and refuses a value ending in a digit, a point or a quote, and an edit can leave one there: a key
+  added to a group closing on its last value's line, the key after an entry deleted. Text as
+  parsed comes back unchanged, since every token was lexed where it stands.
 - **Two rules aliased to the same entry category must produce distinguishable children.** The
   reconstructor picks the rule to write a node with by matching its children, not by where it
   sits, and Lark drops anonymous string tokens before it looks. NUOPC's `key: value` (top

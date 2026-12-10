@@ -188,6 +188,14 @@ it writes. It also strips the newline that `parse` added. A configuration left w
 writes out its comments and blank lines. Only a grammar that cannot derive a container without
 entries writes the empty string.
 
+Lark's reconstructor writes a blank between two word characters, which would otherwise be read as
+one word. The reconstructor that `compile_grammar` builds also writes a blank before a token whose
+terminal would not match it after the text written before it. The Fortran key is such a token: it is
+refused right after a value that ends in a digit, a point or a quote, and an edit can leave it there.
+For example, a key added to a group that closes on the line of its last value continues that line,
+so `a = 'x'/` becomes `a = 'x' b = 2/`. Text as parsed is written back unchanged, because each of
+its tokens was lexed where it stands.
+
 The reconstructor picks the rule that it writes a node with by matching the children of the node.
 Lark drops anonymous punctuation such as `"="` from the tree before the reconstructor looks. Two
 rules aliased to the same category therefore have to differ in their children, and not only in their

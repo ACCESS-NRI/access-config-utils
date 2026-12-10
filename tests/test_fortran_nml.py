@@ -973,6 +973,35 @@ class TestSeveralPerLine:
         assert dict(config["G"]) == expected
         assert str(config) == source
 
+    @pytest.mark.parametrize(
+        ("body", "written"),
+        [
+            pytest.param("a = 'x' b = (1.0, 2.0)c = 3", "a = 'x' c = 3", id="after-a-bracket"),
+            pytest.param("a = 'x' b = 3*c = 3", "a = 'x' c = 3", id="after-a-repeat-count"),
+            pytest.param("a = 1. b =c = 3", "a = 1. c = 3", id="after-an-equals-sign"),
+        ],
+    )
+    def test_a_key_a_deletion_leaves_after_a_value_is_written_apart_from_it(self, parser, body, written) -> None:
+        """Test that a key with nothing before it gets a blank where its entry's went.
+
+        ``c`` right after ``'x'`` or ``1.`` is refused, so it was written back unreadable.
+        """
+        config = parser.parse(f"&g\n {body}\n/\n")
+
+        del config["G"]["B"]
+
+        assert str(config) == f"&g\n {written}\n/\n"
+        assert dict(parser.parse(str(config))["G"]) == dict(config["G"])
+
+    def test_a_key_after_a_null_given_a_value_is_written_apart_from_it(self, parser) -> None:
+        """Test that a key with nothing before it is set apart from a value a null takes."""
+        config = parser.parse("&g\n a =b = 2\n/\n")
+
+        config["G"]["A"] = "x"
+
+        assert str(config) == '&g\n a = "x" b = 2\n/\n'
+        assert dict(parser.parse(str(config))["G"]) == {"A": "x", "B": 2}
+
 
 class TestDerivedTypes:
     """``key_derived`` and ``dtype_body``: ``a%b = 1`` is block ``a`` holding ``b = 1``."""
@@ -2139,6 +2168,28 @@ class TestAddingAnEntry:
         config = parser.parse(source)
 
         config["L"][key] = value
+
+        assert str(config) == expected
+        assert dict(parser.parse(str(config))) == dict(config)
+
+    @pytest.mark.parametrize(
+        ("source", "expected"),
+        [
+            pytest.param("&L\nN=1\nS='x'/\n", "&L\nN=1\nS='x' Y=2/\n", id="after-a-quote"),
+            pytest.param("&L\nR=1./\n", "&L\nR=1. Y=2/\n", id="after-a-point"),
+            pytest.param("&L\nF=.true./\n", "&L\nF=.true. Y=2/\n", id="after-a-logical"),
+            pytest.param("&L\nS='x'&end\n", "&L\nS='x' Y=2&end\n", id="before-an-ampersand-end"),
+            pytest.param("$L\nS='x'$end\n", "$L\nS='x' Y=2$end\n", id="before-a-dollar-end"),
+        ],
+    )
+    def test_a_new_key_on_the_line_of_the_last_value_is_written_apart_from_it(self, parser, source, expected) -> None:
+        """Test that a key added to a group closing on its last value's line can be read.
+
+        The copy of the last entry has no blank before it, and ``Y`` there would be refused.
+        """
+        config = parser.parse(source)
+
+        config["L"]["Y"] = 2
 
         assert str(config) == expected
         assert dict(parser.parse(str(config))) == dict(config)

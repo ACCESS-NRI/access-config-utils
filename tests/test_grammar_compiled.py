@@ -14,7 +14,7 @@ The grammars are real, and as short as the question allows.
 """
 
 import pytest
-from lark import Lark
+from lark import Lark, Token
 from lark.exceptions import ConfigurationError
 from lark.reconstruct import Reconstructor
 
@@ -44,6 +44,18 @@ WITHOUT_BLOCK = """
 
     %import config.key
     %import config.integer
+    %import common.WS
+    %ignore WS
+"""
+
+# A name may not follow a quote: the shape of the Fortran key after a value.
+LOOKS_BEHIND = r"""
+    start: (word | quoted)*
+    word: NAME
+    quoted: QUOTED
+    NAME: /(?<!')[a-z]+/
+    QUOTED: /'[a-z]*'/
+
     %import common.WS
     %ignore WS
 """
@@ -95,6 +107,42 @@ class TestCompileGrammar:
         """Test that the algorithm is part of the key: a text may be compiled for both."""
         assert compile_grammar(WITHOUT_BLOCK, "lalr") is compile_grammar(WITHOUT_BLOCK, "lalr")
         assert compile_grammar(WITHOUT_BLOCK, "lalr") is not compile_grammar(WITHOUT_BLOCK)
+
+
+class TestReconstructor:
+    """Writing a tree out so that each token lexes where it is written."""
+
+    def test_a_token_refused_after_the_one_before_is_set_apart(self) -> None:
+        """Test that a blank goes where lark would run a name on from a quote."""
+        compiled = compile_grammar(LOOKS_BEHIND)
+        tree = compiled.lark.parse("'x' y")
+
+        assert Reconstructor(compiled.lark).reconstruct(tree) == "'x'y"
+        assert compiled.reconstructor.reconstruct(tree) == "'x' y"
+        assert compiled.lark.parse(compiled.reconstructor.reconstruct(tree)) == tree
+
+    def test_a_token_taken_where_it_stands_is_written_as_lark_writes_it(self) -> None:
+        """Test that only a refused token is set apart: a quote may follow a name."""
+        compiled = compile_grammar(LOOKS_BEHIND)
+
+        assert compiled.reconstructor.reconstruct(compiled.lark.parse("y 'x' z")) == "y'x' z"
+
+    def test_a_token_its_terminal_would_not_match_anyway_is_left_alone(self) -> None:
+        """Test that a key replaced by a marker, as a template is made, gets no blank."""
+        compiled = compile_grammar(LOOKS_BEHIND)
+        tree = compiled.lark.parse("'x' y")
+        tree.children[1].children[0] = Token("NAME", "\x00K0\x00")
+
+        assert compiled.reconstructor.reconstruct(tree) == "'x'\x00K0\x00"
+
+    def test_a_postproc_runs_before_the_tokens_are_set_apart(self) -> None:
+        """Test that lark's own hook still runs, on the tokens as the tree holds them."""
+        compiled = compile_grammar(LOOKS_BEHIND)
+        tree = compiled.lark.parse("'x' z y")
+
+        written = compiled.reconstructor.reconstruct(tree, lambda items: [item for item in items if item != "z"])
+
+        assert written == "'x' y"
 
 
 class TestStartSymbols:

@@ -12,6 +12,14 @@ repetition, which value types does the format have -- so ``GrammarInfo`` indexes
 once and answers both. It is held on an instance rather than in a module-level cache so
 that it dies with the compiled grammar it describes.
 
+The ``Reconstructor`` is lark's, but for one thing. Lark writes a blank between two word
+characters, which would otherwise be written as one word. This one also writes a blank
+before a token whose terminal would refuse the text before it, as the Fortran key looks
+behind it and refuses a value ending in a quote or a point: an edit can leave a key there,
+one added after the last value of a group that closes on its line or one after an entry
+deleted. A file as parsed is written back as it was, since each of its tokens was lexed
+where it stands.
+
 ``ParseContext`` pairs those artefacts with the settings the parser class declares -- how
 keys are cased, hand-written entry templates. It is what a parsed configuration carries
 around so that it can still edit itself long after ``parse`` returned.
@@ -20,11 +28,12 @@ around so that it can still edit itself long after ``parse`` returned.
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable, Mapping, Sequence
+import re
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from lark import Lark, Token
+from lark import Lark, Token, Tree
 from lark.exceptions import ConfigurationError, UnexpectedInput
 from lark.grammar import Rule
 from lark.reconstruct import Reconstructor
@@ -133,6 +142,38 @@ class CompiledGrammar:
     info: GrammarInfo
 
 
+class _Reconstructor(Reconstructor):
+    """A ``Reconstructor`` writing a blank before a token its terminal would not lex there.
+
+    A token is matched as its terminal would match it after the item written before it.
+    """
+
+    def __init__(self, lark: Lark) -> None:
+        super().__init__(lark)
+        self._patterns = {terminal.name: re.compile(terminal.pattern.to_regexp()) for terminal in lark.terminals}
+
+    def reconstruct(
+        self,
+        tree: Tree,
+        postproc: Callable[[Iterable[str]], Iterable[str]] | None = None,
+        insert_spaces: bool = True,
+    ) -> str:
+        """Write *tree* out as lark does, and set apart a token that would not lex there."""
+        return super().reconstruct(
+            tree, lambda items: self._set_apart(postproc(items) if postproc else items), insert_spaces
+        )
+
+    def _set_apart(self, items: Iterable[str]) -> Iterator[str]:
+        """Yield *items*, and a blank before a token refused after the item before it."""
+        before = ""
+        for item in items:
+            pattern = self._patterns[item.type] if isinstance(item, Token) else None
+            if pattern and pattern.fullmatch(item) and not pattern.fullmatch(before + item, len(before)):
+                yield " "
+            yield item
+            before = item
+
+
 # How each ``ParseContext.key_case`` writes a key as the dict key.
 _KEY_CASES: dict[str, Callable[[str], str]] = {"keep": lambda key: key, "upper": str.upper, "lower": str.lower}
 
@@ -235,7 +276,7 @@ def compile_grammar(grammar: str, algorithm: str = "earley") -> CompiledGrammar:
     extra = [name for name in OPTIONAL_START_RULES if name in defined]
     if extra:
         lark = _build(grammar, [START_RULE, *extra], algorithm)
-    return CompiledGrammar(lark, Reconstructor(lark), GrammarInfo.from_lark(lark))
+    return CompiledGrammar(lark, _Reconstructor(lark), GrammarInfo.from_lark(lark))
 
 
 def _build(grammar: str, start: list[str], algorithm: str) -> Lark:
