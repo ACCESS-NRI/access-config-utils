@@ -275,12 +275,16 @@ from the pushed commit, so a branch cut from a commit older than them, such as `
 only through its pull requests. The conda recipe is linted and built by a workflow of its own
 (`.github/workflows/conda.yml`), since beyond that import, what it checks depends on the recipe
 and on the world outside the repository: for a pull request into `main` that changes `conda/`,
-`pyproject.toml`, `setup.py`, `LICENSE`, `MANIFEST.in` or the workflow, for every pull request
-into a release or hotfix branch, at every push to one, weekly on `main`, and by hand. The pull
-requests into `main` are filtered by its `recipe-changed` job, not by a `paths` filter: the
-ruleset of a release or hotfix branch requires `Conda Build`, and a required check whose workflow
-a filter skips stays pending, so a pull request there that changes none of them could never merge.
-A release or hotfix commit is tagged once both have passed on a push of it.
+`pyproject.toml`, `setup.py`, `LICENSE`, `MANIFEST.in` or the workflow, or where `recipe-changed`
+fails to answer, for every pull request into a release or hotfix branch, at every push to one,
+weekly on `main`, and by hand. The pull requests into `main` are filtered by its `recipe-changed`
+job, not by a `paths` filter: the ruleset of a release or hotfix branch requires `Conda Build`, and
+a required check whose workflow a filter skips stays pending, so a pull request there that changes
+none of them could never merge. Its Conda Build job lints the recipe with conda-forge's linter,
+`conda-smithy recipe-lint conda`, before it builds the package, and a lint fails the job. GitHub
+reports a failed scheduled run only to whoever last changed the workflow's `cron` line, so check the
+last run on `main` before cutting a release branch. A release or hotfix commit is tagged once both
+have passed on a push of it.
 
 ## Branches and releases
 

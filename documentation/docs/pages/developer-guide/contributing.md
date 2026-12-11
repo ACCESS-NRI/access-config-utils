@@ -281,8 +281,12 @@ in any release, and so can the modules under Internals in the API reference. Tha
 export, and the grammar contract that a new parser imports from `access.config.grammar_contract`.
 
 From release 1.0.0 on, every release is prepared on a release branch. The releases up to 0.7.1 were
-tagged on `main` directly. Anyone with write access to the repository can create a release branch.
-To start a release, create its branch from `main`, or from an earlier commit of `main`, and push it:
+tagged on `main` directly. Before you start a release, check that the last weekly run of the
+`Conda build` workflow on `main` passed. GitHub tells only the person who last changed the
+workflow's schedule when that run fails. Otherwise, a failure shows first at the push of the release
+branch, where it holds back the tag. Anyone with write access to the repository can create a release
+branch. To start a release, create its branch from `main`, or from an earlier commit of `main`, and
+push it:
 
 ```bash
 git fetch origin
@@ -298,7 +302,9 @@ from the pushed commit. A branch that starts from a commit made before they were
 `v0.7.1`, is therefore tested only through its pull requests. The `Conda build` workflow, which
 lints and builds the conda recipe, runs at every push to a release or hotfix branch too, and for
 every pull request into one. Otherwise, it builds the recipe only for a pull request into `main`
-that changes the files the recipe reads, once a week on `main`, and when it is run by hand.
+that changes `conda/`, `pyproject.toml`, `setup.py`, `LICENSE`, `MANIFEST.in` or the workflow, once
+a week on `main`, and when it is run by hand. It also builds the recipe where the `Recipe changed`
+job, which looks for these files, fails.
 
 Once the release is ready, and the `CI` and `Conda build` workflows pass on the tip of the release
 branch, tag the commit they passed on with the version. Then push the tag to publish the release.
