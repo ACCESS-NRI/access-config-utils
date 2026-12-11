@@ -487,6 +487,16 @@ class TestEmptyResultDiagnostics:
             in caplog.text
         )
 
+    def test_a_component_is_logged_with_the_range_it_was_searched_with(self, caplog: pytest.LogCaptureFixture) -> None:
+        # ``atm`` overrides the inherited range with its own, so it is searched with two
+        # threads per rank only. Naming the inherited 1-1 range points at a layout that was
+        # never tried, and at the wrong cause of the empty result.
+        model = ParallelComponent("model", subcomponents=(ParallelComponent("atm"), ParallelComponent("ocn")))
+        allocations = RootAllocation(subcomponents={"atm": FixedAllocation(1, thread_range=(2, 2))})
+        with caplog.at_level(logging.DEBUG, logger="access.config.parallel_layouts"):
+            assert list(iter_layouts(model, total_cores=3, allocations=allocations)) == []
+        assert "no valid layout for component 'atm' on 1 core(s) with 2-2 thread(s) per rank" in caplog.text
+
     def test_quiet_by_default(self, caplog: pytest.LogCaptureFixture) -> None:
         comp = ParallelComponent("c", local_constraints=(_RejectAll(),))
         with caplog.at_level(logging.WARNING, logger="access.config.parallel_layouts"):

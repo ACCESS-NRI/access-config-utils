@@ -159,7 +159,9 @@ class _LayoutSearch:
             thread_range (tuple[int, int]): Inclusive ``(min, max)`` range of OpenMP threads
                 per rank *inherited* from the enclosing strategy - *strategy*'s own override
                 is applied downstream, not here. It is the inherited range that forms part
-                of the memo key, since it is what the caller can vary.
+                of the memo key, since it is what the caller can vary. The dead-end message
+                names the range *strategy* resolves it to instead, since that is the range
+                the candidates are built from and the one the caller has to change.
             strategy (AllocationStrategy): The strategy node laid over *component*.
 
         Returns:
@@ -174,7 +176,7 @@ class _LayoutSearch:
                     "no valid layout for component %r on %d core(s) with %d-%d thread(s) per rank",
                     component.name,
                     n_cores,
-                    *thread_range,
+                    *strategy.resolve_thread_range(thread_range),
                 )
             self._cache[key] = layouts
         return layouts
