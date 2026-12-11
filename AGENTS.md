@@ -292,23 +292,26 @@ commands, and [`skills/git-workflow/SKILL.md`](skills/git-workflow/SKILL.md) the
 takes. Releases up to 0.7.1 were tagged on `main` directly.
 
 - **A feature branch** starts from the tip of `main` and is merged back by a pull request with a
-  merge commit. Its name is free, except for the prefixes `release/` and `hotfix/`. The ruleset
-  of `main` requires a pull request's branch to be up to date with `main`, and
-  `semi_linear_history.yml` fails one whose branch contains a merge commit: rebase it rather
-  than merging `main` into it. The history of `main` is therefore semi-linear, apart from the
-  release and hotfix branches. A fix that a release being prepared needs is a pull request into
-  its release branch, not into `main`, rebased onto the release branch in the same way.
+  merge commit. Its name is free, except for the prefixes `release/`, `hotfix/` and `merge-back-`.
+  The ruleset of `main` requires a pull request's branch to be up to date with `main`, and
+  `semi_linear_history.yml` fails one whose branch contains a merge commit: rebase it rather than
+  merging `main` into it. The history of `main` is therefore semi-linear, apart from the
+  merge-back branches. A fix that a release being prepared needs is a pull request into its
+  release branch, not into `main`, rebased onto the release branch in the same way.
 - **A release is a tag `v<version>`, and every tag is in `main`'s history.** Every release is
-  prepared on `release/<version>`, cut from `main`, which takes only the fixes that release
-  needs. The commit of its tip that CI and Conda build passed on is tagged (setuptools-scm reads
-  the version from the tag, so no commit sets it), and the branch is then merged into `main` by a
-  pull request with a merge commit and deleted; one with no commit of its own has nothing to
-  merge, and is only deleted. It is never rebased, which would leave its tag out of `main`'s
+  prepared on `release/<version>`, cut from `main` by anyone with write access, which takes only
+  the fixes that release needs, each through a pull request. The commit of its tip that CI and
+  Conda build passed on is tagged (setuptools-scm reads the version from the tag, so no commit
+  sets it). It is then merged back through `merge-back-<version>`, cut from the release branch
+  once its tag is pushed, whose pull request into `main` is merged with a merge commit, as
+  [OneFlow's article on
+  GitHub](https://www.endoflineblog.com/implementing-oneflow-on-github-bitbucket-and-gitlab) sets
+  out. That branch, not the release branch, is brought up to date with `main` ("Update branch", or
+  a signed `git merge`) and takes any conflict resolution, so that neither adds a commit to the
+  release branch: `main` is never merged into a release or hotfix branch. The release branch is
+  then deleted; one with no commit of its own has nothing to merge back, and is only deleted. A
+  release, hotfix or merge-back branch is never rebased, which would leave its tag out of `main`'s
   history, so that setuptools-scm would version the later commits of `main` from an earlier tag.
-  The ruleset still requires it to be up to date with `main`, so `main` is merged into it
-  ("Update branch", or a signed `git merge`), and only once the tag is pushed: a merge before the
-  tag would put unreleased features into the release. That merge, like the deletion, is a
-  repository admin's to make (the rulesets below).
 - **A version is MAJOR.MINOR.MICRO, all three numbers written** (`v1.0.0`, `release/1.0.0`,
   never `v1.0`), and follows [Semantic Versioning](https://semver.org/) from 1.0.0 on: a release
   that breaks code using the public API raises MAJOR, one that adds to it raises MINOR, and one
@@ -317,35 +320,38 @@ takes. Releases up to 0.7.1 were tagged on `main` directly.
   in any release, which leaves out `AllocationStrategy` and the grammar contract a new parser
   imports. The tags `v0.1` to `v0.7` drop a trailing 0.
 - **A published release is fixed on `hotfix/<version>`**, cut from its tag (`hotfix/1.0.1` from
-  `v1.0.0`). The fix is committed signed, since a tagged commit cannot be rewritten, directly by a
-  repository admin or by a pull request into the hotfix branch, and the hotfix branch's pull
-  request into `main` is opened before the tag, so that it is reviewed before it is published.
-  It is tagged and merged back as a release branch is, but while a release branch is being
-  prepared, `main` is not merged into it: its pull request is retargeted to the release branch and
-  merged there, so that release has the fix too, once an admin has merged the release branch into
-  it, after its tag.
-- A release or hotfix branch holds the merge commits of what was merged into it.
-  `semi_linear_history.yml` checks the pull requests into one as it checks those into `main`, but
-  passes one whose head is a release or hotfix branch of this repository, not of a fork, without
-  checking it.
+  `v1.0.0`) by anyone with write access, through pull requests into it. It is tagged and merged
+  back as a release is, through `merge-back-<version>`. While a release branch is being prepared,
+  the hotfix's merge-back branch goes into that release branch instead, so that the release has
+  the fix too, and is brought up to date with the release branch, never with `main`, which would
+  put unreleased features into the release.
+- A merge-back branch holds the merge commits of the fixes merged into its release or hotfix
+  branch, and of the base merged into it. `semi_linear_history.yml` checks the pull requests into
+  a release or hotfix branch as it checks those into `main`, but passes one without checking it
+  whose head is a merge-back branch of this repository, not of a fork, that holds the tag its name
+  gives, `v<version>`, while its base does not hold that tag yet. No ruleset protects a merge-back
+  branch, while only an admin can push a tag.
 - Pushing a `v*` tag publishes the release on PyPI and anaconda (`cd.yml`); there is nothing to
   run locally for a release. CI tests a pull request as merged into its base, which is not what a
   tag releases once `main` has moved on, so a commit is tagged only once CI and Conda build have
   passed on a push of it. Only a repository admin can push a `v*` tag, and nobody can move or
   delete one.
-- **Four rulesets protect the release and hotfix branches and the `v*` tags**, besides the one of
-  `main`. Two hold for everyone: `release and hotfix history` refuses a force push and an unsigned
-  commit, and `release tags` refuses moving or deleting a tag. Repository admins bypass the other
-  two: `release and hotfix changes` (a pull request merged with a merge commit, up to date, its
-  review threads resolved, signed, past `main`'s required checks and `Conda Build`, and no
-  deletion) and `release tag creation` (no new tag). That makes the steps with no pull request an
-  admin's: creating a release or hotfix branch, merging `main` into a release branch or a release
-  branch into a hotfix branch retargeted to it, committing a hotfix directly, deleting a branch
-  merged back, and pushing a tag. Creating a branch is one because the required checks hold at
-  creation too, and `check-semi-linear` and `check-links / check-build-status` run only for pull
-  requests, so no commit a branch is cut from has them. A bypass covers a whole ruleset, so a rule
-  that must hold for admins too goes in one nobody bypasses. The rulesets live in the repository's
-  settings, not in a file.
+- **Five rulesets protect the release and hotfix branches and the `v*` tags**, besides the one of
+  `main`. Three hold for everyone: `release and hotfix history` refuses a force push and an
+  unsigned commit, `release and hotfix changes` lets a branch change only through a pull request
+  (merged with a merge commit, up to date, its review threads resolved, signed, past `main`'s
+  required checks, copied into it by hand, and `Conda Build`), and `release tags` refuses moving
+  or deleting a tag. Repository admins bypass the other two, `release and hotfix deletion` (no
+  deletion) and `release tag creation` (no new tag), so pushing a tag and deleting a branch merged
+  back are an admin's, and every other change to a release or hotfix branch goes through a pull
+  request. Nothing restricts creating one: `release and hotfix changes` has no "Restrict
+  creations" rule, and "Do not require status checks on creation" is ticked, since
+  `check-semi-linear` and `check-links / check-build-status` run only for pull requests. Anyone
+  with write access can therefore cut a release or hotfix branch. The rulesets live in the
+  repository's settings, not in a file. Since `main`'s required checks are copied into
+  `release and hotfix changes` by hand, a required check added to, renamed in or removed from the
+  workflows is changed in both rulesets. A check left in a ruleset that no workflow reports holds
+  every pull request there pending.
 
 ## Conventions
 
