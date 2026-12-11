@@ -21,6 +21,8 @@ AI agents: follow AGENTS.md, and report only what you actually ran. A check you 
 - [ ] `pre-commit run --all-files`
 - [ ] The docstrings and pages that describe the changed behaviour are updated, or none do
 - [ ] The strict documentation build passes, or no page or docstring changed
+- [ ] The branch is rebased onto its base, `main` or the release or hotfix branch it fixes, with no merge commit in it,
+  or it is the merge-back branch of a release or hotfix, which is never rebased
 
 ## Notes for reviewers
 

@@ -280,7 +280,10 @@ into a release or hotfix branch, at every push to one, weekly on `main`, and by 
 requests into `main` are filtered by its `recipe-changed` job, not by a `paths` filter: the
 ruleset of a release or hotfix branch requires `Conda Build`, and a required check whose workflow
 a filter skips stays pending, so a pull request there that changes none of them could never merge.
-A release or hotfix commit is tagged once both have passed on a push of it.
+Its Conda Build job lints the recipe with conda-forge's linter, `conda-smithy recipe-lint conda`,
+before it builds the package, and a lint fails the job. GitHub reports a failed scheduled run only
+to whoever last changed the workflow's `cron` line, so check the last run on `main` before cutting
+a release branch. A release or hotfix commit is tagged once both have passed on a push of it.
 
 ## Branches and releases
 
