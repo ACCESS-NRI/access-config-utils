@@ -274,50 +274,88 @@ or hotfix branch (below) and every pull request into one. For a push, GitHub rea
 from the pushed commit, so a branch cut from a commit older than them, such as `v0.7.1`, is tested
 only through its pull requests. The conda recipe is linted and built by a workflow of its own
 (`.github/workflows/conda.yml`), since beyond that import, what it checks depends on the recipe
-and on the world outside the repository: for a pull request that changes `conda/`,
-`pyproject.toml`, `setup.py`, `LICENSE`, `MANIFEST.in` or the workflow, at every push to a
-release or hotfix branch, weekly on `main`, and by hand. A release or hotfix commit is tagged
-once both have passed on a push of it.
+and on the world outside the repository: for a pull request into `main` that changes `conda/`,
+`pyproject.toml`, `setup.py`, `LICENSE`, `MANIFEST.in` or the workflow, or where `recipe-changed`
+fails to answer, for every pull request into a release or hotfix branch, at every push to one,
+weekly on `main`, and by hand. The pull requests into `main` are filtered by its `recipe-changed`
+job, not by a `paths` filter: the ruleset of a release or hotfix branch requires `Conda Build`, and
+a required check whose workflow a filter skips stays pending, so a pull request there that changes
+none of them could never merge. Its Conda Build job lints the recipe with conda-forge's linter,
+`conda-smithy recipe-lint conda`, before it builds the package, and a lint fails the job. GitHub
+reports a failed scheduled run only to whoever last changed the workflow's `cron` line, so check the
+last run on `main` before cutting a release branch. A release or hotfix commit is tagged once both
+have passed on a push of it.
 
 ## Branches and releases
 
-From release 1.0 on, the project follows the
+From release 1.0.0 on, the project follows the
 [OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow) git
 workflow, in its variant with one long-lived branch, `main`. The
 [contributing page](documentation/docs/pages/developer-guide/contributing.md#branches) has the
-commands. Releases up to 0.7.1 were tagged on `main` directly.
+commands, and [`skills/git-workflow/SKILL.md`](skills/git-workflow/SKILL.md) the steps an agent
+takes. Releases up to 0.7.1 were tagged on `main` directly.
 
 - **A feature branch** starts from the tip of `main` and is merged back by a pull request with a
-  merge commit. Its name is free, except for the prefixes `release/` and `hotfix/`. The ruleset
-  of `main` requires a pull request's branch to be up to date with `main`, and
-  `semi_linear_history.yml` fails one whose branch contains a merge commit: rebase it rather
-  than merging `main` into it. The history of `main` is therefore semi-linear, apart from the
-  release and hotfix branches. A fix that a release being prepared needs is a pull request into
-  its release branch, not into `main`, rebased onto the release branch in the same way.
+  merge commit. Its name is free, except for the prefixes `release/`, `hotfix/` and `merge-back-`.
+  The ruleset of `main` requires a pull request's branch to be up to date with `main`, and
+  `semi_linear_history.yml` fails one whose branch contains a merge commit: rebase it rather than
+  merging `main` into it. The history of `main` is therefore semi-linear, apart from the
+  merge-back branches. A fix that a release being prepared needs is a pull request into its
+  release branch, not into `main`, rebased onto the release branch in the same way.
 - **A release is a tag `v<version>`, and every tag is in `main`'s history.** Every release is
-  prepared on `release/<version>`, cut from `main`, which takes only the fixes that release
-  needs. The commit of its tip that CI and Conda build passed on is tagged (setuptools-scm reads
-  the version from the tag, so no commit sets it), and the branch is then merged into `main` by a
-  pull request with a merge commit and deleted; one with no commit of its own has nothing to
-  merge, and is only deleted. It is never rebased, which would leave its tag out of `main`'s
+  prepared on `release/<version>`, cut from `main` by anyone with write access, which takes only
+  the fixes that release needs, each through a pull request. The commit of its tip that CI and
+  Conda build passed on is tagged (setuptools-scm reads the version from the tag, so no commit
+  sets it). It is then merged back through `merge-back-<version>`, cut from the release branch
+  once its tag is pushed, whose pull request into `main` is merged with a merge commit, as
+  [OneFlow's article on
+  GitHub](https://www.endoflineblog.com/implementing-oneflow-on-github-bitbucket-and-gitlab) sets
+  out. That branch, not the release branch, is brought up to date with `main` ("Update branch", or
+  a signed `git merge`) and takes any conflict resolution, so that neither adds a commit to the
+  release branch: `main` is never merged into a release or hotfix branch. The release branch is
+  then deleted; one with no commit of its own has nothing to merge back, and is only deleted. A
+  release, hotfix or merge-back branch is never rebased, which would leave its tag out of `main`'s
   history, so that setuptools-scm would version the later commits of `main` from an earlier tag.
-  The ruleset still requires it to be up to date with `main`, so `main` is merged into it
-  ("Update branch", or a signed `git merge`), and only once the tag is pushed: a merge before the
-  tag would put unreleased features into the release.
+- **A version is MAJOR.MINOR.MICRO, all three numbers written** (`v1.0.0`, `release/1.0.0`,
+  never `v1.0`), and follows [Semantic Versioning](https://semver.org/) from 1.0.0 on: a release
+  that breaks code using the public API raises MAJOR, one that adds to it raises MINOR, and one
+  that only fixes bugs, as a hotfix does, raises MICRO. The public API is the names
+  `access.config` exports, imported from there; any other import path and the internals can change
+  in any release, which leaves out `AllocationStrategy` and the grammar contract a new parser
+  imports. The tags `v0.1` to `v0.7` drop a trailing 0.
 - **A published release is fixed on `hotfix/<version>`**, cut from its tag (`hotfix/1.0.1` from
-  `v1.0`). The fix is committed signed, since a tagged commit cannot be rewritten, and its pull
-  request into `main` is opened before the tag, so that it is reviewed before it is published.
-  It is tagged and merged back as a release branch is, but while a release branch is being
-  prepared, `main` is not merged into it: its pull request is retargeted to the release branch and
-  merged there, so that release has the fix too.
-- A release or hotfix branch holds the merge commits of what was merged into it.
-  `semi_linear_history.yml` checks the pull requests into one as it checks those into `main`, but
-  passes one whose head is a release or hotfix branch of this repository, not of a fork, without
-  checking it.
+  `v1.0.0`) by anyone with write access, through pull requests into it. It is tagged and merged
+  back as a release is, through `merge-back-<version>`. While a release branch is being prepared,
+  the hotfix's merge-back branch goes into that release branch instead, so that the release has
+  the fix too, and is brought up to date with the release branch, never with `main`, which would
+  put unreleased features into the release.
+- A merge-back branch holds the merge commits of the fixes merged into its release or hotfix
+  branch, and of the base merged into it. `semi_linear_history.yml` checks the pull requests into
+  a release or hotfix branch as it checks those into `main`, but passes one without checking it
+  whose head is a merge-back branch of this repository, not of a fork, that holds the tag its name
+  gives, `v<version>`, while its base does not hold that tag yet. No ruleset protects a merge-back
+  branch, while only an admin can push a tag.
 - Pushing a `v*` tag publishes the release on PyPI and anaconda (`cd.yml`); there is nothing to
   run locally for a release. CI tests a pull request as merged into its base, which is not what a
   tag releases once `main` has moved on, so a commit is tagged only once CI and Conda build have
-  passed on a push of it.
+  passed on a push of it. Only a repository admin can push a `v*` tag, and nobody can move or
+  delete one.
+- **Five rulesets protect the release and hotfix branches and the `v*` tags**, besides the one of
+  `main`. Three hold for everyone: `release and hotfix history` refuses a force push and an
+  unsigned commit, `release and hotfix changes` lets a branch change only through a pull request
+  (merged with a merge commit, up to date, its review threads resolved, signed, past `main`'s
+  required checks, copied into it by hand, and `Conda Build`), and `release tags` refuses moving
+  or deleting a tag. Repository admins bypass the other two, `release and hotfix deletion` (no
+  deletion) and `release tag creation` (no new tag), so pushing a tag and deleting a branch merged
+  back are an admin's, and every other change to a release or hotfix branch goes through a pull
+  request. Nothing restricts creating one: `release and hotfix changes` has no "Restrict
+  creations" rule, and "Do not require status checks on creation" is ticked, since
+  `check-semi-linear` and `check-links / check-build-status` run only for pull requests. Anyone
+  with write access can therefore cut a release or hotfix branch. The rulesets live in the
+  repository's settings, not in a file. Since `main`'s required checks are copied into
+  `release and hotfix changes` by hand, a required check added to, renamed in or removed from the
+  workflows is changed in both rulesets. A check left in a ruleset that no workflow reports holds
+  every pull request there pending.
 
 ## Conventions
 
@@ -851,8 +889,9 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   check in `resolve_root_strategy` enforces it, and it is **required**: there is no mypy in CI,
   so the annotation alone enforces nothing here (the package ships `py.typed`, which helps a
   caller's type checker, not this one).
-  `RootAllocation` declares no `_phase`, so nesting one raises `AttributeError` naming the
-  class; its `_iter_core_shares` exists only to satisfy the ABC and raises `TypeError` (not a
+  `RootAllocation` declares no `_phase`, so nesting one under a partitioned parent raises
+  `AttributeError` naming the class (under a shared one, it is the `ValueError` of a mode with
+  no `_shared_core_range`); its `_iter_core_shares` exists only to satisfy the ABC and raises `TypeError` (not a
   generator, so it fires on the call).
 - **The base has no default mode; the resolved tree has a default for every component.** A
   component the caller's tree leaves out takes one when `resolve_root_strategy` completes the
@@ -917,8 +956,10 @@ header in `__init__.py`. Structure is a review matter; line length is not.
   the sub-component. Weighted and WholeRange are mirror images, each meaningful on one path
   only: a weight is a share of a *divided* budget, so `WeightedAllocation` keeps the `None`; a
   whole range is all of a *shared* one, so `WholeRangeAllocation._iter_core_shares` raises
-  `ValueError` (not a generator). Those two are the errors `iter_layouts` cannot raise eagerly,
-  because a strategy's mode is not consulted until its parent is reached.
+  `ValueError` (not a generator). Those two, a nested `RootAllocation` and a constraint attached
+  where it cannot be evaluated are the errors `iter_layouts` cannot raise eagerly: a strategy's
+  mode and a constraint are consulted only when the search needs them, so a search that ends
+  first, on a fixed allocation that cannot fit, raises none of them.
 - `subcomponents` is `field(hash=False)`, so `@dataclass` generates `__eq__`/`__hash__` per
   class: equality compares the sub-tree, the hash skips the (unhashable) mapping, and the
   subtree memo relies on **equality** to separate strategies sharing a bucket. Don't add a
@@ -1023,7 +1064,17 @@ Read the relevant one *before* starting the task:
 | [`skills/grammar-debug/SKILL.md`](skills/grammar-debug/SKILL.md) | a file fails to parse, a round-trip differs, a key is missing, or an edit corrupts the output |
 | [`skills/add-parallel-constraint/SKILL.md`](skills/add-parallel-constraint/SKILL.md) | adding a constraint to the layout enumeration library |
 | [`skills/check/SKILL.md`](skills/check/SKILL.md) | finishing a change, before committing or opening a PR |
+| [`skills/git-workflow/SKILL.md`](skills/git-workflow/SKILL.md) | starting a branch, choosing a pull request's base, bringing a branch up to date, merging, or a release branch, a hotfix branch or a tag comes up |
+| [`skills/create-pr/SKILL.md`](skills/create-pr/SKILL.md) | a change is ready to go in as a pull request, or a pull request you opened gets a review, a comment or a CI result |
+| [`skills/review-pr/SKILL.md`](skills/review-pr/SKILL.md) | asked to review a pull request, or to look at one again after its author answered |
 | [`skills/use-access-config/SKILL.md`](skills/use-access-config/SKILL.md) | *using* the library from another project: reading and editing a configuration file, or running a layout search |
+
+When a task ends in a pull request, its author pushes, opens it, watches it and pushes the fixes
+its review calls for without asking. It merges only when its user says so, and only after the
+reviewer's OK names the head commit. The review is done by another agent, from a clear context.
+Each agent signs what it posts on GitHub with its role (`_Author agent_`, `_Reviewer agent_`),
+since the login does not tell them apart: both usually post under their user's, or as one bot.
+Neither guide assumes a tool for reaching GitHub; each ends with the `gh` commands for its steps.
 
 `.claude/skills` is a symlink to `skills/` so that Claude Code auto-discovers them; the guides
 themselves are tool-neutral.
@@ -1040,7 +1091,4 @@ themselves are tool-neutral.
 - `parallel_layouts` imports the private `_occupied` from `parallel_component` to compute a
   shared parent's `n_ranks`, which `_validate_as_parent` also computes for itself. A public
   helper in `parallel_component` would give the rule one home and end the private import.
-- `iter_layouts`' docstring is behind the code: its `Raises:` names only the
-  `WeightedAllocation` lazy error, not `WholeRangeAllocation` under a partitioned parent, and its
-  logging note names only the `access.config.parallel_layouts` logger.
 - 53 test functions predate the `-> None` convention (44 of them in `test_parser.py`).
