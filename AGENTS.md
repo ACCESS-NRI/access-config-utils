@@ -295,22 +295,23 @@ takes. Releases up to 0.7.1 were tagged on `main` directly.
   merge commit. Its name is free, except for the prefixes `release/`, `hotfix/` and `merge-back-`.
   The ruleset of `main` requires a pull request's branch to be up to date with `main`, and
   `semi_linear_history.yml` fails one whose branch contains a merge commit: rebase it rather than
-  merging `main` into it. The history of `main` is therefore semi-linear, apart from the release
-  and hotfix branches. A fix that a release being prepared needs is a pull request into its
+  merging `main` into it. The history of `main` is therefore semi-linear, apart from the
+  merge-back branches. A fix that a release being prepared needs is a pull request into its
   release branch, not into `main`, rebased onto the release branch in the same way.
 - **A release is a tag `v<version>`, and every tag is in `main`'s history.** Every release is
   prepared on `release/<version>`, cut from `main` by anyone with write access, which takes only
   the fixes that release needs, each through a pull request. The commit of its tip that CI and
   Conda build passed on is tagged (setuptools-scm reads the version from the tag, so no commit
-  sets it). It is then merged back through `merge-back-<version>`, cut from the release branch at
-  its tag, whose pull request into `main` is merged with a merge commit, as OneFlow's article on
-  GitHub sets out. That branch, not the release branch, is brought up to date with `main` ("Update
-  branch", or a signed `git merge`) and takes any conflict resolution, since a release branch
-  takes no commit after its tag: `main` is never merged into a release or hotfix branch. The
-  release branch is then deleted; one with no commit of its own has nothing to merge back, and is
-  only deleted. A release, hotfix or merge-back branch is never rebased, which would leave its tag
-  out of `main`'s history, so that setuptools-scm would version the later commits of `main` from
-  an earlier tag.
+  sets it). It is then merged back through `merge-back-<version>`, cut from the release branch
+  once its tag is pushed, whose pull request into `main` is merged with a merge commit, as
+  [OneFlow's article on
+  GitHub](https://www.endoflineblog.com/implementing-oneflow-on-github-bitbucket-and-gitlab) sets
+  out. That branch, not the release branch, is brought up to date with `main` ("Update branch", or
+  a signed `git merge`) and takes any conflict resolution, so that neither adds a commit to the
+  release branch: `main` is never merged into a release or hotfix branch. The release branch is
+  then deleted; one with no commit of its own has nothing to merge back, and is only deleted. A
+  release, hotfix or merge-back branch is never rebased, which would leave its tag out of `main`'s
+  history, so that setuptools-scm would version the later commits of `main` from an earlier tag.
 - **A version is MAJOR.MINOR.MICRO, all three numbers written** (`v1.0.0`, `release/1.0.0`,
   never `v1.0`), and follows [Semantic Versioning](https://semver.org/) from 1.0.0 on: a release
   that breaks code using the public API raises MAJOR, one that adds to it raises MINOR, and one
@@ -326,8 +327,10 @@ takes. Releases up to 0.7.1 were tagged on `main` directly.
   put unreleased features into the release.
 - A merge-back branch holds the merge commits of the fixes merged into its release or hotfix
   branch, and of the base merged into it. `semi_linear_history.yml` checks the pull requests into
-  a release or hotfix branch as it checks those into `main`, but passes one whose head is a
-  merge-back branch of this repository, not of a fork, without checking it.
+  a release or hotfix branch as it checks those into `main`, but passes one without checking it
+  whose head is a merge-back branch of this repository, not of a fork, that holds the tag its name
+  gives, `v<version>`, while its base does not hold that tag yet. No ruleset protects a merge-back
+  branch, while only an admin can push a tag.
 - Pushing a `v*` tag publishes the release on PyPI and anaconda (`cd.yml`); there is nothing to
   run locally for a release. CI tests a pull request as merged into its base, which is not what a
   tag releases once `main` has moved on, so a commit is tagged only once CI and Conda build have
@@ -340,13 +343,15 @@ takes. Releases up to 0.7.1 were tagged on `main` directly.
   required checks, copied into it by hand, and `Conda Build`), and `release tags` refuses moving
   or deleting a tag. Repository admins bypass the other two, `release and hotfix deletion` (no
   deletion) and `release tag creation` (no new tag), so pushing a tag and deleting a branch merged
-  back are an admin's, and every other step goes through a pull request. The required checks don't
-  hold when a branch is created, since `check-semi-linear` and `check-links / check-build-status`
-  run only for pull requests, so anyone with write access can cut a release or hotfix branch. The
-  rulesets live in the repository's settings, not in a file. Since `main`'s required checks are
-  copied into `release and hotfix changes` by hand, a required check added to, renamed in or
-  removed from the workflows is changed in both rulesets. A check left in a ruleset that no
-  workflow reports holds every pull request there pending.
+  back are an admin's, and every other change to a release or hotfix branch goes through a pull
+  request. Nothing restricts creating one: `release and hotfix changes` has no "Restrict
+  creations" rule, and "Do not require status checks on creation" is ticked, since
+  `check-semi-linear` and `check-links / check-build-status` run only for pull requests. Anyone
+  with write access can therefore cut a release or hotfix branch. The rulesets live in the
+  repository's settings, not in a file. Since `main`'s required checks are copied into
+  `release and hotfix changes` by hand, a required check added to, renamed in or removed from the
+  workflows is changed in both rulesets. A check left in a ruleset that no workflow reports holds
+  every pull request there pending.
 
 ## Conventions
 

@@ -219,16 +219,19 @@ If your change affects one of them, update them in the same change, because noth
 From release 1.0.0 on, the project follows
 [OneFlow](https://www.endoflineblog.com/oneflow-a-git-branching-model-and-workflow), a git workflow
 with one long-lived branch, `main`. Every other branch lasts only as long as the work it holds, and
-is then merged back and deleted. There are three kinds of them:
+is then merged back and deleted. There are four kinds of them:
 
 - A feature branch holds one change, such as a new feature, a bug fix or an improvement to the
   documentation. It starts from `main`, and is merged back into `main` through a pull request. Its
-  name is free, except that the prefixes `release/` and `hotfix/` are reserved for the other two
-  kinds, and `merge-back-` for merging them back.
+  name is free, except that the prefixes `release/`, `hotfix/` and `merge-back-` are reserved for
+  the other three kinds.
 - A release branch prepares a release, and is named after its version, such as `release/1.0.0`. It
   starts from the commit of `main` that the release is made from.
 - A hotfix branch fixes a release that is already published, and is named after the version it
   makes, such as `hotfix/1.0.1`. It starts from the tag of the release it fixes.
+- A merge-back branch merges a published release or hotfix back, and is named after its version,
+  such as `merge-back-1.0.0`. It starts from the release or hotfix branch once its tag is pushed, as
+  [Releases](#releases) describes.
 
 New features keep being merged into `main` while a release is prepared. A pull request with a fix
 that the release needs is therefore opened against its release branch, rather than against `main`.
@@ -236,11 +239,11 @@ The fix reaches `main` when the release branch is merged back.
 
 ## Pull requests
 
-The history of `main` is semi-linear, apart from the release and hotfix branches, as
-[Releases](#releases) describes. This means that each pull request is merged with a merge commit of
-its own, but its branch is rebased onto the tip of `main` first and holds no merge commit itself.
-GitHub merges a pull request only once its branch is up to date with `main`. The `Enforce
-Semi-Linear History` workflow also fails a pull request whose branch contains a merge commit.
+The history of `main` is semi-linear, apart from the merge-back branches, as [Releases](#releases)
+describes. This means that each pull request is merged with a merge commit of its own, but its
+branch is rebased onto the tip of `main` first and holds no merge commit itself. GitHub merges a
+pull request only once its branch is up to date with `main`. The `Enforce Semi-Linear History`
+workflow also fails a pull request whose branch contains a merge commit.
 
 To bring your branch up to date, rebase it onto `main` and push it again:
 
@@ -326,7 +329,9 @@ merge commit, and the merge-back branch is never rebased. This keeps the tagged 
 history of `main`. Otherwise, setuptools-scm would work out the version of the later commits of
 `main` from an earlier tag. The merge-back branch holds the merge commits of the fixes merged into
 the release branch. The `Enforce Semi-Linear History` workflow therefore passes a pull request from
-a branch of this repository whose name starts with `merge-back-` without checking it.
+a branch of this repository that merges a release's tag back without checking it. That is a branch
+whose name gives the version of a tag it holds, such as `merge-back-1.0.0` holding `v1.0.0`, and
+whose base does not hold that tag yet.
 
 GitHub merges the pull request only once the merge-back branch is up to date with `main`, which it
 stops being as soon as a feature is merged into `main`. Bring it up to date by merging `main` into
@@ -375,9 +380,10 @@ branches and the tags of the releases:
   merged with a merge commit. The pull request merges only once its branch is up to date, every
   review thread is resolved, and it has passed the checks that `main` requires and the `Conda Build`
   job. These checks are copied by hand from the ruleset of `main`, so a check added to, renamed in
-  or removed from the workflows is changed in both rulesets. The checks don't hold when a branch is
-  created, since two of them, `check-semi-linear` and `check-links / check-build-status`, come only
-  from pull requests. This is what lets anyone with write access create a release or hotfix branch.
+  or removed from the workflows is changed in both rulesets. Nothing restricts creating a branch:
+  the ruleset has no "Restrict creations" rule, and "Do not require status checks on creation" is
+  ticked, since two of its checks, `check-semi-linear` and `check-links / check-build-status`, come
+  only from pull requests. Anyone with write access can therefore create a release or hotfix branch.
 - **release and hotfix deletion**: only a repository admin can delete a release or hotfix branch.
 - **release tags**: nobody can move or delete a tag that starts with `v`. To remove one pushed by
   mistake, an admin first sets the enforcement of this ruleset to Disabled, which turns its rules
@@ -387,5 +393,5 @@ branches and the tags of the releases:
   publish a release.
 
 Repository admins can bypass the third and the fifth, so pushing a tag and deleting a branch merged
-back are theirs. Nobody can bypass the other three. Every other step goes through a pull request, an
-admin's included.
+back are theirs. Nobody can bypass the other three. Every other change to a release or hotfix branch
+goes through a pull request, an admin's included.
